@@ -26,3 +26,24 @@ impl IntoResponse for ApiError {
         (status, Json(json!({ "error": code }))).into_response()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_database_error_is_a_503_with_a_code_and_no_internal_text() {
+        // A driver error whose text must stay in the log, not in the response.
+        let internal = "password authentication failed for user \"census\"";
+        let res = ApiError::Database(sqlx::Error::Protocol(internal.to_owned())).into_response();
+        assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        let body = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        let text = String::from_utf8(body.to_vec()).unwrap();
+        assert!(!text.contains("password"), "internal text leaked: {text}");
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v, json!({ "error": "database_unavailable" }));
+    }
+}

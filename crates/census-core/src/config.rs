@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Process configuration, read once from the environment at start-up.
+//!
+//! The parsing takes a lookup function rather than reading `std::env` itself, so tests can feed
+//! it values without touching the process environment (which parallel tests would share).
 
 use std::net::SocketAddr;
 
@@ -16,29 +19,105 @@ pub(crate) struct Config {
     pub(crate) pg_max_connections: u32,
 }
 
+/// Read a variable from the process environment; unset and non-UTF-8 both count as absent.
+fn from_process(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
 /// The API address alone. The healthcheck needs it without a database URL.
 pub(crate) fn api_addr_from_env() -> anyhow::Result<SocketAddr> {
-    std::env::var("CENSUS_API_ADDR")
-        .unwrap_or_else(|_| DEFAULT_API_ADDR.to_owned())
+    api_addr_from(from_process)
+}
+
+fn api_addr_from(get: impl Fn(&str) -> Option<String>) -> anyhow::Result<SocketAddr> {
+    get("CENSUS_API_ADDR")
+        .unwrap_or_else(|| DEFAULT_API_ADDR.to_owned())
         .parse()
         .context("CENSUS_API_ADDR is not a socket address")
 }
 
 impl Config {
     pub(crate) fn from_env() -> anyhow::Result<Self> {
-        let database_url =
-            std::env::var("CENSUS_DATABASE_URL").context("CENSUS_DATABASE_URL is not set")?;
-        let api_addr = api_addr_from_env()?;
-        let pg_max_connections = match std::env::var("CENSUS_PG_MAX_CONNECTIONS") {
-            Ok(v) => v
-                .parse()
-                .context("CENSUS_PG_MAX_CONNECTIONS is not a number")?,
-            Err(_) => DEFAULT_PG_MAX_CONNECTIONS,
+        Self::from_lookup(from_process)
+    }
+
+    fn from_lookup(get: impl Fn(&str) -> Option<String>) -> anyhow::Result<Self> {
+        let database_url = get("CENSUS_DATABASE_URL").context("CENSUS_DATABASE_URL is not set")?;
+        let api_addr = api_addr_from(&get)?;
+        let pg_max_connections = match get("CENSUS_PG_MAX_CONNECTIONS") {
+            Some(v) => v
+                .parse::<u32>()
+                .ok()
+                .filter(|n| *n > 0)
+                .context("CENSUS_PG_MAX_CONNECTIONS must be a whole number of at least 1")?,
+            None => DEFAULT_PG_MAX_CONNECTIONS,
         };
         Ok(Self {
             database_url,
             api_addr,
             pg_max_connections,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lookup<'a>(vars: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |name| {
+            vars.iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| (*v).to_owned())
+        }
+    }
+
+    const DB: (&str, &str) = ("CENSUS_DATABASE_URL", "postgres://u:p@db:5432/census");
+
+    #[test]
+    fn only_the_database_url_is_required_and_the_rest_default() {
+        let cfg = Config::from_lookup(lookup(&[DB])).unwrap();
+        assert_eq!(cfg.database_url, DB.1);
+        assert_eq!(cfg.api_addr, DEFAULT_API_ADDR.parse().unwrap());
+        assert_eq!(cfg.pg_max_connections, DEFAULT_PG_MAX_CONNECTIONS);
+    }
+
+    #[test]
+    fn a_missing_database_url_is_refused_by_name() {
+        let err = Config::from_lookup(lookup(&[])).err().unwrap();
+        assert!(err.to_string().contains("CENSUS_DATABASE_URL"), "{err}");
+    }
+
+    #[test]
+    fn explicit_values_are_taken_and_ipv6_works() {
+        let cfg = Config::from_lookup(lookup(&[
+            DB,
+            ("CENSUS_API_ADDR", "[::]:9000"),
+            ("CENSUS_PG_MAX_CONNECTIONS", "3"),
+        ]))
+        .unwrap();
+        assert_eq!(cfg.api_addr, "[::]:9000".parse().unwrap());
+        assert_eq!(cfg.pg_max_connections, 3);
+    }
+
+    #[test]
+    fn a_malformed_address_is_refused_by_name() {
+        let err = Config::from_lookup(lookup(&[DB, ("CENSUS_API_ADDR", "localhost")]))
+            .err()
+            .unwrap();
+        assert!(err.to_string().contains("CENSUS_API_ADDR"), "{err}");
+    }
+
+    #[test]
+    fn a_pool_size_that_is_not_a_positive_number_is_refused() {
+        for bad in ["0", "-1", "ten", ""] {
+            let err = Config::from_lookup(lookup(&[DB, ("CENSUS_PG_MAX_CONNECTIONS", bad)]))
+                .err()
+                .unwrap_or_else(|| panic!("{bad:?} was accepted"));
+            assert!(
+                err.to_string().contains("CENSUS_PG_MAX_CONNECTIONS"),
+                "{bad:?}: {err}"
+            );
+        }
     }
 }
