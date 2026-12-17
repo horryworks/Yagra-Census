@@ -3,7 +3,13 @@ import type { TFunction } from 'i18next';
 import { describe, expect, it } from 'vitest';
 import en from '../locales/en/common.json';
 import { ApiError, type CiVocabulary } from '../services/api';
-import { creatableKinds, saveError, startingLifecycles } from './ciForm';
+import {
+  changedFields,
+  creatableKinds,
+  editableFields,
+  saveError,
+  startingLifecycles,
+} from './ciForm';
 
 const vocab: CiVocabulary = {
   kinds: [
@@ -23,6 +29,26 @@ describe('ciForm', () => {
   it('offers only the kinds a person may create, and no retired start', () => {
     expect(creatableKinds(vocab)).toEqual(['network_device', 'circuit']);
     expect(startingLifecycles(vocab)).toEqual(['planned', 'active', 'spare']);
+  });
+
+  it('edits only the fields the kind lets a person write', () => {
+    expect(editableFields(vocab, 'network_device')).toEqual(['name']);
+    expect(editableFields(vocab, 'pc')).toEqual([]);
+    expect(editableFields(vocab, 'nothing')).toEqual([]);
+  });
+
+  it('sends only what changed, with the name trimmed', () => {
+    const before = { name: 'sw-01', lifecycle: 'active' };
+    const both = ['name', 'lifecycle'] as const;
+    expect(changedFields(before, { name: ' sw-01 ', lifecycle: 'active' }, [...both])).toEqual({});
+    expect(changedFields(before, { name: 'sw-02', lifecycle: 'retired' }, [...both])).toEqual({
+      name: 'sw-02',
+      lifecycle: 'retired',
+    });
+    // A field the dialog did not draw is never sent.
+    expect(changedFields(before, { name: 'sw-02', lifecycle: 'spare' }, ['lifecycle'])).toEqual({
+      lifecycle: 'spare',
+    });
   });
 
   it('puts a bad name under the name field and the rest on the error line', () => {

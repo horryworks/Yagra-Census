@@ -13,11 +13,9 @@ export const NAV: readonly NavItem[] = [
   { path: '/cis', labelKey: 'nav.cis', descKey: 'nav.cisDesc' },
 ];
 
-/** The screen a path belongs to: an exact match, else the longest prefix that is not the root. */
+/** The screen the nav names at exactly this path. A drill-down under it (`/cis/<id>`) is not
+ *  that screen, and takes no description from it. */
 export function navItemForPath(pathname: string): NavItem | undefined {
-  const exact = NAV.find((n) => n.path === pathname);
-  if (exact) return exact;
-  return NAV.filter((n) => n.path !== '/' && pathname.startsWith(`${n.path}/`)).sort(
-    (a, b) => b.path.length - a.path.length,
-  )[0];
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  return NAV.find((n) => n.path === path);
 }

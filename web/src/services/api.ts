@@ -106,3 +106,17 @@ export function listCis(q: { kind?: string; after?: string; limit?: number } = {
 export function createCi(ci: NewCi): Promise<Ci> {
   return call<Ci>('/api/v1/cis', sendJson('POST', ci));
 }
+
+/** The ledger fields `PATCH` takes; only what changed is sent. */
+export interface CiChange {
+  name?: string;
+  lifecycle?: string;
+}
+
+export function getCi(id: string): Promise<Ci> {
+  return call<Ci>(`/api/v1/cis/${encodeURIComponent(id)}`);
+}
+
+export function updateCi(id: string, change: CiChange): Promise<Ci> {
+  return call<Ci>(`/api/v1/cis/${encodeURIComponent(id)}`, sendJson('PATCH', change));
+}

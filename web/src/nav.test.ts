@@ -8,10 +8,11 @@ function lookup(path: string): unknown {
 }
 
 describe('nav', () => {
-  it('finds a screen by its path or a path under it, never the root by prefix', () => {
+  it('finds a screen by its exact path, never a drill-down under it', () => {
     expect(navItemForPath('/')?.path).toBe('/');
     expect(navItemForPath('/cis')?.path).toBe('/cis');
-    expect(navItemForPath('/cis/0190')?.path).toBe('/cis');
+    expect(navItemForPath('/cis/')?.path).toBe('/cis');
+    expect(navItemForPath('/cis/0190')).toBeUndefined();
     expect(navItemForPath('/nowhere')).toBeUndefined();
   });
 

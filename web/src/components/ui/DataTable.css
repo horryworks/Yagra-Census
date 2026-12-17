@@ -71,3 +71,14 @@
   padding: var(--space-6) var(--space-4);
   color: var(--text-secondary);
 }
+
+/* A cell that opens the row's own screen (the name). */
+.dt-link {
+  color: var(--text-primary);
+}
+
+.dt-link:hover,
+.dt-link:focus-visible {
+  color: var(--accent-color);
+  text-decoration: underline;
+}

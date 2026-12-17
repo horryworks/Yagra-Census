@@ -20,7 +20,9 @@
     "register": "登録",
     "cancel": "キャンセル",
     "retry": "再試行",
-    "loadMore": "続きを読む"
+    "loadMore": "続きを読む",
+    "edit": "編集",
+    "save": "保存"
   },
   "kinds": {
     "network_device": "ネットワーク機器",
@@ -70,5 +72,19 @@
     "unknown_reference": "場所またはチームがもうありません。",
     "kind_is_observed": "この種類は観測元から入ります。手では登録できません。",
     "field_not_writable": "この項目は実機の値なので、ここでは変えられません。"
+  },
+  "shell": {
+    "breadcrumb": "パンくずリスト"
+  },
+  "ci": {
+    "edit": "構成アイテムの編集",
+    "ledger": "台帳",
+    "place": "場所",
+    "team": "担当チーム",
+    "created": "作成日時",
+    "retired": "撤去日時",
+    "missing": "この構成アイテムはありません。",
+    "backToList": "一覧に戻る",
+    "failed": "構成アイテムを読めませんでした。"
   }
 }

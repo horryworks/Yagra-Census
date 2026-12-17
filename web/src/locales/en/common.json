@@ -20,7 +20,9 @@
     "register": "Add",
     "cancel": "Cancel",
     "retry": "Retry",
-    "loadMore": "Load more"
+    "loadMore": "Load more",
+    "edit": "Edit",
+    "save": "Save"
   },
   "kinds": {
     "network_device": "Network device",
@@ -70,5 +72,19 @@
     "unknown_reference": "The place or team no longer exists.",
     "kind_is_observed": "This kind is added by an observation source, not by hand.",
     "field_not_writable": "This field comes from the device and cannot be changed here."
+  },
+  "shell": {
+    "breadcrumb": "Breadcrumb"
+  },
+  "ci": {
+    "edit": "Edit configuration item",
+    "ledger": "Ledger",
+    "place": "Place",
+    "team": "Owner team",
+    "created": "Created",
+    "retired": "Retired",
+    "missing": "This configuration item does not exist.",
+    "backToList": "Back to the list",
+    "failed": "The configuration item could not be read."
   }
 }

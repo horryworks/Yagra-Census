@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { DataTable, type Column } from '../components/ui/DataTable';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -66,7 +67,16 @@ export function CisPage() {
 
   const when = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' });
   const columns: Column<Ci>[] = [
-    { key: 'name', header: t('cis.columns.name'), width: 'minmax(200px, 3fr)', cell: (c) => c.name },
+    {
+      key: 'name',
+      header: t('cis.columns.name'),
+      width: 'minmax(200px, 3fr)',
+      cell: (c) => (
+        <Link className="dt-link" to={`/cis/${c.id}`}>
+          {c.name}
+        </Link>
+      ),
+    },
     { key: 'kind', header: t('cis.columns.kind'), width: 'minmax(140px, 2fr)', cell: (c) => t(`kinds.${c.kind}`) },
     {
       key: 'lifecycle',

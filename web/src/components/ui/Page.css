@@ -13,6 +13,8 @@
   margin-bottom: 0;
 }
 
+/* Sections keep their own height; only a list fills the page. */
+
 /* A list fills the height: the table scrolls inside itself rather than the page. */
 .ui-page.is-list {
   height: 100%;

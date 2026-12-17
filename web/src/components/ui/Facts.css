@@ -1,0 +1,40 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* From Yagra web/src/components/ui/Facts.css (rows only); keep the two in step. */
+
+.ui-facts {
+  margin: 0;
+  min-width: 0;
+}
+
+.ui-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* rows: one column of labels, one of values. The pair's own box steps aside so both columns
+   line up across every row. */
+.ui-facts.is-rows {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1-5) var(--space-4);
+}
+
+.ui-facts.is-rows .ui-fact {
+  display: contents;
+}
+
+.ui-facts.is-rows dt {
+  color: var(--text-secondary);
+}
+
+/* On a phone the label column would take half the width; the value goes under its label. */
+html[data-viewport='mobile'] .ui-facts.is-rows {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--space-0-5);
+}
+
+html[data-viewport='mobile'] .ui-facts.is-rows dd + dt {
+  margin-top: var(--space-2);
+}
+

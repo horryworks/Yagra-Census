@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, createCi, listCis } from './api';
+import { ApiError, createCi, getCi, listCis, updateCi } from './api';
 
 function respond(status: number, body: unknown) {
   const fetchMock = vi.fn(async () => new Response(JSON.stringify(body), { status }));
@@ -29,6 +29,16 @@ describe('api', () => {
     const init = (f.mock.calls[0] as unknown[])[1] as RequestInit;
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body as string)).toEqual({ kind: 'circuit', name: 'wan-a' });
+  });
+
+  it('reads and patches one CI by id, sending only the change', async () => {
+    const f = respond(200, { id: 'a/b' });
+    await getCi('a/b');
+    await updateCi('x', { lifecycle: 'retired' });
+    expect((f.mock.calls[0] as unknown[])[0]).toBe('/api/v1/cis/a%2Fb');
+    const init = (f.mock.calls[1] as unknown[])[1] as RequestInit;
+    expect(init.method).toBe('PATCH');
+    expect(JSON.parse(init.body as string)).toEqual({ lifecycle: 'retired' });
   });
 
   it('turns a refusal into an ApiError carrying the code and the field', async () => {

@@ -2,6 +2,7 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/shell/AppShell';
+import { CiDetailPage } from './pages/CiDetailPage';
 import { CisPage } from './pages/CisPage';
 import { HomePage } from './pages/HomePage';
 
@@ -26,6 +27,7 @@ export function App() {
         <Route element={<AppShell />}>
           <Route index element={<HomePage />} />
           <Route path="cis" element={<CisPage />} />
+          <Route path="cis/:id" element={<CiDetailPage />} />
         </Route>
       </Routes>
     </BrowserRouter>
