@@ -1,0 +1,37 @@
+# cargo-deny supply-chain policy (consumed by /verify step 5). Modelled on Yagra's deny.toml.
+# Any new `ignore` or license allowance needs a reason comment and the user's approval.
+
+[advisories]
+version = 2
+yanked = "warn"
+unmaintained = "workspace"
+# No ignores. (Yagra ignores RUSTSEC-2023-0071 for sqlx's MySQL driver; that crate is not even
+# resolved here, and cargo-deny warns about an ignore it never meets.)
+ignore = []
+
+[licenses]
+version = 2
+allow = [
+    "AGPL-3.0-only",
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CC0-1.0",
+    "BSL-1.0",
+    "0BSD",
+    "CDLA-Permissive-2.0",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "warn"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
