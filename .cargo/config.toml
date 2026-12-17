@@ -1,4 +1,9 @@
 # Development defaults for `cargo run` / `cargo test` only. They point at the PostgreSQL that
-# `docker-compose.yml` starts (port 55433), and never reach a built image.
+# `docker-compose.yml` starts (port 55433), and never reach a built image. 127.0.0.1, not
+# localhost: Windows tries ::1 first, which the WSL port forward does not carry, and every new
+# connection then waits about two seconds.
 [env]
-CENSUS_DATABASE_URL = { value = "postgres://census:census@localhost:55433/census", force = false }
+CENSUS_DATABASE_URL = { value = "postgres://census:census@127.0.0.1:55433/census", force = false }
+# `#[sqlx::test]` reads DATABASE_URL and creates a scratch database per test on the same server.
+# Those tests are `#[ignore]`d; run them with `cargo test -- --include-ignored`.
+DATABASE_URL = { value = "postgres://census:census@127.0.0.1:55433/census", force = false }

@@ -25,9 +25,14 @@ axum = "0.7"
 tower = "0.5"
 tower-http = { version = "0.6", features = ["trace"] }
 # PostgreSQL only; no default features keeps the MySQL driver (and `rsa`) out, as in Yagra.
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "chrono", "uuid", "json", "migrate"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "time", "uuid", "json", "migrate"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Census ids are UUIDv7 (ADR-005): ordered by creation, so the primary-key index stays compact.
+uuid = { version = "1", features = ["v7", "serde"] }
+# Not `chrono`: RUSTSEC-2026-0543 declares it unmaintained. Census had one file using it, so it
+# takes `time` rather than an advisory exception (Yagra keeps one only because 100+ files use it).
+time = { version = "0.3", features = ["serde-well-known"] }
 thiserror = "2"
 anyhow = "1"
 tracing = "0.1"

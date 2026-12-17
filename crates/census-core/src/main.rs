@@ -5,6 +5,7 @@
 
 mod api;
 mod config;
+mod domain;
 mod healthcheck;
 
 use anyhow::Context;

@@ -3,6 +3,7 @@
 //! gets a domain module of its own as it arrives.
 
 mod about;
+mod cis;
 mod error;
 
 use axum::{http::StatusCode, routing::get, Router};
@@ -20,7 +21,7 @@ pub(crate) fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
-        .nest("/api/v1", about::routes())
+        .nest("/api/v1", about::routes().merge(cis::routes()))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
