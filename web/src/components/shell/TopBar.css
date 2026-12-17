@@ -25,3 +25,32 @@
   font-weight: var(--weight-medium);
   letter-spacing: 0.02em;
 }
+
+.topbar-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 100%;
+}
+
+.topbar-link {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 var(--space-2);
+  font-size: var(--font-md);
+  color: var(--text-secondary);
+  border-bottom: 2px solid transparent;
+  transition:
+    color var(--transition),
+    border-color var(--transition);
+}
+
+.topbar-link:hover {
+  color: var(--text-primary);
+}
+
+.topbar-link.active {
+  color: var(--text-primary);
+  border-bottom-color: var(--brand);
+}

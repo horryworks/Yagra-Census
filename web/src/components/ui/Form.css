@@ -1,0 +1,72 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Form parts, from Yagra's Field.css, FormLayout.css and index.css; keep them in step. */
+
+.ui-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.ui-field-label {
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+}
+
+.field {
+  width: 100%;
+  height: var(--control-h);
+  padding: 0 var(--space-2);
+  background: var(--bg-secondary);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius);
+  color: var(--text-primary);
+  font-family: var(--ui-font-family);
+  font-size: var(--font-md);
+}
+
+.field::placeholder {
+  color: var(--text-tertiary);
+}
+
+.field:focus {
+  outline: none;
+  border-color: var(--accent-color);
+}
+
+.field[aria-invalid='true'] {
+  border-color: var(--status-critical);
+}
+
+.field:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+select.field {
+  cursor: pointer;
+}
+
+/* A select in a toolbar sizes to its text instead of filling the row. */
+.table-toolbar select.field {
+  width: auto;
+}
+
+.field-error {
+  margin: 0;
+  font-size: var(--font-xs);
+  color: var(--status-critical);
+}
+
+.form-error {
+  margin: 0;
+  font-size: var(--font-sm);
+  color: var(--status-critical);
+}

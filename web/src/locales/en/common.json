@@ -9,5 +9,66 @@
     "connected": "Server {{version}} · database connected",
     "dbDown": "Server {{version}} is up, but its database is not answering.",
     "unreachable": "The server is not answering. Start census-core and reload."
+  },
+  "nav": {
+    "home": "Overview",
+    "cis": "Configuration items",
+    "cisDesc": "Devices, circuits, certificates and domains in the ledger"
+  },
+  "actions": {
+    "add": "+ Add",
+    "register": "Add",
+    "cancel": "Cancel",
+    "retry": "Retry",
+    "loadMore": "Load more"
+  },
+  "kinds": {
+    "network_device": "Network device",
+    "device_stack": "Device stack",
+    "server": "Server",
+    "vm": "Virtual machine",
+    "cloud_resource": "Cloud resource",
+    "pc": "PC",
+    "circuit": "Circuit",
+    "certificate": "Certificate",
+    "domain": "Domain name"
+  },
+  "lifecycles": {
+    "planned": "Planned",
+    "active": "Active",
+    "spare": "Spare",
+    "retired": "Retired"
+  },
+  "review": {
+    "confirmed": "Confirmed",
+    "unclassified": "Unclassified"
+  },
+  "cis": {
+    "new": "New configuration item",
+    "allKinds": "All kinds",
+    "count_one": "<b>{{count}}</b> item",
+    "count_other": "<b>{{count}}</b> items",
+    "countMore_one": "First <b>{{count}}</b> item",
+    "countMore_other": "First <b>{{count}}</b> items",
+    "empty": "No configuration items yet.",
+    "emptyKind": "No configuration items of this kind.",
+    "failed": "The list could not be read.",
+    "columns": {
+      "name": "Name",
+      "kind": "Kind",
+      "lifecycle": "Lifecycle",
+      "review": "Review",
+      "updated": "Updated"
+    }
+  },
+  "errors": {
+    "generic": "The server refused the change.",
+    "unreachable": "The server is not answering.",
+    "database_unavailable": "The database is not answering. Try again shortly.",
+    "invalid_value": "This value is not accepted.",
+    "required": "Enter a name.",
+    "unknown_reference": "The place or team no longer exists.",
+    "kind_is_observed": "This kind is added by an observation source, not by hand.",
+    "field_not_writable": "This field comes from the device and cannot be changed here."
   }
 }

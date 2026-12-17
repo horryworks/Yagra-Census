@@ -2,6 +2,7 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/shell/AppShell';
+import { CisPage } from './pages/CisPage';
 import { HomePage } from './pages/HomePage';
 
 /** Follow the OS theme until a preference screen exists (Yagra keeps it in prefs). */
@@ -24,6 +25,7 @@ export function App() {
       <Routes>
         <Route element={<AppShell />}>
           <Route index element={<HomePage />} />
+          <Route path="cis" element={<CisPage />} />
         </Route>
       </Routes>
     </BrowserRouter>

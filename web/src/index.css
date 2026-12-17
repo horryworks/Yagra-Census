@@ -3,6 +3,7 @@
 
 @import './styles/tokens.css';
 @import './styles/brand.css';
+@import './styles/table.css';
 
 * {
   box-sizing: border-box;

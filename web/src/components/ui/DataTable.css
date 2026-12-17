@@ -1,0 +1,73 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Yagra's DataTable look (web/src/components/ui/DataTable.css): sentence-case sticky header on the
+   tertiary surface, hairline dividers, whole-row hover, no zebra. Rows are in the flow here, not
+   absolutely placed, because this table is not windowed. */
+
+.dt {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius);
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--bg-secondary);
+}
+
+.dt-head {
+  display: grid;
+  align-items: center;
+  height: 38px;
+  flex: none;
+  background: var(--bg-tertiary);
+  border-bottom: var(--border-width) solid var(--border-color);
+}
+
+.dt-h {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 var(--space-3);
+  font-size: var(--font-xs);
+  letter-spacing: 0.01em;
+  color: var(--text-tertiary);
+  font-weight: var(--weight-medium);
+}
+
+.dt-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.dt-row {
+  display: grid;
+  align-items: center;
+  min-height: 44px;
+  border-bottom: var(--border-width) solid var(--border-color);
+  font-size: var(--font-md);
+  transition: background var(--transition);
+}
+
+.dt-row:hover {
+  background: var(--bg-tertiary);
+}
+
+.dt-cell {
+  min-width: 0;
+  padding: 0 var(--space-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dt-cell.muted,
+.dt-cell .muted {
+  color: var(--text-secondary);
+}
+
+.dt-empty {
+  padding: var(--space-6) var(--space-4);
+  color: var(--text-secondary);
+}

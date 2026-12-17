@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// A dialog's form parts (Yagra's `FormLayout`, `Field` and `FormFooter`, cut to what Census uses).
+//
+//  - `Fields` stacks the fields with one gap, so no dialog spaces its own.
+//  - `Field` is a label, its control, and the control's error line. The label is tied to the
+//    control by id, so pressing it focuses the control.
+//  - `FormFooter` is Cancel and the submit button: Cancel is disabled while the request is in
+//    flight, the submit while busy or not ready.
+//  - `FormError` is the error line after the fields, announced so a screen reader hears it.
+
+import { cloneElement, useId, type ReactElement, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Button } from './Button';
+import './Form.css';
+
+export function Fields({ children }: { children: ReactNode }) {
+  return <div className="ui-fields">{children}</div>;
+}
+
+export function Field({
+  label,
+  error,
+  children,
+}: {
+  label: ReactNode;
+  error?: string | null;
+  /** One control; it is given the id the label points at. */
+  children: ReactElement<{ id?: string; 'aria-invalid'?: boolean }>;
+}) {
+  const id = useId();
+  return (
+    <div className="ui-field">
+      <label className="ui-field-label" htmlFor={id}>
+        {label}
+      </label>
+      {cloneElement(children, { id, 'aria-invalid': error ? true : undefined })}
+      {error && <p className="field-error">{error}</p>}
+    </div>
+  );
+}
+
+export function FormFooter({
+  busy,
+  canSubmit = true,
+  onClose,
+  onSubmit,
+  submitLabel,
+}: {
+  busy: boolean;
+  canSubmit?: boolean;
+  onClose: () => void;
+  onSubmit: () => void;
+  submitLabel: ReactNode;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <Button type="button" onClick={onClose} disabled={busy}>
+        {t('actions.cancel')}
+      </Button>
+      <Button type="button" variant="primary" onClick={onSubmit} disabled={busy || !canSubmit}>
+        {submitLabel}
+      </Button>
+    </>
+  );
+}
+
+export function FormError({ error }: { error: string | null }) {
+  if (!error) return null;
+  return (
+    <p className="form-error" role="alert">
+      {error}
+    </p>
+  );
+}

@@ -1,0 +1,19 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The body of a screen (Yagra ADR-246). One gap between whatever it stacks. */
+.ui-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  min-height: 0;
+}
+
+.ui-page > .pageheader,
+.ui-page > .table-toolbar {
+  margin-bottom: 0;
+}
+
+/* A list fills the height: the table scrolls inside itself rather than the page. */
+.ui-page.is-list {
+  height: 100%;
+}

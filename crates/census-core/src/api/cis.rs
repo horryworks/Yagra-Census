@@ -7,6 +7,9 @@
 //! - `GET  /cis/{id}` reads one.
 //! - `PATCH /cis/{id}` changes the ledger fields a person may write. A CI is never deleted: it is
 //!   retired. Which fields are writable comes from the authority table (ADR-003), per kind.
+//! - `GET  /ci-vocabulary` hands the WebUI the kinds, which of them a person may create, which
+//!   fields a person may write for each, and the lifecycles - so the screen never keeps a second
+//!   copy of the authority table.
 
 use axum::{
     extract::{
@@ -41,6 +44,40 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/cis", get(list).post(create))
         .route("/cis/:id", get(get_one).patch(update))
+        .route("/ci-vocabulary", get(vocabulary))
+}
+
+#[derive(Debug, Serialize)]
+struct KindInfo {
+    kind: Kind,
+    /// Whether a person may create one (its existence is not device-authoritative).
+    creatable: bool,
+    /// The fields of `POST` / `PATCH` a person may write for this kind.
+    writable: Vec<&'static str>,
+}
+
+#[derive(Debug, Serialize)]
+struct Vocabulary {
+    kinds: Vec<KindInfo>,
+    lifecycles: Vec<Lifecycle>,
+}
+
+async fn vocabulary() -> Json<Vocabulary> {
+    let kinds = Kind::ALL
+        .into_iter()
+        .map(|kind| KindInfo {
+            kind,
+            creatable: authority::authority(kind, "existence").is_some_and(Authority::is_writable),
+            writable: WRITABLE_FIELDS
+                .into_iter()
+                .filter(|f| authority::authority(kind, f).is_some_and(Authority::is_writable))
+                .collect(),
+        })
+        .collect();
+    Json(Vocabulary {
+        kinds,
+        lifecycles: Lifecycle::ALL.to_vec(),
+    })
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -379,6 +416,27 @@ mod tests {
             serde_json::from_slice(&bytes).unwrap()
         };
         (status, v)
+    }
+
+    #[tokio::test]
+    async fn the_vocabulary_follows_the_authority_table() {
+        let (s, v) = call(lazy_state(), "GET", "/api/v1/ci-vocabulary", None).await;
+        assert_eq!(s, StatusCode::OK);
+        let kinds = v["kinds"].as_array().unwrap();
+        assert_eq!(kinds.len(), 9);
+        let pc = kinds.iter().find(|k| k["kind"] == "pc").unwrap();
+        assert_eq!(pc["creatable"], false);
+        assert_eq!(pc["writable"], json!(["owner_team_id"]));
+        let circuit = kinds.iter().find(|k| k["kind"] == "circuit").unwrap();
+        assert_eq!(circuit["creatable"], true);
+        assert_eq!(
+            circuit["writable"],
+            json!(["name", "lifecycle", "place_id", "owner_team_id"])
+        );
+        assert_eq!(
+            v["lifecycles"],
+            json!(["planned", "active", "spare", "retired"])
+        );
     }
 
     // --- Refused before the database is touched (a lazy pool that never connects) ---

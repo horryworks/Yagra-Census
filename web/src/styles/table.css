@@ -1,0 +1,32 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The list toolbar, from Yagra web/src/styles/table.css; keep the two in step. */
+
+.table-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.table-spacer {
+  flex: 1;
+}
+
+.table-count {
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.table-count strong {
+  color: var(--text-primary);
+  font-weight: var(--weight-medium);
+}
+
+/* Centered pager under a list ("Load more"). */
+.table-more {
+  margin-top: var(--space-3);
+  display: flex;
+  justify-content: center;
+}

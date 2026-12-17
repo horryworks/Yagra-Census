@@ -1,0 +1,60 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Copied from Yagra web/src/components/ui/PageHeader.css; keep the two in step. */
+
+.pageheader {
+  margin-bottom: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.pageheader-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-4);
+}
+
+.pageheader-title {
+  font-size: var(--font-xl);
+  font-weight: var(--weight-medium);
+}
+
+
+
+.pageheader-note {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+}
+
+.pageheader-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Mobile (ADR-027): let the action cluster wrap under the title instead of squeezing it, and keep
+   a long title from overflowing the viewport (ellipsis). */
+html[data-viewport='mobile'] .pageheader-row {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+html[data-viewport='mobile'] .pageheader-row > div:first-child {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+html[data-viewport='mobile'] .pageheader-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html[data-viewport='mobile'] .pageheader-actions {
+  margin-left: 0;
+  flex-wrap: wrap;
+}

@@ -9,5 +9,66 @@
     "connected": "サーバー {{version}} · データベース接続済み",
     "dbDown": "サーバー {{version}} は動いていますが、データベースが応答しません。",
     "unreachable": "サーバーが応答しません。census-core を起動してから再読み込みしてください。"
+  },
+  "nav": {
+    "home": "概要",
+    "cis": "構成アイテム",
+    "cisDesc": "台帳に載っている機器・回線・証明書・ドメイン名"
+  },
+  "actions": {
+    "add": "+ 登録",
+    "register": "登録",
+    "cancel": "キャンセル",
+    "retry": "再試行",
+    "loadMore": "続きを読む"
+  },
+  "kinds": {
+    "network_device": "ネットワーク機器",
+    "device_stack": "スタック",
+    "server": "サーバー",
+    "vm": "仮想マシン",
+    "cloud_resource": "クラウド資産",
+    "pc": "PC",
+    "circuit": "回線",
+    "certificate": "証明書",
+    "domain": "ドメイン名"
+  },
+  "lifecycles": {
+    "planned": "計画中",
+    "active": "稼働",
+    "spare": "予備",
+    "retired": "撤去済み"
+  },
+  "review": {
+    "confirmed": "確認済み",
+    "unclassified": "未分類"
+  },
+  "cis": {
+    "new": "構成アイテムの登録",
+    "allKinds": "すべての種類",
+    "count_one": "<b>{{count}}</b> 件",
+    "count_other": "<b>{{count}}</b> 件",
+    "countMore_one": "最初の <b>{{count}}</b> 件",
+    "countMore_other": "最初の <b>{{count}}</b> 件",
+    "empty": "構成アイテムはまだありません。",
+    "emptyKind": "この種類の構成アイテムはありません。",
+    "failed": "一覧を読めませんでした。",
+    "columns": {
+      "name": "名前",
+      "kind": "種類",
+      "lifecycle": "稼働状態",
+      "review": "確認",
+      "updated": "更新日時"
+    }
+  },
+  "errors": {
+    "generic": "サーバーが変更を受け付けませんでした。",
+    "unreachable": "サーバーが応答しません。",
+    "database_unavailable": "データベースが応答しません。少し待ってからやり直してください。",
+    "invalid_value": "この値は使えません。",
+    "required": "名前を入れてください。",
+    "unknown_reference": "場所またはチームがもうありません。",
+    "kind_is_observed": "この種類は観測元から入ります。手では登録できません。",
+    "field_not_writable": "この項目は実機の値なので、ここでは変えられません。"
   }
 }
