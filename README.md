@@ -9,11 +9,21 @@ built on observed facts. *Census reflects reality. You add meaning.*
 
 Requirements: Rust (1.90+), Node.js 24, Docker (Docker Desktop or Docker in WSL).
 
+Run everything in containers:
+
 ```sh
-docker compose up -d                 # PostgreSQL on localhost:55433
+docker compose up -d --build         # WebUI on http://localhost:8280
+```
+
+Or work from the checkout:
+
+```sh
+docker compose up -d postgres        # PostgreSQL on localhost:55433
 cargo run --bin census-core          # API on :8180
 cd web && npm ci && npm run dev      # WebUI on http://localhost:5180
 ```
+
+All ports are published on 127.0.0.1 only: there is no sign-in yet.
 
 ## License
 

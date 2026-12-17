@@ -1,7 +1,11 @@
-# Yagra Census — DEVELOPMENT composition. For now it runs only the database the core needs;
-# core and web run from the checkout (`cargo run`, `npm run dev`).
+# Yagra Census — DEVELOPMENT composition. Builds the images from this checkout.
 #
-# Port 55433 keeps clear of Yagra's development PostgreSQL (55432) and a system one (5432).
+#   docker compose up -d --build     # the whole stack; the WebUI is on http://localhost:8280
+#   docker compose up -d postgres    # only the database, for `cargo run` + `npm run dev`
+#
+# Every published port is bound to 127.0.0.1 (ADR-006): the database password below is a fixed
+# development value, and Census has no sign-in yet, so nothing here may be reachable from the
+# LAN. WSL2 still forwards loopback ports to the Windows host's localhost.
 
 name: yagra-census
 
@@ -12,8 +16,7 @@ services:
       POSTGRES_USER: census
       POSTGRES_PASSWORD: census
       POSTGRES_DB: census
-    # Loopback only: the password above is a fixed development value, so the port must not be
-    # reachable from the LAN. WSL2 still forwards it to the Windows host's localhost.
+    # 55433 keeps clear of Yagra's development PostgreSQL (55432) and a system one (5432).
     ports:
       - "127.0.0.1:55433:5432"
     volumes:
@@ -23,6 +26,33 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  core:
+    build:
+      context: .
+      dockerfile: docker/census-core.Dockerfile
+      args:
+        SOURCE_REF: ${SOURCE_REF:-dev}
+    image: census-core:dev
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      CENSUS_DATABASE_URL: postgres://census:census@postgres:5432/census
+      RUST_LOG: ${RUST_LOG:-info}
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./web
+      dockerfile: ../docker/census-web.Dockerfile
+      args:
+        SOURCE_REF: ${SOURCE_REF:-dev}
+    image: census-web:dev
+    depends_on:
+      core: { condition: service_healthy }
+    ports:
+      - "127.0.0.1:8280:8080"
+    restart: unless-stopped
 
 volumes:
   pgdata:

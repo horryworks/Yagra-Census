@@ -1,0 +1,6 @@
+target/
+.git/
+.claude/
+CLAUDE.md
+web/node_modules/
+web/dist/

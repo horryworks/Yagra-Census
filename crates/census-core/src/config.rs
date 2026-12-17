@@ -16,14 +16,19 @@ pub(crate) struct Config {
     pub(crate) pg_max_connections: u32,
 }
 
+/// The API address alone. The healthcheck needs it without a database URL.
+pub(crate) fn api_addr_from_env() -> anyhow::Result<SocketAddr> {
+    std::env::var("CENSUS_API_ADDR")
+        .unwrap_or_else(|_| DEFAULT_API_ADDR.to_owned())
+        .parse()
+        .context("CENSUS_API_ADDR is not a socket address")
+}
+
 impl Config {
     pub(crate) fn from_env() -> anyhow::Result<Self> {
         let database_url =
             std::env::var("CENSUS_DATABASE_URL").context("CENSUS_DATABASE_URL is not set")?;
-        let api_addr = std::env::var("CENSUS_API_ADDR")
-            .unwrap_or_else(|_| DEFAULT_API_ADDR.to_owned())
-            .parse()
-            .context("CENSUS_API_ADDR is not a socket address")?;
+        let api_addr = api_addr_from_env()?;
         let pg_max_connections = match std::env::var("CENSUS_PG_MAX_CONNECTIONS") {
             Ok(v) => v
                 .parse()

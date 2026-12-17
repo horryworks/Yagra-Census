@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Yagra Census core. `main` is start-up only: read the config, open the database, apply the
-//! migrations, serve the API until a shutdown signal arrives.
+//! migrations, serve the API until a shutdown signal arrives. `census-core healthcheck` probes a
+//! running core instead (the container HEALTHCHECK).
 
 mod api;
 mod config;
+mod healthcheck;
 
 use anyhow::Context;
 use sqlx::postgres::PgPoolOptions;
@@ -11,6 +13,10 @@ use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("healthcheck") {
+        std::process::exit(healthcheck::run(config::api_addr_from_env()?));
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
