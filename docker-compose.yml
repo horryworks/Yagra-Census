@@ -12,8 +12,10 @@ services:
       POSTGRES_USER: census
       POSTGRES_PASSWORD: census
       POSTGRES_DB: census
+    # Loopback only: the password above is a fixed development value, so the port must not be
+    # reachable from the LAN. WSL2 still forwards it to the Windows host's localhost.
     ports:
-      - "55433:5432"
+      - "127.0.0.1:55433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
