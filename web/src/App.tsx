@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import { useEffect } from 'react';
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { AppShell } from './components/shell/AppShell';
+import { HomePage } from './pages/HomePage';
+
+/** Follow the OS theme until a preference screen exists (Yagra keeps it in prefs). */
+function useSystemTheme() {
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      document.documentElement.dataset.theme = mq.matches ? 'dark' : 'light';
+    };
+    apply();
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, []);
+}
+
+export function App() {
+  useSystemTheme();
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route index element={<HomePage />} />
+        </Route>
+      </Routes>
+    </BrowserRouter>
+  );
+}

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Yagra Census">
+  <rect x="1" y="1" width="62" height="62" rx="13" fill="#2b4f86"/>
+  <!-- Three nodes on an arc that reads as a "C". A static file cannot import the geometry, so
+       web/src/components/shell/brandMark.test.ts pins it to brandMark.ts: edit both together.
+       Drawn at the bolder of the two weights (16px tab). -->
+  <path d="M42.6 21.4 A15 15 0 1 0 42.6 42.6" stroke="#faf7f3" stroke-width="5" stroke-linecap="round" fill="none"/>
+  <g fill="#faf7f3">
+    <circle cx="42.6" cy="21.4" r="5.5"/>
+    <circle cx="17" cy="32" r="5.5"/>
+    <circle cx="42.6" cy="42.6" r="5.5"/>
+  </g>
+</svg>

@@ -1,0 +1,13 @@
+{
+  "product": "Census",
+  "home": {
+    "title": "概要",
+    "subtitle": "すべての資産と、その担当者・サービス。"
+  },
+  "status": {
+    "checking": "サーバーを確認しています…",
+    "connected": "サーバー {{version}} · データベース接続済み",
+    "dbDown": "サーバー {{version}} は動いていますが、データベースが応答しません。",
+    "unreachable": "サーバーが応答しません。census-core を起動してから再読み込みしてください。"
+  }
+}

@@ -1,0 +1,46 @@
+/* Global base, following Yagra web/src/index.css. Tokens live in styles/tokens.css; component
+   styles are co-located (one CSS file per component, no CSS-in-JS). */
+
+@import './styles/tokens.css';
+@import './styles/brand.css';
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--ui-font-family);
+  font-size: var(--font-md);
+  font-weight: var(--weight-normal);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  font-weight: var(--weight-medium);
+  margin: 0;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+code,
+.mono {
+  font-family: var(--font-family);
+}
+
+.muted {
+  color: var(--text-secondary);
+}

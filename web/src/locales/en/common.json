@@ -1,0 +1,13 @@
+{
+  "product": "Census",
+  "home": {
+    "title": "Overview",
+    "subtitle": "Every asset, its owner and the services it serves."
+  },
+  "status": {
+    "checking": "Checking the server…",
+    "connected": "Server {{version}} · database connected",
+    "dbDown": "Server {{version}} is up, but its database is not answering.",
+    "unreachable": "The server is not answering. Start census-core and reload."
+  }
+}

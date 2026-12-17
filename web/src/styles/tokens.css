@@ -1,0 +1,387 @@
+/* Mirrored from Yagra web/src/styles/tokens.css (Yagra Suite shares one design system).
+   Change the two together until the tokens move into a shared package. */
+
+/* Yagra design tokens — the single source of truth for color/type/space.
+   Authoritative per .claude/docs/design-system.md §1 (UI implementation contract): implement tokens as
+   CSS variables, not prose. Components reference these via var(); never hardcode a hex
+   outside this file (uPlot canvas strokes are the one exemption — see ui-conventions.md).
+
+   Brand is a single orange (#E95D08), seal style. It is the active/selected/focus
+   accent ONLY (§1.1) — kept on its own channel, never mixed with status warning (amber).
+   Status and series are separate channels from brand and from each other.
+
+   Layering:
+   - Fixed brand surface (the orange seal tile / login panel) is theme-independent.
+   - --brand (the accent) is fixed too, nudged slightly brighter in dark for readability.
+   - Semantic chrome (bg/text/border), status, and series switch by theme (§1.5).
+   - ui-conventions.md aliases (--status-ok, --status-unreachable) derive from the set. */
+
+:root {
+  /* ---- fixed brand seal (§1.1) — a physical brand surface, identical in both themes ---- */
+  --brand-fixed: #e95d08; /* orange seal tile / login brand panel */
+  --brand-mark: #faf7f3; /* off-white unbleached mark on the seal     */
+
+  /* ---- third-party marks — an integration's own colour, on the badge that names it ----
+     Theme-independent like the seal: it is their logo's colour, not ours to shift per theme.
+     NOT a status. Meraki's green sits near --status-ok, which is why a brand badge always carries
+     its word ("Meraki") and is never a bare dot. White on this green is about 2.6:1 — below the
+     4.5:1 small text asks for; kept because the badge is meant to read as their logo (user
+     decision, 2026-09-23), and the word it carries is also the badge's tooltip. */
+  --brand-meraki: #67b346;
+  --brand-meraki-fg: #ffffff;
+  /* NetBox's blue, read off its logo, on white (user decision, 2026-09-23) — the other way round
+     from Meraki's, so here the pair's background is the white. About 3.6:1, below 4.5:1 for small
+     text, kept for the same reason as the green above. */
+  --brand-netbox: #ffffff;
+  --brand-netbox-fg: #1685fc;
+  /* The same two marks as ink on the page's own ground, for the inventory tree's one-letter badge
+     (a letter on a faint tint of this colour, user decision 2026-09-29). Unlike the pair above
+     these DO shift per theme: they are text, and the logo colours are too light to read as a
+     letter on white (Meraki ~5.6:1 and NetBox ~5.5:1 here; the dark theme's pair is re-set below). */
+  --brand-meraki-ink: #33771c;
+  --brand-netbox-ink: #1266c9;
+  /* An access point's badge: the Wi-Fi mark, black on white in both themes (user decision,
+     2026-09-23 — it replaced the word "AP"). The badge is an image named by its tooltip. */
+  --badge-wifi-bg: #ffffff;
+  --badge-wifi-fg: #000000;
+
+  /* ---- brand accent (§1.1) — orange, active/selected/focus ONLY ---- */
+  --brand: #e95d08;
+  --accent-color: var(--brand); /* alias used by interactive states */
+  --accent-hover: #cf5207;
+
+  /* ---- series (§1.2) — categorical graph colors; carry NO status meaning ---- */
+  --series-1: #4c8dd6; /* blue */
+  --series-2: #9b7bd4; /* purple */
+  --series-3: #4caf9b; /* teal (extension) */
+  --series-4: #d68a4c; /* orange-brown (extension) */
+  --series-5: #b05c8e; /* crimson (extension) */
+  --series-6: #7c9b4c; /* moss (extension) */
+  /* Severity 'info' is not a network status — borrow the categorical blue, not a status. */
+  --severity-info: var(--series-1);
+
+  /* ---- role (categorical) — a user's role is neither a status nor a graph series, so it
+     borrows the series palette to keep the status and brand channels clean (design-system). ---- */
+  --role-admin: var(--series-2); /* purple */
+  --role-operator: var(--series-1); /* blue */
+  --role-viewer: var(--series-3); /* teal */
+
+  /* ---- suppression (categorical) — "a maintenance window is in force on this row", shown as the
+     filled marker chip in the All nodes tree.
+
+     Not a node state, so it does not live on the status channel: a node in maintenance already
+     carries --status-maintenance there. A value of its own rather than a series alias, because the
+     hue does not exist in the series palette and inventing a series entry for a non-graph
+     dimension is the same borrowing mistake one level down.
+
+     The maintenance blue is deliberately lighter and more cyan than --status-maintenance: the dot
+     and the chip sit inches apart on the same row and should read as related, not identical. ---- */
+  --supp-maintenance: #2c94c8; /* sky blue — between light blue and blue */
+
+  /* ---- search-match highlight (ADR-053 Inc.2e) ----
+     Deliberately NOT the accent and NOT a status colour: an accent-coloured run of text inside a
+     log line reads as "this row is selected", and a status colour reads as "this row is warning".
+     What it has to say is only "these are the characters you searched for", so it is a wash behind
+     the text with the text colour left alone — the same reason a highlighter pen does not change
+     the ink. Both themes keep the body text at full contrast on top of it. */
+  --match-bg: #ffe08a;
+
+  /* ---- tag chip (ADR-135 Inc.2) ----
+     A filled chip, because an operator scanning a node's detail is looking for *which* labels it
+     carries, and an outline chip in body-text grey has to be read rather than seen.
+
+     🚨 **Deliberately NOT --accent-color.** §1.1 reserves the orange accent for
+     active/selected/focus, and an orange chip beside a selected row would put two unrelated
+     meanings on one colour. 🚨 **And deliberately not a --status-***, for the rule that matters
+     most in this file: a node's status colour must mean the same thing in the table, the map and
+     the chart, so nothing that is not a status may borrow one.
+
+     What is left is the categorical family — --series-*, which the block above says carries no
+     status meaning — and that is exactly what a tag is: it says WHICH label, never how healthy
+     anything is. The same borrow --role-* and --severity-info already make. Named rather than
+     spelled as a bare --series-1 at three call sites, so the reason travels with the colour. */
+  --tag-bg: var(--series-1);
+  /* The white --on-status declares, for the reason it gives there: a filled chip is saturated in
+     both themes, so its ink does not change with the theme. One white, not two. */
+  --tag-fg: var(--on-status);
+  --match-fg: var(--text-primary);
+
+  /* ---- pins (ADR-146) — a node or folder this account keeps within reach ----
+     Its own yellow, NOT --status-warning: a pin says nothing about the device, and a mark in the
+     warning hue beside a status dot reads as "this one needs attention". Golden rather than pure
+     yellow on the light ground, where #ffd400 all but disappears against white. */
+  --pin-color: #d09c00;
+
+  /* ---- world clock (ADR-237) — the sun and moon beside a zone's time ----
+     Their own hues, NOT --status-warning / --series-1: a clock's daylight says nothing about any
+     device, and the warning orange beside a status badge on the same board reads as one. */
+  --clock-day: #c48a00;
+  --clock-night: #5a63b8;
+
+  /* ---- same device (ADR-139 Inc.5) — a Discovery candidate already monitored elsewhere ----
+     Three filled chips, one per level of the judgement: the serial matched (red), the node's
+     interface list carries the address on the same model (orange), or only the name and model
+     agree (yellow). Filled because the mark exists to stop a second registration, and an outline
+     chip is read past.
+
+     🚨 Not a --status-*: a candidate is not in any monitoring state, and the row it sits in may
+     carry a real status dot beside it — so each value is shifted off the status hue (crimson, not
+     --status-critical's red). The orange is also lighter and yellower than --brand, which §1.1
+     reserves for active/selected/focus. Same in both themes, like --tag-*: the ink is fixed, so the
+     contrast is decided once — white on the crimson, dark on the two light fills (white on this
+     orange falls short of 4.5:1). */
+  --same-exact-bg: #b3204d;
+  --same-exact-fg: var(--on-status);
+  --same-likely-bg: #f0913a;
+  --same-likely-fg: #1f1f1f;
+  --same-maybe-bg: #f5d547;
+  --same-maybe-fg: #1f1f1f;
+
+  /* ---- status (§1.3) — network-state semantics; never reused for decoration ---- */
+  --status-up: #2e7d32;
+  --status-warning: #c77a0b;
+  --status-critical: #c62828;
+  --status-unknown: #6b6b66;
+  --status-maintenance: #2e5aac;
+  /* Domain has a distinct Unreachable state (yagra-common NodeState); design folds it into
+     critical, so it shares that color but keeps its own name. Resolves per-theme at use. */
+  --status-unreachable: var(--status-critical);
+  --status-ok: var(--status-up); /* ui-conventions alias spelling */
+
+  /* ---- utilization heat (ADR-126) — how full a link is, as a wash behind its bps figure ----
+     A SEPARATE CHANNEL that deliberately BORROWS the status hues rather than inventing a fourth
+     green and a fourth red. Two reasons, and the borrow is written down here because the
+     --supp-* block above is the opposite decision and the difference has to be readable later:
+
+     1. ui-conventions.md forbids inventing an ad-hoc red/yellow/green per component, and a new
+        ramp would be exactly that.
+     2. The repo ALREADY paints utilization in status colours — dashboard/widgets/performance.tsx
+        turns a link amber at 70% and red at 90%, and four more places do the same. A second
+        vocabulary for the same quantity is what --supp-* exists to prevent, one level down.
+
+     The borrow is safe on the Interfaces row because the two vocabularies cannot contradict each
+     other there: a port that is not `up` renders the word `down` instead of a figure, so nothing
+     is washed unless the link is up AND its rate is known. Green then means "not congested"
+     beside a dot meaning "the link is up" — the same direction, never opposed.
+
+     ⚠️ No per-theme values below, ON PURPOSE: these are aliases of tokens [data-theme='dark']
+     already overrides, so dark inherits the correct hues with nothing to keep in sync. */
+  --util-cool: var(--status-up); /* quiet */
+  --util-mid: var(--status-warning); /* busy — the 70% stop */
+  --util-hot: var(--status-critical); /* at its rate */
+  /* How much of the hue survives the mix with `transparent`, at 0% and at 100% utilization. The
+     strength ramps with the reading as well as the hue, so the cell still separates by density
+     for a reader who cannot separate the hues. `lib/utilHeat.ts` holds the same two numbers —
+     these exist so the concept is registered here, as this file's header requires. */
+  --util-wash-min: 8%;
+  --util-wash-max: 30%;
+
+  /* The ground under each half of a MIRRORED chart — one that plots one direction above zero and
+     the other below (ADR-128; only the Interface traffic widget is one). Registered here rather
+     than written inline in the canvas code because it is a new drawing channel, and this file is
+     where a channel is declared — the same reason --util-* is above.
+
+     ⚠️ The two differ in LIGHTNESS ONLY, never in hue. A green half over a red half would read as
+     "sending is the bad one"; neither direction is worse than the other, so the split has to carry
+     no judgement. A lightness split also separates for a reader who cannot separate hues, which a
+     status-coloured one would not.
+
+     ⚠️ Unlike --util-*, these are real values rather than aliases of tokens the dark block already
+     overrides, so [data-theme='dark'] carries its own pair. Keep the two in sync: light sits on
+     white, so BOTH steps are darkening; dark sits on #1f2630, where lifting the upper half reads
+     more cleanly than darkening it twice. */
+  --chart-zone-above: rgba(0, 0, 0, 0.018);
+  --chart-zone-below: rgba(0, 0, 0, 0.055);
+
+  /* ---- typography (§1.4) — theme-independent ---- */
+  --ui-font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-family: 'SFMono-Regular', 'JetBrains Mono', 'Consolas', ui-monospace, monospace;
+  --font-base: 13px;
+  --font-2xs: calc(var(--font-base) - 3px); /* 10px — micro labels / dense table sub-text */
+  --font-xs: calc(var(--font-base) - 2px);
+  --font-sm: calc(var(--font-base) - 1px);
+  --font-md: var(--font-base);
+  --font-lg: calc(var(--font-base) + 2px);
+  --font-xl: calc(var(--font-base) + 5px);
+  /* Display scale — large numerals/titles (topbar, node-detail headers, KPI tiles, hero counts).
+     Sizes preserved exactly from the values they replace; not a color/status concept. */
+  --font-2xl: calc(var(--font-base) + 3px); /* 16px */
+  --font-3xl: calc(var(--font-base) + 7px); /* 20px */
+  --font-4xl: calc(var(--font-base) + 9px); /* 22px */
+  --font-5xl: calc(var(--font-base) + 11px); /* 24px */
+  --font-6xl: calc(var(--font-base) + 13px); /* 26px */
+  --font-7xl: calc(var(--font-base) + 17px); /* 30px */
+  --font-8xl: calc(var(--font-base) + 21px); /* 34px */
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600; /* emphasis a step above medium (section titles, active tabs) */
+
+  /* ---- shape & space (§1.4: flat, 0.5px borders, generous whitespace) ---- */
+  /* The only two stacking levels with a *required* relationship, so they live together rather
+     than as two magic numbers in two files. A popover is opened from a trigger and must sit above
+     it; since a trigger can be inside a modal, the popover has to clear the modal overlay too.
+     ⚠️ Getting this backwards does not look like a z-index bug: the popover renders where it
+     should and the overlay silently eats every click on it (found by Tier1 on the metric picker,
+     the first AnchoredPopover placed inside a Modal). Other z-indexes in the tree are not part of
+     a scale — do not read this as one. */
+  --z-modal: 100;
+  --z-popover: 110;
+
+  /* The three radii (ADR-246 decision 1). A pill is a shape, not a size: anything fully rounded
+     at its ends (a badge, a chip, a switch track) uses it whatever its height. */
+  --radius: 6px;
+  --radius-sm: 4px;
+  --radius-pill: 999px;
+  --border-width: 0.5px;
+  --gap: 12px;
+  /* The spacing scale - the only values a padding, margin or gap may take (ADR-246 decision 1).
+     Eight steps: 2, 4, 6, 8, 12, 16, 24, 32px. The names keep the original 4px-base numbering, so
+     the half steps read as such (`--space-1-5` is 1.5 x 4px). `web/src/uiBudget.test.ts` counts
+     every raw px value against a ceiling that only goes down, and the edit hook in
+     `.claude/hooks/ui-guard.js` reports one the moment it is written. A value between two steps
+     goes to the smaller one inside a component and to the larger one between blocks. */
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --row-h: 30px;
+  --topbar-h: 52px;
+  --sidebar-w: 220px;
+  /* Wide enough for a wrapped two-line label, because the collapsed rail shows the real item name
+     now rather than a two-letter monogram (ADR-055 R4). Collapsing therefore buys 100px instead of
+     168px — the trade taken deliberately, since a rail nobody can read saves nothing. */
+  --sidebar-w-collapsed: 120px;
+  --transition: 0.15s ease;
+  /* Row edit/delete icons at rest: present but quiet until the row is hovered (ADR-209). */
+  --row-action-rest-opacity: 0.45;
+
+  /* ---- responsive / mobile (ADR-027; ui-conventions.md "Responsive / mobile") ----
+     The one canonical layout boundary is 768px (< 768px = mobile mode). A CSS custom property
+     can't be used inside an @media condition, so 768 lives as a documented constant here and in
+     web/src/lib/viewport.ts (MOBILE_BP — the single TS source). Mode-dependent LAYOUT keys off
+     html[data-viewport='mobile']; these tokens back touch ergonomics + iOS quirks. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --touch-target: 44px; /* min tap target on mobile; 40px floor for secondary in-row controls */
+  /* The height every control in a toolbar or a form row shares on a DESKTOP: `.field` (inputs,
+     selects, the node/scope pickers), the toolbar's search box, and the ghost buttons beside them.
+     It was written out as a bare `30px` in each of those, and the filter buttons instead carried
+     `--touch-target` — correct on a phone, half again too tall next to a picker on a desktop, which
+     is what it looked like once they started rendering there (ADR-053 Inc.9).
+     ⚠️ Not a replacement for `--touch-target`: mobile still overrides the buttons back up to 44px,
+     because a control that is the *only* way to filter on a phone has to be pressable. */
+  --control-h: 30px;
+  --font-touch-input: 16px; /* iOS Safari auto-zooms inputs < 16px on focus — pin mobile inputs here */
+
+  /* ---- Light theme (default; §1.5) ---- */
+  --bg-primary: #ffffff;
+  --bg-secondary: #f3efe9;
+  --bg-tertiary: #ece7df; /* inset / hover (between secondary and border) */
+  --border-color: #e5e0d8;
+  --text-primary: #232323;
+  --text-secondary: #57534c;
+  --text-tertiary: #8c867c;
+  --overlay: rgba(35, 35, 35, 0.4);
+  /* Ink that sits on the fixed orange brand surface (login panel / seal). */
+  --on-brand: var(--brand-mark);
+  /* Ink that sits on a filled status surface (e.g. white-on-critical danger button / badge).
+     Status fills are saturated in both themes, so this stays constant across light/dark. */
+  --on-status: #fff;
+  /* Geo map's night side (ADR-189): four stacked shades, each this strong, so the core of the night
+     is 1 − (1 − step)^4 ≈ 37 % of this ink over the map. Indigo rather than black on the light
+     ground, so the night reads as night rather than as dirt. */
+  --geo-night: #1b2448;
+  --geo-night-step: 0.11;
+  /* Geo map's relief (ADR-220): sea-0 is the deepest water and sea-1..4 the bands from -5000 m
+     to -200 m; lowland is land below 200 m and land-1..6 the bands from 200 m to 4500 m. All
+     muted, because the pins on top carry the status colours and must not sink into the ground. */
+  --geo-relief-sea-0: #c9d6e3;
+  --geo-relief-sea-1: #d2dee9;
+  --geo-relief-sea-2: #dbe5ee;
+  --geo-relief-sea-3: #e3ebf2;
+  --geo-relief-sea-4: #eaf0f5;
+  --geo-relief-lowland: #e6e8d6;
+  --geo-relief-land-1: #e9e6d0;
+  --geo-relief-land-2: #e8dfc4;
+  --geo-relief-land-3: #e2d3b4;
+  --geo-relief-land-4: #d8c5a6;
+  --geo-relief-land-5: #cfbfa8;
+  --geo-relief-land-6: #ebe8e3;
+}
+
+/* ---- Dark theme — blue-slate, lets the complementary orange pop (§1.5) ---- */
+[data-theme='dark'] {
+  --bg-primary: #161a21;
+  --bg-secondary: #1f2630;
+  --bg-tertiary: #29313c;
+  --border-color: #2e3540;
+  --text-primary: #edeff3;
+  --text-secondary: #a7aebb;
+  --text-tertiary: #757e8c;
+  --overlay: rgba(0, 0, 0, 0.55);
+  /* The dark map ground is already near-night, so the shade is black and a step stronger. */
+  --geo-night: #000;
+  --geo-night-step: 0.15;
+  /* Geo map's relief (ADR-220), darker and as muted, for the same reason. */
+  --geo-relief-sea-0: #121a24;
+  --geo-relief-sea-1: #151e29;
+  --geo-relief-sea-2: #18222e;
+  --geo-relief-sea-3: #1b2633;
+  --geo-relief-sea-4: #1f2b38;
+  --geo-relief-lowland: #262b26;
+  --geo-relief-land-1: #2b2f27;
+  --geo-relief-land-2: #312f26;
+  --geo-relief-land-3: #373226;
+  --geo-relief-land-4: #3d3629;
+  --geo-relief-land-5: #433c30;
+  --geo-relief-land-6: #4d4a46;
+
+  /* The tree's one-letter brand badges, lifted to read on the dark ground (see :root). */
+  --brand-meraki-ink: #7cc35a;
+  --brand-netbox-ink: #5aa6ff;
+
+  /* Brand nudged brighter for dark readability (§1.5). Seal/login stay --brand-fixed. */
+  --brand: #f26a12;
+  --accent-hover: #ff7c2e;
+
+  /* A saturated yellow on a dark ground blinds; this is the same hue at a fraction of the light,
+     which keeps the marked text readable rather than making it the brightest thing on screen. */
+  --match-bg: #6a5316;
+
+  --status-up: #4caf50;
+  --status-warning: #e2a526;
+  --status-critical: #ef5350;
+  --status-unknown: #8a93a3;
+  --status-maintenance: #6e8fd6;
+
+  /* All six lift by the same amount — the extension colours are not chart-only decoration: the
+     dashboard event/capacity widgets and most Troubleshoot report bodies key off 4–6, so leaving
+     them at their light values put mid-tone ink on the dark surface in a third of the UI. */
+  --series-1: #5b9bdb;
+  --series-2: #ab91de;
+  --series-3: #5bc0ab;
+  --series-4: #e59b56;
+  --series-5: #bf6d98;
+  --series-6: #8bac56;
+
+  --supp-maintenance: #5cb8e0;
+
+  /* The pin's yellow at full brightness — a 16px stroke, not a fill, so it cannot blind. */
+  --pin-color: #f5c518;
+
+  /* The clock's sun and moon, lifted for the dark surface. */
+  --clock-day: #f0c040;
+  --clock-night: #9aa3ec;
+
+  /* The mirrored chart's two grounds on the dark surface (ADR-128). Lightness only, as above: the
+     upper half lifts off #1f2630, the lower half sinks. Darkening both would leave the upper one
+     indistinguishable from the card it sits on. */
+  --chart-zone-above: rgba(255, 255, 255, 0.035);
+  --chart-zone-below: rgba(0, 0, 0, 0.2);
+}

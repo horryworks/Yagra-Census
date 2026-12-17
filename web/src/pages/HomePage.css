@@ -1,0 +1,24 @@
+.home-title {
+  font-size: var(--font-xl);
+}
+
+.home-subtitle {
+  margin: var(--space-1) 0 var(--space-4);
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+}
+
+.home-status {
+  margin: 0;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+}
+
+.home-status--connected {
+  color: var(--status-ok);
+}
+
+.home-status--dbDown,
+.home-status--unreachable {
+  color: var(--status-critical);
+}

@@ -1,0 +1,4 @@
+# Development defaults for `cargo run` / `cargo test` only. They point at the PostgreSQL that
+# `docker-compose.yml` starts (port 55433), and never reach a built image.
+[env]
+CENSUS_DATABASE_URL = { value = "postgres://census:census@localhost:55433/census", force = false }

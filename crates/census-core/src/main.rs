@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Yagra Census core. `main` is start-up only: read the config, open the database, apply the
+//! migrations, serve the API until a shutdown signal arrives.
+
+mod api;
+mod config;
+
+use anyhow::Context;
+use sqlx::postgres::PgPoolOptions;
+use tracing_subscriber::EnvFilter;
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
+        .init();
+
+    let cfg = config::Config::from_env()?;
+
+    let pool = PgPoolOptions::new()
+        .max_connections(cfg.pg_max_connections)
+        .connect(&cfg.database_url)
+        .await
+        .context("connecting to PostgreSQL (CENSUS_DATABASE_URL)")?;
+    sqlx::migrate!("../../migrations")
+        .run(&pool)
+        .await
+        .context("applying migrations")?;
+
+    let app = api::router(api::AppState { pool });
+    let listener = tokio::net::TcpListener::bind(cfg.api_addr)
+        .await
+        .with_context(|| format!("binding {}", cfg.api_addr))?;
+    tracing::info!(addr = %cfg.api_addr, version = env!("CARGO_PKG_VERSION"), "census-core listening");
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            s.recv().await;
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => {},
+        () = terminate => {},
+    }
+    tracing::info!("shutdown signal received");
+}

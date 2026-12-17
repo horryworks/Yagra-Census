@@ -1,0 +1,21 @@
+/* Census brand overrides, loaded after tokens.css. tokens.css stays a byte-for-byte mirror of
+   Yagra's (below its header), and everything that makes Census look like Census is here.
+
+   Brand is indigo (Yagra's is vermilion): the seal tile, and the accent for active, selected and
+   focus ONLY, as in Yagra. Chosen against --status-maintenance, the nearest status colour:
+     light #2b4f86  8.2:1 on the page, 7.7:1 under the off-white mark, colour distance 17 from
+                    maintenance #2e5aac (CIE76)
+     dark  #4d68c0  3.4:1 on the page, 4.8:1 under the off-white mark, distance 19 from #6e8fd6
+   The dark accent is not light enough for small text on the page (Yagra's dark orange is 5.7:1),
+   so do not set body-size text in --brand on the dark theme. */
+
+:root {
+  --brand-fixed: #2b4f86; /* seal tile; brandMark.ts BRAND holds the same value (test-pinned) */
+  --brand: #2b4f86;
+  --accent-hover: #234270;
+}
+
+[data-theme='dark'] {
+  --brand: #4d68c0;
+  --accent-hover: #5f7ad0;
+}
