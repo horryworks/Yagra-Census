@@ -54,11 +54,18 @@ async fn places_nest_by_level_and_carry_aliases_and_racks(pool: sqlx::PgPool) {
     )
     .await;
     assert_eq!(s, StatusCode::CREATED);
+    let (_, country) = call(
+        &pool,
+        "POST",
+        "/api/v1/places",
+        Some(json!({"level": "country", "code": "JP", "parent_id": id(&region)})),
+    )
+    .await;
     let (_, site) = call(
         &pool,
         "POST",
         "/api/v1/places",
-        Some(json!({"level": "site", "name": "site-a", "parent_id": id(&region)})),
+        Some(json!({"level": "site", "name": "site-a", "parent_id": id(&country)})),
     )
     .await;
     let (s, building) = call(
@@ -492,7 +499,7 @@ async fn an_observed_cloud_place_is_not_changed_by_a_person(pool: sqlx::PgPool) 
 #[ignore = "needs DATABASE_URL"]
 async fn a_loop_already_in_the_place_tree_does_not_hang_the_loop_check(pool: sqlx::PgPool) {
     use std::time::Duration;
-    // S1 under R1 and R1 under S1, then S1 moves under R2.
+    // Country S1 under region R1 and R1 under S1, then S1 moves under region R2.
     let (_, r1) = call(
         &pool,
         "POST",
@@ -511,7 +518,7 @@ async fn a_loop_already_in_the_place_tree_does_not_hang_the_loop_check(pool: sql
         &pool,
         "POST",
         "/api/v1/places",
-        Some(json!({"level": "site", "name": "S1", "parent_id": id(&r1)})),
+        Some(json!({"level": "country", "code": "JP", "parent_id": id(&r1)})),
     )
     .await;
     sqlx::query("UPDATE places SET parent_id = $1::uuid WHERE id = $2::uuid")
@@ -526,4 +533,76 @@ async fn a_loop_already_in_the_place_tree_does_not_hang_the_loop_check(pool: sql
         .await
         .expect("the place loop check ran forever");
     assert_eq!(s, StatusCode::OK, "{v}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs DATABASE_URL"]
+async fn countries_and_states_come_from_the_bundled_list(pool: sqlx::PgPool) {
+    let post = |body: Value| {
+        let pool = pool.clone();
+        async move { call(&pool, "POST", "/api/v1/places", Some(body)).await }
+    };
+    let (_, apac) = post(json!({"level": "region", "name": "APAC"})).await;
+    let (s, jp) = post(json!({"level": "country", "code": "JP", "parent_id": id(&apac)})).await;
+    assert_eq!(s, StatusCode::CREATED);
+    // The name is the list's, not the person's.
+    assert_eq!(jp["name"], "Japan");
+    assert_eq!(jp["code"], "JP");
+    // One place per country; an unknown code is refused; a country sits under a region.
+    let (_, v) = post(json!({"level": "country", "code": "JP", "parent_id": id(&apac)})).await;
+    assert_eq!(v, json!({"error": "duplicate", "field": "code"}));
+    let (_, v) = post(json!({"level": "country", "code": "ZZ", "parent_id": id(&apac)})).await;
+    assert_eq!(v, json!({"error": "invalid_value", "field": "code"}));
+    let (_, v) = post(json!({"level": "country", "code": "US"})).await;
+    assert_eq!(v, json!({"error": "invalid_value", "field": "parent_id"}));
+
+    // A state belongs under its own country.
+    let (s, tokyo) = post(json!({"level": "state", "code": "JP-13", "parent_id": id(&jp)})).await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(tokyo["name"], "Tokyo");
+    let (_, v) = post(json!({"level": "state", "code": "US-CA", "parent_id": id(&jp)})).await;
+    assert_eq!(v, json!({"error": "invalid_value", "field": "code"}));
+
+    // A site sits under a state, or straight under a country, but no longer under a region.
+    let (s, _) = post(json!({"level": "site", "name": "HQ", "parent_id": id(&tokyo)})).await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (s, _) = post(json!({"level": "site", "name": "Lab", "parent_id": id(&jp)})).await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (_, v) = post(json!({"level": "site", "name": "x", "parent_id": id(&apac)})).await;
+    assert_eq!(v, json!({"error": "invalid_value", "field": "parent_id"}));
+    // Other levels take a name, not a code.
+    let (_, v) =
+        post(json!({"level": "site", "name": "y", "code": "JP", "parent_id": id(&jp)})).await;
+    assert_eq!(v, json!({"error": "unknown_field", "field": "code"}));
+
+    // A person does not rename a country; the list carries its other names.
+    let (_, v) = call(
+        &pool,
+        "PATCH",
+        &format!("/api/v1/places/{}", id(&jp)),
+        Some(json!({"name": "Nippon"})),
+    )
+    .await;
+    assert_eq!(v, json!({"error": "field_not_writable", "field": "name"}));
+    let (_, list) = call(&pool, "GET", "/api/v1/places", None).await;
+    let row = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["code"] == "JP-13")
+        .unwrap()
+        .clone();
+    assert_eq!(row["names"]["ja"], "東京都");
+
+    // The lists to choose from.
+    let (_, countries) = call(&pool, "GET", "/api/v1/geo/countries", None).await;
+    assert!(countries
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["code"] == "JP" && c["ja"] == "日本"));
+    let (_, states) = call(&pool, "GET", "/api/v1/geo/countries/JP/states", None).await;
+    assert_eq!(states.as_array().unwrap().len(), 47);
+    let (s, _) = call(&pool, "GET", "/api/v1/geo/countries/ZZ/states", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
 }

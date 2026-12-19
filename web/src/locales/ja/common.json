@@ -23,7 +23,7 @@
     "services": "サービス",
     "servicesDesc": "業務とシステムを、実際の機器・資源に結ぶ",
     "places": "拠点",
-    "placesDesc": "地域・拠点・建物・部屋",
+    "placesDesc": "地域・国・州・拠点・建物・部屋",
     "review": "確認待ち",
     "reviewDesc": "観測と台帳が食い違っているもの",
     "sources": "観測元",
@@ -218,7 +218,13 @@
     "alias": "この拠点の別の呼び名",
     "addAlias": "別名を追加",
     "removeAlias": "別名 {{alias}} を外す",
-    "badParent": "この階層はそこに置けません。"
+    "badParent": "この階層はそこに置けません。",
+    "code": "コード",
+    "pickCountryFirst": "先に親で国を選んでください",
+    "pick": {
+      "country": "国を選ぶ",
+      "state": "州・都道府県を選ぶ"
+    }
   },
   "levels": {
     "region": "地域",
@@ -227,7 +233,9 @@
     "room": "部屋",
     "cloud": "クラウド",
     "cloud_region": "リージョン",
-    "cloud_zone": "ゾーン"
+    "cloud_zone": "ゾーン",
+    "country": "国",
+    "state": "州・都道府県"
   },
   "reviewQueue": {
     "item": "対象",

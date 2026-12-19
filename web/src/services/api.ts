@@ -177,8 +177,27 @@ export interface Place {
   id: string;
   parent_id: string | null;
   level: string;
+  /** English for a country or state (from the bundled ISO 3166 list); `names` has the rest. */
   name: string;
+  /** ISO 3166 code of a country or state; null for every other level (ADR-013). */
+  code: string | null;
   ci_count: number;
+  names?: Record<string, string>;
+}
+
+/** A country or state in the bundled ISO 3166 list. */
+export interface GeoEntry {
+  code: string;
+  en: string;
+  ja?: string;
+}
+
+export function listCountries(): Promise<GeoEntry[]> {
+  return call<GeoEntry[]>('/api/v1/geo/countries');
+}
+
+export function listStates(country: string): Promise<GeoEntry[]> {
+  return call<GeoEntry[]>(`/api/v1/geo/countries/${encodeURIComponent(country)}/states`);
 }
 
 export interface PlaceAlias {
@@ -197,7 +216,12 @@ export function listPlaces(): Promise<Place[]> {
   return call<Place[]>('/api/v1/places');
 }
 
-export function createPlace(p: { level: string; name: string; parent_id?: string | null }): Promise<Place> {
+export function createPlace(p: {
+  level: string;
+  name?: string;
+  code?: string;
+  parent_id?: string | null;
+}): Promise<Place> {
   return call<Place>('/api/v1/places', sendJson('POST', p));
 }
 

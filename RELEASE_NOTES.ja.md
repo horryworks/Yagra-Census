@@ -12,6 +12,8 @@
 
 ### 互換性のない変更
 
+- **拠点の木を Region → Country → State → Site → Building → Room にしました。** 国と州・都道府県は、Census に同梱した ISO 3166 の表（Debian の iso-codes、LGPL-2.1 以上。外から取りに行きません）から選びます。`POST /api/v1/places` は国・州に `code`（`JP`、`JP-13`）を受け取り、名前は表から付けます。同じ国・州の二重登録、表に無いコード、親の国に属さない州は断ります。州は飛ばせますが、Site は国か州の下に置き、Region の直下には置けなくなりました（`parent_id` に `422 invalid_value`）。すでに Region の直下にある Site はそのまま残ります。場所の一覧は `code` と、国・州には `names`（`{"ja": "東京都"}`）を返します。選べるものは `GET /api/v1/geo/countries` と `GET /api/v1/geo/countries/{code}/states` で読めます。
+
 - **サービスを 3 つの段に分け、段の間は「支える」だけで結ぶようにしました。** 業務サービスはアプリに、アプリは基盤（`tier: technical`）に支えられます。`PUT /api/v1/services/{id}/dependencies/{other}` は 1 つ下の段のサービスだけを受け付けます（それ以外は `422 wrong_tier`）。サービスの API は `parent_id` を受け取らず、返しもしません。段は作ったあと変えられません（`422 field_not_writable`）。業務サービスには構成アイテムを直接付けられません（`422 tier_takes_no_members`）。`GET /api/v1/services` は `depends_on` の代わりに `supported_by` と `supports` を返し、`GET /api/v1/cis/{id}/services` には `relation`（`member`／`through`）が加わり、CI が支えている業務サービスまで出ます。サービスの画面は段ごとのタブになりました。
 
 ### 新機能

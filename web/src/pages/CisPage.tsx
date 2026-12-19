@@ -13,6 +13,7 @@ import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
 import { ResultCount, TableSpacer, TableToolbar } from '../components/ui/TableToolbar';
 import { treeRows } from '../components/ui/treeRows';
+import { placeName } from '../lib/places';
 import { creatableKinds } from '../lib/ciForm';
 import {
   getCiVocabulary,
@@ -210,7 +211,7 @@ export function CisPage() {
             {treeRows(places).map(({ node, depth }) => (
               <option key={node.id} value={node.id}>
                 {'\u00a0\u00a0'.repeat(depth)}
-                {node.name}
+                {placeName(node, i18n.language)}
               </option>
             ))}
           </select>

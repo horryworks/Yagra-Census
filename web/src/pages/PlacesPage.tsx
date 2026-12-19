@@ -16,6 +16,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { TreeList } from '../components/ui/TreeList';
 import { subtree } from '../components/ui/treeRows';
 import { saveError } from '../lib/ciForm';
+import { placeName } from '../lib/places';
 import {
   addAlias,
   addRack,
@@ -31,7 +32,7 @@ import { PlaceModal } from './PlaceModal';
 import './TwoPane.css';
 
 export function PlacesPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [params, setParams] = useSearchParams();
   const [places, setPlaces] = useState<Place[] | null>(null);
   const [racks, setRacks] = useState<Rack[]>([]);
@@ -93,7 +94,7 @@ export function PlacesPage() {
             render={(p) => (
               <>
                 <span className="muted">{t(`levels.${p.level}`)}</span>
-                <span className="two-pane-grow">{p.name}</span>
+                <span className="two-pane-grow">{placeName(p, i18n.language)}</span>
                 {p.ci_count > 0 && <span className="muted">{p.ci_count}</span>}
               </>
             )}
@@ -147,17 +148,18 @@ function PlaceDetail({
   onEdit: () => void;
   onChanged: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language;
   const parent = places.find((p) => p.id === place.parent_id);
   const under = useMemo(() => subtree(places, place.id), [places, place.id]);
-  const names = new Map(places.map((p) => [p.id, p.name]));
+  const names = new Map(places.map((p) => [p.id, placeName(p, lang)]));
   const here = racks.filter((r) => under.has(r.place_id));
   const ciCount = places.filter((p) => under.has(p.id)).reduce((n, p) => n + p.ci_count, 0);
 
   return (
     <div className="two-pane-detail">
       <Card
-        title={place.name}
+        title={placeName(place, lang)}
         actions={
           <Button type="button" variant="ghost" onClick={onEdit}>
             {t('actions.edit')}
@@ -167,7 +169,8 @@ function PlaceDetail({
         <Facts
           items={[
             { key: 'level', label: t('places.level'), value: t(`levels.${place.level}`) },
-            { key: 'parent', label: t('places.parent'), value: parent?.name ?? '—' },
+            { key: 'parent', label: t('places.parent'), value: parent ? placeName(parent, lang) : '—' },
+            ...(place.code ? [{ key: 'code', label: t('places.code'), value: <span className="mono">{place.code}</span> }] : []),
             {
               key: 'cis',
               label: t('nav.cis'),

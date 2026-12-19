@@ -12,6 +12,8 @@
 
 ### Breaking changes
 
+- **The Sites tree is Region → Country → State → Site → Building → Room.** Countries and states are chosen from the ISO 3166 list bundled with Census (Debian iso-codes, LGPL-2.1-or-later; nothing is fetched): `POST /api/v1/places` takes `code` (`JP`, `JP-13`) for them, names them from the list, and refuses a duplicate, an unknown code or a state outside its parent country. A state may be skipped, but a site now sits under a country or a state, no longer straight under a region (`422 invalid_value` on `parent_id`); sites already under a region stay where they are. Places return `code` and, for countries and states, `names` (`{"ja": "東京都"}`). `GET /api/v1/geo/countries` and `GET /api/v1/geo/countries/{code}/states` list what can be chosen.
+
 - **Services are split into three tiers, linked only by "supports".** Business services are supported by applications, and applications by platforms (`tier: technical`). `PUT /api/v1/services/{id}/dependencies/{other}` accepts only a service one tier down (`422 wrong_tier` otherwise). The services API no longer takes or returns `parent_id`; a service's tier cannot change after creation (`422 field_not_writable`); a business service takes no configuration items (`422 tier_takes_no_members`). `GET /api/v1/services` returns `supported_by` and `supports` in place of `depends_on`, and `GET /api/v1/cis/{id}/services` adds `relation` (`member` or `through`), so a CI shows the business services it supports. The Services screen has one tab per tier.
 
 ### New Features

@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { Field, Fields, FormError, FormFooter } from '../components/ui/Form';
 import { Modal } from '../components/ui/Modal';
 import { treeRows } from '../components/ui/treeRows';
+import { placeName } from '../lib/places';
 import { changedFields, saveError, type CiDraft, type EditableField } from '../lib/ciForm';
 import { updateCi, type Ci, type Place, type Team } from '../services/api';
 
@@ -28,7 +29,7 @@ export function EditCiModal({
   onClose: () => void;
   onSaved: (ci: Ci) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [draft, setDraft] = useState<CiDraft>({
     name: ci.name,
     lifecycle: ci.lifecycle,
@@ -115,7 +116,7 @@ export function EditCiModal({
                 {treeRows(places).map(({ node, depth }) => (
                   <option key={node.id} value={node.id}>
                     {'\u00a0\u00a0'.repeat(depth)}
-                    {node.name}
+                    {placeName(node, i18n.language)}
                   </option>
                 ))}
               </select>

@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Places (ADR-005 §6, ADR-011): the tree of regions, sites, buildings and rooms, the other names
-//! a place goes by, and the racks in it. All ledger; every write is audited.
+//! Places, shown as Sites (ADR-005 §6, ADR-011, ADR-013): the tree Region → Country → State →
+//! Site → Building → Room, the other names a place goes by, and the racks in it. All ledger;
+//! every write is audited. A country or state is chosen by its ISO 3166 code from the bundled
+//! list; its name comes from that list and a person does not change it.
 //!
 //! - `GET /places` the whole tree, flat, with how many CIs sit directly in each place.
 //! - `POST /places`, `PATCH /places/{id}` name and parent. Cloud regions and zones come from
 //!   observations, so a person may not create those levels.
 //! - `GET|POST /places/{id}/aliases`, `DELETE /place-aliases/{id}`.
 //! - `GET /racks`, `POST /racks`.
+//! - `GET /geo/countries`, `GET /geo/countries/{code}/states`: the lists to choose from.
 
 use axum::{
     extract::{rejection::JsonRejection, Path, State},
@@ -20,6 +23,7 @@ use uuid::Uuid;
 
 use super::ledger::{audit, body_object, clean_name, lock_tree, present, typed};
 use super::{ApiError, AppState};
+use crate::geo::{country_of_state, geo, Entry};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -28,13 +32,29 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/places/:id/aliases", get(aliases).post(add_alias))
         .route("/place-aliases/:id", delete(remove_alias))
         .route("/racks", get(racks).post(add_rack))
+        .route("/geo/countries", get(countries))
+        .route("/geo/countries/:code/states", get(states))
+}
+
+async fn countries() -> Json<&'static [Entry]> {
+    Json(&geo().countries)
+}
+
+async fn states(Path(code): Path<String>) -> Result<Json<&'static [Entry]>, ApiError> {
+    if geo().country(&code).is_none() {
+        return Err(ApiError::NotFound);
+    }
+    Ok(Json(geo().states_of(&code)))
 }
 
 /// The levels a person may create, and which level each may sit under (`None` = top level).
-/// Cloud levels are observed (ADR-002) and are not listed.
-const LEVELS: [(&str, &[Option<&str>]); 4] = [
+/// Cloud levels are observed (ADR-002) and are not listed. A state may be skipped: a site sits
+/// under its state or straight under its country (ADR-013).
+const LEVELS: [(&str, &[Option<&str>]); 6] = [
     ("region", &[None]),
-    ("site", &[None, Some("region")]),
+    ("country", &[Some("region")]),
+    ("state", &[Some("country")]),
+    ("site", &[Some("country"), Some("state")]),
     ("building", &[Some("site")]),
     ("room", &[Some("building"), Some("site")]),
 ];
@@ -42,6 +62,11 @@ const LEVELS: [(&str, &[Option<&str>]); 4] = [
 /// Whether people enter places of this level (as opposed to observing them).
 fn is_entered(level: &str) -> bool {
     LEVELS.iter().any(|(l, _)| *l == level)
+}
+
+/// The levels whose place is chosen by code from the bundled list.
+fn is_coded(level: &str) -> bool {
+    matches!(level, "country" | "state")
 }
 
 fn parent_allowed(level: &str, parent_level: Option<&str>) -> Option<bool> {
@@ -57,7 +82,11 @@ struct Place {
     parent_id: Option<Uuid>,
     level: String,
     name: String,
+    /// ISO 3166 code of a country or state place; absent for every other level.
+    code: Option<String>,
 }
+
+const PLACE_COLUMNS: &str = "id, parent_id, level, name, code";
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
 struct PlaceRow {
@@ -65,70 +94,125 @@ struct PlaceRow {
     #[sqlx(flatten)]
     place: Place,
     ci_count: i64,
+    /// A coded place's name in other languages, from the bundled list (`{"ja": "東京都"}`).
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    names: Option<std::collections::BTreeMap<&'static str, String>>,
 }
 
 async fn list(State(st): State<AppState>) -> Result<Json<Vec<PlaceRow>>, ApiError> {
     let rows: Vec<PlaceRow> = sqlx::query_as(
-        "SELECT p.id, p.parent_id, p.level, p.name, \
+        "SELECT p.id, p.parent_id, p.level, p.name, p.code, \
            (SELECT count(*) FROM config_items c WHERE c.place_id = p.id) AS ci_count \
          FROM places p ORDER BY p.name",
     )
     .fetch_all(&st.pool)
     .await?;
+    let rows = rows
+        .into_iter()
+        .map(|mut r| {
+            r.names = r
+                .place
+                .code
+                .as_deref()
+                .and_then(|c| geo().names(c))
+                .map(|e| {
+                    let mut m = std::collections::BTreeMap::new();
+                    if let Some(ja) = &e.ja {
+                        m.insert("ja", ja.clone());
+                    }
+                    m
+                });
+            r
+        })
+        .collect();
     Ok(Json(rows))
 }
 
 #[derive(Debug, Deserialize)]
 struct NewPlace {
     level: String,
-    name: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    code: Option<String>,
     #[serde(default)]
     parent_id: Option<Uuid>,
 }
 
-async fn parent_level(
+/// The parent's level and code (`None` at the top level).
+type ParentInfo = Option<(String, Option<String>)>;
+
+async fn parent_info(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     parent: Option<Uuid>,
-) -> Result<Option<String>, ApiError> {
+) -> Result<ParentInfo, ApiError> {
     match parent {
         None => Ok(None),
         Some(p) => {
-            let level: Option<String> =
-                sqlx::query_scalar("SELECT level FROM places WHERE id = $1")
+            let row: Option<(String, Option<String>)> =
+                sqlx::query_as("SELECT level, code FROM places WHERE id = $1")
                     .bind(p)
                     .fetch_optional(&mut **tx)
                     .await?;
-            level
-                .map(Some)
+            row.map(Some)
                 .ok_or_else(|| ApiError::invalid("unknown_reference"))
         }
     }
+}
+
+/// A state belongs under its own country: `JP-13` only under `JP`.
+fn state_fits(state_code: &str, parent: &ParentInfo) -> bool {
+    matches!(parent, Some((_, Some(cc))) if country_of_state(state_code) == Some(cc.as_str()))
 }
 
 async fn create(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Place>), ApiError> {
-    let f: NewPlace = typed(body_object(body)?, &["level", "name", "parent_id"])?;
-    let name = clean_name(&f.name, "name")?;
+    let f: NewPlace = typed(body_object(body)?, &["level", "name", "code", "parent_id"])?;
     let mut tx = st.pool.begin().await?;
-    let pl = parent_level(&mut tx, f.parent_id).await?;
-    match parent_allowed(&f.level, pl.as_deref()) {
+    let parent = parent_info(&mut tx, f.parent_id).await?;
+    match parent_allowed(&f.level, parent.as_ref().map(|(l, _)| l.as_str())) {
         None => return Err(ApiError::invalid_field("invalid_value", "level")),
         Some(false) => return Err(ApiError::invalid_field("invalid_value", "parent_id")),
         Some(true) => {}
     }
-    let place: Place = sqlx::query_as(
-        "INSERT INTO places (id, parent_id, level, name) VALUES ($1, $2, $3, $4) \
-         RETURNING id, parent_id, level, name",
-    )
+    // A country or state is named by the list; every other place by the person.
+    let (name, code) = if is_coded(&f.level) {
+        let code = f
+            .code
+            .as_deref()
+            .ok_or_else(|| ApiError::invalid_field("required", "code"))?;
+        let entry = if f.level == "country" {
+            geo().country(code)
+        } else {
+            geo().state(code).filter(|_| state_fits(code, &parent))
+        }
+        .ok_or_else(|| ApiError::invalid_field("invalid_value", "code"))?;
+        (entry.en.clone(), Some(entry.code.clone()))
+    } else {
+        if f.code.is_some() {
+            return Err(ApiError::invalid_field("unknown_field", "code"));
+        }
+        let name = f
+            .name
+            .as_deref()
+            .ok_or_else(|| ApiError::invalid_field("required", "name"))?;
+        (clean_name(name, "name")?, None)
+    };
+    let place: Place = sqlx::query_as(&format!(
+        "INSERT INTO places (id, parent_id, level, name, code) VALUES ($1, $2, $3, $4, $5) \
+         RETURNING {PLACE_COLUMNS}"
+    ))
     .bind(Uuid::now_v7())
     .bind(f.parent_id)
     .bind(&f.level)
     .bind(&name)
+    .bind(&code)
     .fetch_one(&mut *tx)
     .await
-    .map_err(ApiError::from_write)?;
+    .map_err(|e| ApiError::from_write_unique(e, "code"))?;
     audit(&mut tx, "place", place.id, "create", None::<&()>, &place).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(place)))
@@ -150,18 +234,23 @@ async fn update(
     let f: PlacePatch = typed(body_object(body)?, &["name", "parent_id"])?;
     let mut tx = st.pool.begin().await?;
     lock_tree(&mut tx, "places").await?;
-    let before: Place =
-        sqlx::query_as("SELECT id, parent_id, level, name FROM places WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(ApiError::NotFound)?;
+    let before: Place = sqlx::query_as(&format!(
+        "SELECT {PLACE_COLUMNS} FROM places WHERE id = $1 FOR UPDATE"
+    ))
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError::NotFound)?;
     // A cloud region or zone is observed (ADR-002/003): its name and place in the tree come from
     // the source, and a person changes neither.
     if !is_entered(&before.level) {
         return Err(ApiError::invalid_field("place_is_observed", "id"));
     }
+    // A country's or state's name is the list's (ADR-013).
     let name = match f.name.as_deref() {
+        Some(n) if is_coded(&before.level) && n.trim() != before.name => {
+            return Err(ApiError::invalid_field("field_not_writable", "name"))
+        }
         Some(n) => clean_name(n, "name")?,
         None => before.name.clone(),
     };
@@ -180,18 +269,24 @@ async fn update(
         .bind(parent)
         .fetch_one(&mut *tx)
         .await?;
-        let pl = parent_level(&mut tx, parent).await?;
-        if loops || parent_allowed(&before.level, pl.as_deref()) != Some(true) {
+        let pinfo = parent_info(&mut tx, parent).await?;
+        // A state moves only between places of its own country.
+        let fits = match (before.level.as_str(), before.code.as_deref()) {
+            ("state", Some(code)) => state_fits(code, &pinfo),
+            _ => true,
+        };
+        let allowed = parent_allowed(&before.level, pinfo.as_ref().map(|(l, _)| l.as_str()));
+        if loops || !fits || allowed != Some(true) {
             return Err(ApiError::invalid_field("invalid_value", "parent_id"));
         }
     }
     if name == before.name && parent == before.parent_id {
         return Ok(Json(before));
     }
-    let after: Place = sqlx::query_as(
+    let after: Place = sqlx::query_as(&format!(
         "UPDATE places SET name = $2, parent_id = $3, updated_at = now() WHERE id = $1 \
-         RETURNING id, parent_id, level, name",
-    )
+         RETURNING {PLACE_COLUMNS}"
+    ))
     .bind(id)
     .bind(&name)
     .bind(parent)
@@ -345,7 +440,11 @@ mod tests {
     #[test]
     fn levels_nest_only_where_the_tree_allows() {
         assert_eq!(parent_allowed("region", None), Some(true));
-        assert_eq!(parent_allowed("site", Some("region")), Some(true));
+        assert_eq!(parent_allowed("country", Some("region")), Some(true));
+        assert_eq!(parent_allowed("site", Some("state")), Some(true));
+        // The state level may be skipped, but a site no longer sits straight under a region.
+        assert_eq!(parent_allowed("site", Some("country")), Some(true));
+        assert_eq!(parent_allowed("site", Some("region")), Some(false));
         assert_eq!(parent_allowed("building", None), Some(false));
         assert_eq!(parent_allowed("room", Some("building")), Some(true));
         // Cloud levels are observed, never entered.

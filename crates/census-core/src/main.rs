@@ -6,6 +6,7 @@
 mod api;
 mod config;
 mod domain;
+mod geo;
 mod healthcheck;
 
 use anyhow::Context;

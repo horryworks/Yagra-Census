@@ -23,7 +23,7 @@
     "services": "Services",
     "servicesDesc": "Business and systems, tied to real devices and resources",
     "places": "Sites",
-    "placesDesc": "Regions, sites, buildings and rooms",
+    "placesDesc": "Regions, countries, states, sites, buildings and rooms",
     "review": "Review queue",
     "reviewDesc": "Where observations and the ledger disagree",
     "sources": "Sources",
@@ -218,7 +218,13 @@
     "alias": "Another name for this site",
     "addAlias": "Add alias",
     "removeAlias": "Remove alias {{alias}}",
-    "badParent": "This level cannot sit there."
+    "badParent": "This level cannot sit there.",
+    "code": "Code",
+    "pickCountryFirst": "Choose a country as the parent first",
+    "pick": {
+      "country": "Choose a country",
+      "state": "Choose a state"
+    }
   },
   "levels": {
     "region": "Region",
@@ -227,7 +233,9 @@
     "room": "Room",
     "cloud": "Cloud",
     "cloud_region": "Cloud region",
-    "cloud_zone": "Zone"
+    "cloud_zone": "Zone",
+    "country": "Country",
+    "state": "State"
   },
   "reviewQueue": {
     "item": "Item",
