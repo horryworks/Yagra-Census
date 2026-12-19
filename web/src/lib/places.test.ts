@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
 import type { Place } from '../services/api';
-import { choosable, countryOf, geoName, placeName, utcOffset, zoneLabel, zonesFor } from './places';
+import { choosable, countryOf, geoName, mapUrl, placeName, utcOffset, zoneLabel, zonesFor } from './places';
 
 const place = (over: Partial<Place>): Place => ({
   id: 'x',
@@ -90,5 +90,12 @@ describe('utcOffset', () => {
 
   it('labels a zone with its offset', () => {
     expect(zoneLabel('Asia/Tokyo', winter)).toBe('Asia/Tokyo (UTC+09:00)');
+  });
+});
+
+describe('mapUrl', () => {
+  it('points Google Maps at the coordinates', () => {
+    expect(mapUrl(35.68, 139.76)).toBe('https://www.google.com/maps/search/?api=1&query=35.68%2C139.76');
+    expect(mapUrl(-33.9, -70.65)).toBe('https://www.google.com/maps/search/?api=1&query=-33.9%2C-70.65');
   });
 });

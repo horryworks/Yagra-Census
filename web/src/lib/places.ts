@@ -66,6 +66,11 @@ export function zoneLabel(zone: string, at: Date = new Date()): string {
   return offset ? `${zone} (${offset})` : zone;
 }
 
+/** The point on Google Maps, opened in the person's browser (Census itself fetches nothing). */
+export function mapUrl(latitude: number, longitude: number): string {
+  return `https://www.google.com/maps/search/?api=1&query=${latitude}%2C${longitude}`;
+}
+
 export function geoName(e: GeoEntry, lang: string): string {
   return base(lang) === 'ja' ? (e.ja ?? e.en) : e.en;
 }

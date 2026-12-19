@@ -19,7 +19,7 @@ import { TreeList } from '../components/ui/TreeList';
 import { subtree } from '../components/ui/treeRows';
 import { saveError } from '../lib/ciForm';
 import { setNameMode, useNameMode } from '../lib/nameMode';
-import { placeName, zoneLabel } from '../lib/places';
+import { mapUrl, placeName, zoneLabel } from '../lib/places';
 import { Segmented } from '../components/ui/Segmented';
 import {
   addAlias,
@@ -384,14 +384,22 @@ function detailFacts(place: Place, t: TFunction, lang: string): Fact[] {
   if (place.level !== 'site') return out;
   out.push(
     { key: 'time_zone', label: t('places.timeZone'), value: or(place.time_zone && `${zoneLabel(place.time_zone)} · ${localTime(place.time_zone, lang)}`) },
-    {
-      key: 'position',
-      label: t('places.position'),
-      value: or(place.latitude !== null && place.longitude !== null && <span className="mono">{`${place.latitude}, ${place.longitude}`}</span>),
-    },
     { key: 'postal_code', label: t('places.postalCode'), value: or(place.postal_code && <span className="mono">{place.postal_code}</span>) },
     { key: 'address', label: t('places.address'), value: or(place.address && <span className="pre-line">{place.address}</span>) },
     { key: 'address_local', label: t('places.addressLocal'), value: or(place.address_local && <span className="pre-line">{place.address_local}</span>) },
+    // Last of the site's facts, so it sits just above the configuration items.
+    {
+      key: 'position',
+      label: t('places.position'),
+      value: or(
+        place.latitude !== null &&
+          place.longitude !== null && (
+            <a className="mono" href={mapUrl(place.latitude, place.longitude)} target="_blank" rel="noopener noreferrer">
+              {`${place.latitude}, ${place.longitude}`}
+            </a>
+          ),
+      ),
+    },
   );
   return out;
 }
