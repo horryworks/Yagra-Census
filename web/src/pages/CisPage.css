@@ -35,3 +35,9 @@
   font-size: var(--font-sm);
   color: var(--text-secondary);
 }
+
+/* The mark on an observed column's header (ADR-010): a sign, not a colour alone. */
+.observed-mark {
+  font-size: var(--font-xs);
+  color: var(--text-secondary);
+}

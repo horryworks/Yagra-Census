@@ -154,7 +154,8 @@
       "member": "直接",
       "through": "間接（支える筋を通して）"
     },
-    "goneSince": "{{when}}に消えた"
+    "goneSince": "{{when}}に消えた",
+    "observedMark": "観測元が見た値"
   },
   "criticality": {
     "1": "最重要",

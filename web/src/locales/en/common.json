@@ -154,7 +154,8 @@
       "member": "Direct",
       "through": "Indirect"
     },
-    "goneSince": "gone {{when}}"
+    "goneSince": "gone {{when}}",
+    "observedMark": "Observed by a source"
   },
   "criticality": {
     "1": "Critical",

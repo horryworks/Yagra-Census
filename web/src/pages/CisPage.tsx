@@ -138,6 +138,23 @@ export function CisPage() {
       cell: (c) => t(`kinds.${c.kind}`),
     },
     {
+      key: 'model',
+      header: <Observed label={t('observed.model')} />,
+      width: 'minmax(120px, 2fr)',
+      cell: (c) =>
+        c.observed_model ? (
+          <span title={[c.observed_vendor, c.observed_model].filter(Boolean).join(' ')}>{c.observed_model}</span>
+        ) : (
+          none
+        ),
+    },
+    {
+      key: 'os',
+      header: <Observed label={t('observed.os')} />,
+      width: 'minmax(110px, 1.5fr)',
+      cell: (c) => [c.observed_os, c.observed_os_version].filter(Boolean).join(' ') || none,
+    },
+    {
       key: 'site',
       header: t('cis.columns.site'),
       width: 'minmax(120px, 2fr)',
@@ -295,5 +312,19 @@ export function CisPage() {
         />
       )}
     </Page>
+  );
+}
+
+/** A column of observed values: its header carries the observed mark (ADR-010), in words for a
+ *  screen reader. */
+function Observed({ label }: { label: string }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {label}{' '}
+      <span className="observed-mark" role="img" aria-label={t('ci.observedMark')} title={t('ci.observedMark')}>
+        ◉
+      </span>
+    </>
   );
 }

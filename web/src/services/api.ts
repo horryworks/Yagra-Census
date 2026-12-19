@@ -67,6 +67,11 @@ export interface Ci {
   /** The place's name in the local language, when it has one (ADR-015). */
   place_name_local: string | null;
   owner_team_name: string | null;
+  /** What the item's source says (ADR-010: shown as observed). Null when none sees it. */
+  observed_vendor: string | null;
+  observed_model: string | null;
+  observed_os: string | null;
+  observed_os_version: string | null;
   created_at: string;
   updated_at: string;
   retired_at: string | null;

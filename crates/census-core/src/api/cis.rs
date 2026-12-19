@@ -111,14 +111,27 @@ struct CiView {
     /// The place's name in the local language, when it has one (ADR-015).
     place_name_local: Option<String>,
     owner_team_name: Option<String>,
+    /// What the item's freshest source of highest precedence says (ADR-010: shown as observed,
+    /// never as the ledger's). Null when no source sees it, or the source does not report it.
+    observed_vendor: Option<String>,
+    observed_model: Option<String>,
+    observed_os: Option<String>,
+    observed_os_version: Option<String>,
 }
 
 const VIEW_SELECT: &str = "SELECT c.id, c.kind, c.name, c.lifecycle, c.review, c.place_id, \
      c.owner_team_id, c.created_at, c.updated_at, c.retired_at, \
-     p.name AS place_name, p.name_local AS place_name_local, t.name AS owner_team_name \
+     p.name AS place_name, p.name_local AS place_name_local, t.name AS owner_team_name, \
+     obs.vendor AS observed_vendor, obs.model AS observed_model, obs.os AS observed_os, \
+     obs.os_version AS observed_os_version \
      FROM config_items c \
      LEFT JOIN places p ON p.id = c.place_id \
-     LEFT JOIN teams t ON t.id = c.owner_team_id";
+     LEFT JOIN teams t ON t.id = c.owner_team_id \
+     LEFT JOIN LATERAL (SELECT o.vendor, o.model, o.os, o.os_version \
+       FROM ci_links l JOIN observed_objects o ON o.id = l.observed_object_id \
+       JOIN sources s ON s.id = o.source_id \
+       WHERE l.ci_id = c.id AND l.part = '' AND o.gone_at IS NULL \
+       ORDER BY s.precedence DESC, o.last_seen DESC LIMIT 1) obs ON TRUE";
 
 async fn view<'e, E>(db: E, id: Uuid) -> Result<Option<CiView>, ApiError>
 where

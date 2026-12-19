@@ -226,6 +226,9 @@ async fn yagra_and_netbox_feed_one_ledger(pool: sqlx::PgPool) {
         1,
         "one switch, two sources"
     );
+    // The list carries what the freshest source says of it: NetBox read last.
+    assert_eq!(cis["items"][0]["observed_model"], "C9300-48P");
+    assert_eq!(cis["items"][0]["observed_vendor"], "Cisco Systems");
     let sw = cis["items"][0]["id"].as_str().unwrap().to_owned();
     let (_, seen) = call(
         &pool,
