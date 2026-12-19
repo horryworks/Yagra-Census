@@ -330,7 +330,8 @@
       "url": "https://yagra.example.com のように、http か https のアドレスを入れてください。",
       "token": "空白を含めずに貼り付けてください。",
       "interval_hours": "1〜168 を入れるか、空のままにして手動のみにしてください。"
-    }
+    },
+    "tokenForUrl": "URL を変えたときは、トークンも入れ直してください。"
   },
   "deliveries": {
     "push": "送られてくる",

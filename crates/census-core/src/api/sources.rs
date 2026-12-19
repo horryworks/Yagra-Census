@@ -7,7 +7,7 @@
 //!   `interval_hours` or null for "by hand only"). Creating one is the opt-in for its outbound
 //!   connection.
 //! - `PATCH /sources/{id}`: any of those but the adapter, and `enabled`. A blank token keeps the
-//!   one stored.
+//!   one stored, except with a new URL: the stored token is never sent anywhere else.
 //! - `POST /sources/{id}/runs`: read it now (202 with the run; 422 `already_running`).
 //! - `GET /sources/{id}/runs`: its last 20 runs.
 //! - `GET /cis/{id}/observations`: what the sources see of one CI, through its links.
@@ -302,6 +302,11 @@ async fn update(
         None | Some("") => None,
         Some(t) => Some(clean_token(t)?),
     };
+    // The stored token goes only to the URL it was given for: pointing the source elsewhere
+    // takes a token in the same request, or the old one could be read off at the new address.
+    if url != before.url && token.is_none() {
+        return Err(ApiError::invalid_field("required", "token"));
+    }
     let interval = match f.interval_hours {
         Some(v) => clean_interval(v)?,
         None => before.interval_hours,

@@ -330,7 +330,8 @@
       "url": "Enter an http or https address, like https://yagra.example.com.",
       "token": "Paste the token without spaces.",
       "interval_hours": "Enter 1 to 168, or leave it blank to run by hand."
-    }
+    },
+    "tokenForUrl": "Enter the token again for the new URL."
   },
   "deliveries": {
     "push": "Push",

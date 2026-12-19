@@ -225,11 +225,11 @@ function SourceModal({ source, onClose, onSaved }: { source?: Source; onClose: (
     setDraft((d) => ({ ...d, [k]: e.target.value }));
   const hours = draft.hours.trim() === '' ? null : Number(draft.hours);
   const hoursOk = hours === null || (Number.isInteger(hours) && hours >= 1 && hours <= 168);
+  // The stored token goes only to the URL it was given for; a new URL takes a token again.
+  const urlChanged = source !== undefined && draft.url.trim().replace(/\/+$/, '') !== source.url;
+  const needsToken = source === undefined || urlChanged;
   const ready =
-    draft.name.trim() !== '' &&
-    draft.url.trim() !== '' &&
-    (source !== undefined || draft.token.trim() !== '') &&
-    hoursOk;
+    draft.name.trim() !== '' && draft.url.trim() !== '' && (!needsToken || draft.token.trim() !== '') && hoursOk;
 
   const submit = async () => {
     setBusy(true);
@@ -247,7 +247,9 @@ function SourceModal({ source, onClose, onSaved }: { source?: Source; onClose: (
       onSaved();
     } catch (e) {
       if (e instanceof ApiError && e.field && ['url', 'token', 'interval_hours'].includes(e.field)) {
-        setErrors({ [e.field]: t(`sources.bad.${e.field}`) });
+        const message =
+          e.field === 'token' && e.code === 'required' ? t('sources.tokenForUrl') : t(`sources.bad.${e.field}`);
+        setErrors({ [e.field]: message });
       } else {
         const err = saveError(e, t);
         if (err.field === 'name') setErrors({ name: err.message });
@@ -304,7 +306,7 @@ function SourceModal({ source, onClose, onSaved }: { source?: Source; onClose: (
               className="field"
               type="password"
               autoComplete="off"
-              placeholder={source?.has_token ? t('sources.tokenKept') : undefined}
+              placeholder={source?.has_token && !urlChanged ? t('sources.tokenKept') : undefined}
               value={draft.token}
               maxLength={1000}
               onChange={set('token')}

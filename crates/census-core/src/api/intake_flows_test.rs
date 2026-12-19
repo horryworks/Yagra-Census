@@ -291,6 +291,17 @@ async fn yagra_and_netbox_feed_one_ledger(pool: sqlx::PgPool) {
     );
     assert_eq!(r["error_status"], 401);
 
+    // Pointing a source at another address takes a token with it: the stored one stays put.
+    let (s, v) = call(
+        &pool,
+        "PATCH",
+        &format!("/api/v1/sources/{yagra_id}"),
+        Some(json!({"url": "https://elsewhere.example.com"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(v, json!({"error": "required", "field": "token"}));
+
     // The shapes a source refuses, each naming its field.
     for (body, field) in [
         (

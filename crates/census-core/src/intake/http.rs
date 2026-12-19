@@ -15,6 +15,9 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// A 503 is retried this many times, waiting longer each time (Yagra answers 503 when its list
 /// seats are taken).
 const RETRIES: u32 = 3;
+/// The most one answer may hold. A page of 1000 devices is a few MB; anything far past that is
+/// not an inventory page, and reading it would only fill memory.
+const MAX_BODY: usize = 64 * 1024 * 1024;
 
 pub(super) struct Client {
     http: reqwest::Client,
@@ -82,10 +85,25 @@ impl Client {
             if !status.is_success() {
                 return Err(FetchError::Http(status.as_u16()));
             }
-            return res.json().await.map_err(|_| FetchError::BadResponse);
+            return read_json(res).await;
         }
         Err(FetchError::Http(StatusCode::SERVICE_UNAVAILABLE.as_u16()))
     }
+}
+
+/// Reads the body a chunk at a time and gives up past `MAX_BODY`, whatever the answer claims.
+async fn read_json(mut res: reqwest::Response) -> Result<Value, FetchError> {
+    if res.content_length().is_some_and(|n| n > MAX_BODY as u64) {
+        return Err(FetchError::BadResponse);
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(|_| FetchError::Unreachable)? {
+        if body.len() + chunk.len() > MAX_BODY {
+            return Err(FetchError::BadResponse);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&body).map_err(|_| FetchError::BadResponse)
 }
 
 #[cfg(test)]
