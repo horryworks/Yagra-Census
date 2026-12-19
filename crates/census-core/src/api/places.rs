@@ -7,6 +7,8 @@
 //! - `GET /places` the whole tree, flat, with how many CIs sit directly in each place.
 //! - `POST /places`, `PATCH /places/{id}` name and parent. Cloud regions and zones come from
 //!   observations, so a person may not create those levels.
+//! - `DELETE /places/{id}` removes an empty place: nothing under it, no rack in it, no CI in it.
+//!   Its aliases go with it. An observed cloud place is not removed by a person.
 //! - `GET|POST /places/{id}/aliases`, `DELETE /place-aliases/{id}`.
 //! - `GET /racks`, `POST /racks`.
 //! - `GET /geo/countries`, `GET /geo/countries/{code}/states`: the lists to choose from.
@@ -28,7 +30,10 @@ use crate::geo::{country_of_state, geo, Entry};
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/places", get(list).post(create))
-        .route("/places/:id", axum::routing::patch(update))
+        .route(
+            "/places/:id",
+            axum::routing::patch(update).delete(remove_place),
+        )
         .route("/places/:id/aliases", get(aliases).post(add_alias))
         .route("/place-aliases/:id", delete(remove_alias))
         .route("/racks", get(racks).post(add_rack))
@@ -296,6 +301,54 @@ async fn update(
     audit(&mut tx, "place", id, "update", Some(&before), &after).await?;
     tx.commit().await?;
     Ok(Json(after))
+}
+
+/// Removes an empty place. What still sits in it is named in `field` (`children`, `racks`,
+/// `cis`), so the screen can say what to move first; nothing is moved or removed for the person.
+async fn remove_place(
+    State(st): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let mut tx = st.pool.begin().await?;
+    lock_tree(&mut tx, "places").await?;
+    let before: Place = sqlx::query_as(&format!(
+        "SELECT {PLACE_COLUMNS} FROM places WHERE id = $1 FOR UPDATE"
+    ))
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    if !is_entered(&before.level) {
+        return Err(ApiError::invalid_field("place_is_observed", "id"));
+    }
+    let (children, racks, cis): (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM places WHERE parent_id = $1), \
+                (SELECT count(*) FROM racks WHERE place_id = $1), \
+                (SELECT count(*) FROM config_items WHERE place_id = $1)",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    for (count, what) in [(children, "children"), (racks, "racks"), (cis, "cis")] {
+        if count > 0 {
+            return Err(ApiError::invalid_field("place_not_empty", what));
+        }
+    }
+    let aliases: Vec<String> =
+        sqlx::query_scalar("SELECT alias FROM place_aliases WHERE place_id = $1 ORDER BY alias")
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await?;
+    // The aliases go with the place (ON DELETE CASCADE); the audit entry keeps them.
+    sqlx::query("DELETE FROM places WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(ApiError::from_write)?;
+    let gone = serde_json::json!({ "place": before, "aliases": aliases });
+    audit(&mut tx, "place", id, "delete", Some(&gone), &Value::Null).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// The folded form an alias is compared on: case and runs of whitespace do not matter.

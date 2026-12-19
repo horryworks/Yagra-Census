@@ -45,12 +45,15 @@ export function FormFooter({
   onClose,
   onSubmit,
   submitLabel,
+  variant = 'primary',
 }: {
   busy: boolean;
   canSubmit?: boolean;
   onClose: () => void;
   onSubmit: () => void;
   submitLabel: ReactNode;
+  /** `danger` for a submit that removes something. */
+  variant?: 'primary' | 'danger';
 }) {
   const { t } = useTranslation();
   return (
@@ -58,7 +61,7 @@ export function FormFooter({
       <Button type="button" onClick={onClose} disabled={busy}>
         {t('actions.cancel')}
       </Button>
-      <Button type="button" variant="primary" onClick={onSubmit} disabled={busy || !canSubmit}>
+      <Button type="button" variant={variant} onClick={onSubmit} disabled={busy || !canSubmit}>
         {submitLabel}
       </Button>
     </>

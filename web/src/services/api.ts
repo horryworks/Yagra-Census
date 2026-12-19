@@ -229,6 +229,11 @@ export function updatePlace(id: string, p: { name?: string; parent_id?: string |
   return call<Place>(`/api/v1/places/${encodeURIComponent(id)}`, sendJson('PATCH', p));
 }
 
+/** Removes an empty place; one with something in it is refused with `place_not_empty`. */
+export function deletePlace(id: string): Promise<void> {
+  return send(`/api/v1/places/${encodeURIComponent(id)}`, 'DELETE');
+}
+
 export function listAliases(placeId: string): Promise<PlaceAlias[]> {
   return call<PlaceAlias[]>(`/api/v1/places/${encodeURIComponent(placeId)}/aliases`);
 }

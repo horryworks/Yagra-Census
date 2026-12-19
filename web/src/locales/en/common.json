@@ -45,7 +45,8 @@
     "edit": "Edit",
     "save": "Save",
     "remove": "Remove",
-    "addShort": "Add"
+    "addShort": "Add",
+    "delete": "Delete"
   },
   "kinds": {
     "network_device": "Network device",
@@ -103,7 +104,8 @@
     "duplicate": "That name is already taken.",
     "kind_not_allowed": "This kind cannot be added here.",
     "wrong_tier": "Only the tier directly below can support a service.",
-    "tier_takes_no_members": "A business service reaches its configuration items through the applications that support it."
+    "tier_takes_no_members": "A business service reaches its configuration items through the applications that support it.",
+    "place_is_observed": "This place comes from a source and cannot be changed here."
   },
   "shell": {
     "breadcrumb": "Breadcrumb",
@@ -224,6 +226,13 @@
     "pick": {
       "country": "Choose a country",
       "state": "Choose a state"
+    },
+    "deleteTitle": "Delete {{name}}?",
+    "deleteConsequence": "Its aliases go with it. This cannot be undone.",
+    "notEmpty": {
+      "children": "Move or delete the places under it first.",
+      "racks": "It still holds racks.",
+      "cis": "Configuration items are still in it. Move them first:"
     }
   },
   "levels": {

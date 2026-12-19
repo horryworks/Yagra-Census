@@ -28,6 +28,7 @@ import {
   type PlaceAlias,
   type Rack,
 } from '../services/api';
+import { DeletePlaceModal } from './DeletePlaceModal';
 import { PlaceModal } from './PlaceModal';
 import './TwoPane.css';
 
@@ -37,7 +38,7 @@ export function PlacesPage() {
   const [places, setPlaces] = useState<Place[] | null>(null);
   const [racks, setRacks] = useState<Rack[]>([]);
   const [failed, setFailed] = useState(false);
-  const [modal, setModal] = useState<'add' | 'edit' | null>(null);
+  const [modal, setModal] = useState<'add' | 'edit' | 'delete' | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -107,6 +108,7 @@ export function PlacesPage() {
             places={places}
             racks={racks}
             onEdit={() => setModal('edit')}
+            onDelete={() => setModal('delete')}
             onChanged={reload}
           />
         )}
@@ -118,7 +120,20 @@ export function PlacesPage() {
     <Page layout="sections">
       <PageHeader title={t('nav.places')} actions={places && places.length > 0 && addButton} />
       {body}
-      {modal && places && (
+      {modal === 'delete' && selected && (
+        <DeletePlaceModal
+          place={selected}
+          name={placeName(selected, i18n.language)}
+          onClose={() => setModal(null)}
+          onDeleted={() => {
+            setModal(null);
+            // Land on what held it, or on the first place left.
+            setParams(selected.parent_id ? { id: selected.parent_id } : {}, { replace: true });
+            reload();
+          }}
+        />
+      )}
+      {(modal === 'add' || modal === 'edit') && places && (
         <PlaceModal
           places={places}
           place={modal === 'edit' ? (selected ?? undefined) : undefined}
@@ -140,12 +155,14 @@ function PlaceDetail({
   places,
   racks,
   onEdit,
+  onDelete,
   onChanged,
 }: {
   place: Place;
   places: Place[];
   racks: Rack[];
   onEdit: () => void;
+  onDelete: () => void;
   onChanged: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -161,9 +178,14 @@ function PlaceDetail({
       <Card
         title={placeName(place, lang)}
         actions={
-          <Button type="button" variant="ghost" onClick={onEdit}>
-            {t('actions.edit')}
-          </Button>
+          <>
+            <Button type="button" variant="ghost" onClick={onEdit}>
+              {t('actions.edit')}
+            </Button>
+            <Button type="button" variant="ghost" onClick={onDelete}>
+              {t('actions.delete')}
+            </Button>
+          </>
         }
       >
         <Facts

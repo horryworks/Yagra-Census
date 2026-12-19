@@ -606,3 +606,80 @@ async fn countries_and_states_come_from_the_bundled_list(pool: sqlx::PgPool) {
     let (s, _) = call(&pool, "GET", "/api/v1/geo/countries/ZZ/states", None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs DATABASE_URL"]
+async fn an_empty_place_is_removed_and_a_full_one_is_not(pool: sqlx::PgPool) {
+    let post = |body: Value| {
+        let pool = pool.clone();
+        async move { call(&pool, "POST", "/api/v1/places", Some(body)).await }
+    };
+    let del = |id: String| {
+        let pool = pool.clone();
+        async move { call(&pool, "DELETE", &format!("/api/v1/places/{id}"), None).await }
+    };
+    let (_, region) = post(json!({"level": "region", "name": "Japan"})).await;
+    let (_, apac) = post(json!({"level": "region", "name": "APAC"})).await;
+    let (_, jp) = post(json!({"level": "country", "code": "JP", "parent_id": id(&apac)})).await;
+    let (_, site) = post(json!({"level": "site", "name": "HQ", "parent_id": id(&jp)})).await;
+
+    // Something under it, a rack in it, or a CI in it keeps a place; the reason is named.
+    let (_, v) = del(id(&jp)).await;
+    assert_eq!(v, json!({"error": "place_not_empty", "field": "children"}));
+    call(
+        &pool,
+        "POST",
+        "/api/v1/racks",
+        Some(json!({"place_id": id(&site), "name": "R-01"})),
+    )
+    .await;
+    let (_, v) = del(id(&site)).await;
+    assert_eq!(v, json!({"error": "place_not_empty", "field": "racks"}));
+    let (_, building) =
+        post(json!({"level": "building", "name": "Main", "parent_id": id(&site)})).await;
+    call(
+        &pool,
+        "POST",
+        "/api/v1/cis",
+        Some(json!({"kind": "circuit", "name": "wan-a", "place_id": id(&building)})),
+    )
+    .await;
+    let (_, v) = del(id(&building)).await;
+    assert_eq!(v, json!({"error": "place_not_empty", "field": "cis"}));
+
+    // An empty place goes, with its aliases, and the audit log keeps what it was.
+    call(
+        &pool,
+        "POST",
+        &format!("/api/v1/places/{}/aliases", id(&region)),
+        Some(json!({"alias": "JP"})),
+    )
+    .await;
+    let (s, _) = del(id(&region)).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _) = del(id(&region)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let aliases: i64 = sqlx::query_scalar("SELECT count(*) FROM place_aliases")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(aliases, 0);
+    let kept: Value = sqlx::query_scalar(
+        "SELECT before FROM audit_log WHERE entity = 'place' AND action = 'delete'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(kept["place"]["name"], "Japan");
+    assert_eq!(kept["aliases"], json!(["JP"]));
+
+    // An observed cloud place is not a person's to remove.
+    let zone = uuid::Uuid::now_v7();
+    sqlx::query("INSERT INTO places (id, level, name) VALUES ($1, 'cloud_zone', 'zone-a')")
+        .bind(zone)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, v) = del(zone.to_string()).await;
+    assert_eq!(v, json!({"error": "place_is_observed", "field": "id"}));
+}

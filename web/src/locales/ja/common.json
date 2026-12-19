@@ -45,7 +45,8 @@
     "edit": "編集",
     "save": "保存",
     "remove": "外す",
-    "addShort": "追加"
+    "addShort": "追加",
+    "delete": "削除"
   },
   "kinds": {
     "network_device": "ネットワーク機器",
@@ -103,7 +104,8 @@
     "duplicate": "その名前はもう使われています。",
     "kind_not_allowed": "この種類はここに追加できません。",
     "wrong_tier": "サービスを支えられるのは、1 つ下の段だけです。",
-    "tier_takes_no_members": "業務サービスには構成アイテムを直接付けません。支えているアプリを通してつながります。"
+    "tier_takes_no_members": "業務サービスには構成アイテムを直接付けません。支えているアプリを通してつながります。",
+    "place_is_observed": "この場所は観測元から入るので、ここでは変えられません。"
   },
   "shell": {
     "breadcrumb": "パンくずリスト",
@@ -224,6 +226,13 @@
     "pick": {
       "country": "国を選ぶ",
       "state": "州・都道府県を選ぶ"
+    },
+    "deleteTitle": "{{name}} を削除しますか？",
+    "deleteConsequence": "別名も一緒に消えます。元に戻せません。",
+    "notEmpty": {
+      "children": "先に、下にある場所を移すか削除してください。",
+      "racks": "まだラックがあります。",
+      "cis": "まだ構成アイテムがあります。先に移してください："
     }
   },
   "levels": {
