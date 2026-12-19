@@ -28,8 +28,12 @@
     "reviewDesc": "観測と台帳が食い違っているもの",
     "sources": "観測元",
     "sourcesDesc": "機器の事実を Census に届ける相手",
-    "settings": "設定",
-    "settingsDesc": "チームと取引先",
+    "teams": "チーム",
+    "teamsDesc": "構成アイテムとサービスの担当、それぞれのメンバー",
+    "people": "人",
+    "peopleDesc": "チームに入る人",
+    "vendors": "取引先",
+    "vendorsDesc": "回線事業者・保守ベンダー・販売店・メーカー",
     "groups": {
       "ledger": "台帳",
       "operations": "運用",
@@ -299,18 +303,33 @@
     "manual": "手入力",
     "csv": "CSV"
   },
-  "settings": {
-    "label": "設定の中",
-    "teams": "チーム",
-    "vendors": "取引先",
-    "teamName": "チームの名前",
-    "addTeam": "チームを追加",
+  "teams": {
+    "add": "チームを追加",
+    "new": "新しいチーム",
+    "edit": "チームを編集",
+    "none": "チームはまだありません。",
     "ownedItems": "担当する構成アイテム",
-    "noTeams": "チームはまだありません。",
-    "vendorName": "取引先の名前",
-    "addVendor": "取引先を追加",
+    "members": "メンバー",
+    "pickPerson": "人を選ぶ",
+    "noMembers": "メンバーはまだいません。"
+  },
+  "people": {
+    "add": "人を追加",
+    "new": "新しい人",
+    "edit": "人を編集",
+    "nameEn": "名前（英語）",
+    "nameLocal": "名前（現地語）",
+    "email": "メール",
+    "none": "人はまだいません。",
+    "emailTaken": "このアドレスは別の人が使っています。",
+    "emailFormat": "name@example.com の形で入れてください。",
+    "badLocal": "1 行、200 文字以内にしてください。"
+  },
+  "vendors": {
+    "add": "取引先を追加",
+    "name": "取引先の名前",
     "support": "障害窓口",
-    "noVendors": "取引先はまだありません。",
+    "none": "取引先はまだありません。",
     "editValue": "{{label}}を編集"
   },
   "split": {

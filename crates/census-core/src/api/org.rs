@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Teams and vendors (parties), both ledger (ADR-005 §7, ADR-011).
+//! Teams, people and vendors (parties), all ledger for now (ADR-005 §7, ADR-011, ADR-016).
 //!
 //! - `GET|POST /teams`, `PATCH /teams/{id}`: a team owns CIs and services.
+//! - `PUT|DELETE /teams/{id}/members/{person_id}`: a person joins or leaves a team. A person may
+//!   be in several teams.
+//! - `GET|POST /people`, `PATCH /people/{id}`: a person, entered by hand until an IdP is
+//!   imported.
 //! - `GET|POST /parties`, `PATCH /parties/{id}`: carriers, maintenance vendors, resellers and
 //!   makers, with a free-text support contact.
 
 use axum::{
     extract::{rejection::JsonRejection, Path, State},
     http::StatusCode,
-    routing::{get, patch},
+    routing::{get, patch, put},
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::ledger::{audit, body_object, clean_name, present, typed};
@@ -22,6 +26,12 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/teams", get(teams).post(add_team))
         .route("/teams/:id", patch(rename_team))
+        .route(
+            "/teams/:id/members/:person_id",
+            put(add_team_member).delete(remove_team_member),
+        )
+        .route("/people", get(people).post(add_person))
+        .route("/people/:id", patch(update_person))
         .route("/parties", get(parties).post(add_party))
         .route("/parties/:id", patch(update_party))
 }
@@ -40,13 +50,15 @@ struct TeamRow {
     /// CIs and services this team owns.
     ci_count: i64,
     service_count: i64,
+    member_count: i64,
 }
 
 async fn teams(State(st): State<AppState>) -> Result<Json<Vec<TeamRow>>, ApiError> {
     let rows: Vec<TeamRow> = sqlx::query_as(
         "SELECT t.id, t.name, \
            (SELECT count(*) FROM config_items c WHERE c.owner_team_id = t.id) AS ci_count, \
-           (SELECT count(*) FROM services s WHERE s.owner_team_id = t.id) AS service_count \
+           (SELECT count(*) FROM services s WHERE s.owner_team_id = t.id) AS service_count, \
+           (SELECT count(*) FROM team_members m WHERE m.team_id = t.id) AS member_count \
          FROM teams t ORDER BY t.name",
     )
     .fetch_all(&st.pool)
@@ -211,4 +223,251 @@ async fn update_party(
     audit(&mut tx, "party", id, "update", Some(&before), &after).await?;
     tx.commit().await?;
     Ok(Json(after))
+}
+
+async fn add_team_member(
+    State(st): State<AppState>,
+    Path((id, person_id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let mut tx = st.pool.begin().await?;
+    // A team or person that does not exist is a foreign-key violation: `unknown_reference`.
+    let added = sqlx::query(
+        "INSERT INTO team_members (team_id, person_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(id)
+    .bind(person_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(ApiError::from_write)?
+    .rows_affected();
+    if added == 1 {
+        let entry = json!({ "team_id": id, "person_id": person_id });
+        audit(&mut tx, "team_member", id, "create", None::<&()>, &entry).await?;
+    }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_team_member(
+    State(st): State<AppState>,
+    Path((id, person_id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let mut tx = st.pool.begin().await?;
+    let gone = sqlx::query("DELETE FROM team_members WHERE team_id = $1 AND person_id = $2")
+        .bind(id)
+        .bind(person_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    if gone == 1 {
+        let entry = json!({ "team_id": id, "person_id": person_id });
+        audit(
+            &mut tx,
+            "team_member",
+            id,
+            "delete",
+            Some(&entry),
+            &Value::Null,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
+struct Person {
+    id: Uuid,
+    /// In English; `name_local` is the same name in the local language (ADR-015's switch).
+    name: String,
+    name_local: Option<String>,
+    email: Option<String>,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+struct PersonRow {
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    person: Person,
+    /// The teams this person is in.
+    team_ids: Vec<Uuid>,
+}
+
+const PERSON_SELECT: &str = "SELECT id, name, name_local, email FROM people";
+
+async fn people(State(st): State<AppState>) -> Result<Json<Vec<PersonRow>>, ApiError> {
+    let rows: Vec<PersonRow> = sqlx::query_as(
+        "SELECT p.id, p.name, p.name_local, p.email, \
+           COALESCE(array_agg(m.team_id ORDER BY m.team_id) FILTER (WHERE m.team_id IS NOT NULL), \
+                    '{}') AS team_ids \
+         FROM people p LEFT JOIN team_members m ON m.person_id = p.id \
+         GROUP BY p.id ORDER BY p.name, p.id",
+    )
+    .fetch_all(&st.pool)
+    .await?;
+    Ok(Json(rows))
+}
+
+#[derive(Debug, Deserialize)]
+struct PersonBody {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    name_local: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    email: Option<Option<String>>,
+}
+
+const PERSON_KEYS: &[&str] = &["name", "name_local", "email"];
+
+/// A local name: one line of at most 200 characters; blank is none.
+fn clean_local_name(raw: Option<String>) -> Result<Option<String>, ApiError> {
+    match raw.as_deref().map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(t) if t.chars().count() > 200 || t.contains(['\n', '\r']) => {
+            Err(ApiError::invalid_field("invalid_value", "name_local"))
+        }
+        Some(t) => Ok(Some(t.to_owned())),
+    }
+}
+
+/// An address with one `@`, something on each side, and no white space; blank is none. Its case
+/// is kept as given; uniqueness ignores it.
+fn clean_email(raw: Option<String>) -> Result<Option<String>, ApiError> {
+    let Some(t) = raw.as_deref().map(str::trim).filter(|t| !t.is_empty()) else {
+        return Ok(None);
+    };
+    let shaped = match t.split_once('@') {
+        Some((local, domain)) => !local.is_empty() && !domain.is_empty() && !domain.contains('@'),
+        None => false,
+    };
+    if !shaped || t.chars().count() > 254 || t.chars().any(char::is_whitespace) {
+        return Err(ApiError::invalid_field("invalid_value", "email"));
+    }
+    Ok(Some(t.to_owned()))
+}
+
+async fn add_person(
+    State(st): State<AppState>,
+    body: Result<Json<Value>, JsonRejection>,
+) -> Result<(StatusCode, Json<Person>), ApiError> {
+    let f: PersonBody = typed(body_object(body)?, PERSON_KEYS)?;
+    let name = clean_name(
+        f.name
+            .as_deref()
+            .ok_or_else(|| ApiError::invalid_field("required", "name"))?,
+        "name",
+    )?;
+    let person = Person {
+        id: Uuid::now_v7(),
+        name,
+        name_local: clean_local_name(f.name_local.flatten())?,
+        email: clean_email(f.email.flatten())?,
+    };
+    let mut tx = st.pool.begin().await?;
+    sqlx::query("INSERT INTO people (id, name, name_local, email) VALUES ($1, $2, $3, $4)")
+        .bind(person.id)
+        .bind(&person.name)
+        .bind(&person.name_local)
+        .bind(&person.email)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| ApiError::from_write_unique(e, "email"))?;
+    audit(&mut tx, "person", person.id, "create", None::<&()>, &person).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(person)))
+}
+
+async fn update_person(
+    State(st): State<AppState>,
+    Path(id): Path<Uuid>,
+    body: Result<Json<Value>, JsonRejection>,
+) -> Result<Json<Person>, ApiError> {
+    let f: PersonBody = typed(body_object(body)?, PERSON_KEYS)?;
+    let mut tx = st.pool.begin().await?;
+    let before: Person = sqlx::query_as(&format!("{PERSON_SELECT} WHERE id = $1 FOR UPDATE"))
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let after = Person {
+        id,
+        name: match f.name.as_deref() {
+            Some(n) => clean_name(n, "name")?,
+            None => before.name.clone(),
+        },
+        name_local: match f.name_local {
+            Some(v) => clean_local_name(v)?,
+            None => before.name_local.clone(),
+        },
+        email: match f.email {
+            Some(v) => clean_email(v)?,
+            None => before.email.clone(),
+        },
+    };
+    if after == before {
+        return Ok(Json(before));
+    }
+    sqlx::query(
+        "UPDATE people SET name = $2, name_local = $3, email = $4, updated_at = now() \
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(&after.name)
+    .bind(&after.name_local)
+    .bind(&after.email)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| ApiError::from_write_unique(e, "email"))?;
+    audit(&mut tx, "person", id, "update", Some(&before), &after).await?;
+    tx.commit().await?;
+    Ok(Json(after))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn field(r: Result<Option<String>, ApiError>) -> Option<String> {
+        match r {
+            Err(ApiError::Invalid { field, .. }) => field,
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_email_has_one_at_and_no_spaces() {
+        assert_eq!(
+            clean_email(Some(" Pat@Example.com ".into())).unwrap(),
+            Some("Pat@Example.com".into())
+        );
+        assert_eq!(clean_email(Some("  ".into())).unwrap(), None);
+        assert_eq!(clean_email(None).unwrap(), None);
+        for bad in [
+            "pat",
+            "@example.com",
+            "pat@",
+            "pat@a@b",
+            "pat smith@example.com",
+        ] {
+            assert_eq!(
+                field(clean_email(Some(bad.into()))).as_deref(),
+                Some("email"),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_local_name_is_one_short_line() {
+        assert_eq!(
+            clean_local_name(Some(" 山田 ".into())).unwrap(),
+            Some("山田".into())
+        );
+        assert_eq!(
+            field(clean_local_name(Some("a\nb".into()))).as_deref(),
+            Some("name_local")
+        );
+        assert!(clean_local_name(Some("x".repeat(201))).is_err());
+    }
 }

@@ -128,7 +128,7 @@ export function EditCiModal({
           {fields.includes('owner_team_id') && (
             <Field
               label={t('cis.columns.owner')}
-              action={teams.length === 0 ? <Link to="/settings?part=teams">{t('settings.addTeam')}</Link> : undefined}
+              action={teams.length === 0 ? <Link to="/teams">{t('teams.add')}</Link> : undefined}
             >
               <select
                 className="field"

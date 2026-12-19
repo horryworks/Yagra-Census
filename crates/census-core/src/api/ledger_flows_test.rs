@@ -826,3 +826,110 @@ async fn a_site_carries_its_location_and_local_names(pool: sqlx::PgPool) {
         .iter()
         .any(|z| z["zone"] == "Asia/Tokyo" && z["country"] == "JP"));
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs DATABASE_URL"]
+async fn people_join_and_leave_teams(pool: sqlx::PgPool) {
+    let (_, net) = call(
+        &pool,
+        "POST",
+        "/api/v1/teams",
+        Some(json!({"name": "Network"})),
+    )
+    .await;
+    let (_, ops) = call(&pool, "POST", "/api/v1/teams", Some(json!({"name": "Ops"}))).await;
+    let (s, pat) = call(
+        &pool,
+        "POST",
+        "/api/v1/people",
+        Some(json!({"name": "Pat Doe", "name_local": " パット ", "email": "pat@example.com"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(pat["name_local"], "パット");
+
+    // One address per person, whatever its case; a bad one is named.
+    let (_, v) = call(
+        &pool,
+        "POST",
+        "/api/v1/people",
+        Some(json!({"name": "Someone", "email": "PAT@example.com"})),
+    )
+    .await;
+    assert_eq!(v, json!({"error": "duplicate", "field": "email"}));
+    let (_, v) = call(
+        &pool,
+        "POST",
+        "/api/v1/people",
+        Some(json!({"name": "Someone", "email": "not-an-address"})),
+    )
+    .await;
+    assert_eq!(v, json!({"error": "invalid_value", "field": "email"}));
+    let (_, v) = call(
+        &pool,
+        "POST",
+        "/api/v1/people",
+        Some(json!({"email": null})),
+    )
+    .await;
+    assert_eq!(v, json!({"error": "required", "field": "name"}));
+
+    // A person may be in several teams; adding twice is harmless.
+    for team in [&net, &ops, &net] {
+        let (s, _) = call(
+            &pool,
+            "PUT",
+            &format!("/api/v1/teams/{}/members/{}", id(team), id(&pat)),
+            None,
+        )
+        .await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+    }
+    let (_, people) = call(&pool, "GET", "/api/v1/people", None).await;
+    assert_eq!(people[0]["team_ids"].as_array().unwrap().len(), 2);
+    let (_, teams) = call(&pool, "GET", "/api/v1/teams", None).await;
+    assert!(teams
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|t| t["member_count"] == 1));
+
+    // Someone who does not exist cannot join.
+    let (s, v) = call(
+        &pool,
+        "PUT",
+        &format!(
+            "/api/v1/teams/{}/members/{}",
+            id(&net),
+            uuid::Uuid::now_v7()
+        ),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+
+    // Leaving one team keeps the other; the address can be cleared.
+    call(
+        &pool,
+        "DELETE",
+        &format!("/api/v1/teams/{}/members/{}", id(&ops), id(&pat)),
+        None,
+    )
+    .await;
+    let (_, v) = call(
+        &pool,
+        "PATCH",
+        &format!("/api/v1/people/{}", id(&pat)),
+        Some(json!({"email": null})),
+    )
+    .await;
+    assert!(v["email"].is_null());
+    let (_, people) = call(&pool, "GET", "/api/v1/people", None).await;
+    assert_eq!(people[0]["team_ids"], json!([id(&net)]));
+    let (n,): (i64,) =
+        sqlx::query_as("SELECT count(*) FROM audit_log WHERE entity = 'team_member'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(n, 3);
+}

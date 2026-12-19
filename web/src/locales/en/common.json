@@ -28,8 +28,12 @@
     "reviewDesc": "Where observations and the ledger disagree",
     "sources": "Sources",
     "sourcesDesc": "Where Census gets device facts from",
-    "settings": "Settings",
-    "settingsDesc": "Teams and vendors",
+    "teams": "Teams",
+    "teamsDesc": "Who owns configuration items and services, and who is in each",
+    "people": "People",
+    "peopleDesc": "The people in teams",
+    "vendors": "Vendors",
+    "vendorsDesc": "Carriers, maintenance vendors, resellers and makers",
     "groups": {
       "ledger": "Ledger",
       "operations": "Operations",
@@ -299,18 +303,33 @@
     "manual": "Manual entry",
     "csv": "CSV"
   },
-  "settings": {
-    "label": "Settings sections",
-    "teams": "Teams",
-    "vendors": "Vendors",
-    "teamName": "Team name",
-    "addTeam": "Add team",
+  "teams": {
+    "add": "Add team",
+    "new": "New team",
+    "edit": "Edit team",
+    "none": "No teams yet.",
     "ownedItems": "Owned items",
-    "noTeams": "No teams yet.",
-    "vendorName": "Vendor name",
-    "addVendor": "Add vendor",
+    "members": "Members",
+    "pickPerson": "Choose a person",
+    "noMembers": "No members yet."
+  },
+  "people": {
+    "add": "Add person",
+    "new": "New person",
+    "edit": "Edit person",
+    "nameEn": "Name (English)",
+    "nameLocal": "Name (local)",
+    "email": "Email",
+    "none": "No people yet.",
+    "emailTaken": "Another person has this address.",
+    "emailFormat": "Enter an address like name@example.com.",
+    "badLocal": "Keep it to one line of 200 characters or fewer."
+  },
+  "vendors": {
+    "add": "Add vendor",
+    "name": "Vendor name",
     "support": "Support contact",
-    "noVendors": "No vendors yet.",
+    "none": "No vendors yet.",
     "editValue": "Edit {{label}}"
   },
   "split": {

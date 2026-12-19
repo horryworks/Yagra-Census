@@ -297,13 +297,30 @@ export function addRack(placeId: string, name: string): Promise<Rack> {
   return call<Rack>('/api/v1/racks', sendJson('POST', { place_id: placeId, name }));
 }
 
-// --- Teams and vendors (ADR-011) ---
+// --- Teams, people and vendors (ADR-011, ADR-016) ---
 
 export interface Team {
   id: string;
   name: string;
   ci_count: number;
   service_count: number;
+  member_count: number;
+}
+
+export interface Person {
+  id: string;
+  /** In English; `name_local` is the same name in the local language. */
+  name: string;
+  name_local: string | null;
+  email: string | null;
+  /** The teams this person is in. */
+  team_ids: string[];
+}
+
+export interface PersonFields {
+  name?: string;
+  name_local?: string | null;
+  email?: string | null;
 }
 
 export interface Party {
@@ -322,6 +339,26 @@ export function addTeam(name: string): Promise<Team> {
 
 export function renameTeam(id: string, name: string): Promise<Team> {
   return call<Team>(`/api/v1/teams/${encodeURIComponent(id)}`, sendJson('PATCH', { name }));
+}
+
+export function addTeamMember(teamId: string, personId: string): Promise<void> {
+  return send(`/api/v1/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(personId)}`, 'PUT');
+}
+
+export function removeTeamMember(teamId: string, personId: string): Promise<void> {
+  return send(`/api/v1/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(personId)}`, 'DELETE');
+}
+
+export function listPeople(): Promise<Person[]> {
+  return call<Person[]>('/api/v1/people');
+}
+
+export function addPerson(p: PersonFields & { name: string }): Promise<Person> {
+  return call<Person>('/api/v1/people', sendJson('POST', p));
+}
+
+export function updatePerson(id: string, p: PersonFields): Promise<Person> {
+  return call<Person>(`/api/v1/people/${encodeURIComponent(id)}`, sendJson('PATCH', p));
 }
 
 export function listParties(): Promise<Party[]> {

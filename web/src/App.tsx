@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
 import { AppShell } from './components/shell/AppShell';
 import { CiDetailPage } from './pages/CiDetailPage';
 import { CisPage } from './pages/CisPage';
 import { HomePage } from './pages/HomePage';
+import { PeoplePage } from './pages/PeoplePage';
 import { PlacesPage } from './pages/PlacesPage';
 import { ReviewPage } from './pages/ReviewPage';
 import { ServicesPage } from './pages/ServicesPage';
-import { SettingsPage } from './pages/SettingsPage';
 import { SourcesPage } from './pages/SourcesPage';
+import { TeamsPage } from './pages/TeamsPage';
+import { VendorsPage } from './pages/VendorsPage';
 
 /** Follow the OS theme until a preference screen exists (Yagra keeps it in prefs). */
 function useSystemTheme() {
@@ -22,6 +24,12 @@ function useSystemTheme() {
     mq.addEventListener('change', apply);
     return () => mq.removeEventListener('change', apply);
   }, []);
+}
+
+/** Teams and vendors lived under Settings until 2026-12-19 (ADR-016); old links still land. */
+function OldSettings() {
+  const [params] = useSearchParams();
+  return <Navigate to={params.get('part') === 'vendors' ? '/vendors' : '/teams'} replace />;
 }
 
 export function App() {
@@ -39,7 +47,10 @@ export function App() {
           <Route path="places" element={<Navigate to="/sites" replace />} />
           <Route path="review" element={<ReviewPage />} />
           <Route path="sources" element={<SourcesPage />} />
-          <Route path="settings" element={<SettingsPage />} />
+          <Route path="teams" element={<TeamsPage />} />
+          <Route path="people" element={<PeoplePage />} />
+          <Route path="vendors" element={<VendorsPage />} />
+          <Route path="settings" element={<OldSettings />} />
         </Route>
       </Routes>
     </BrowserRouter>

@@ -90,7 +90,7 @@ export function ServiceModal({
           </Field>
           <Field
             label={t('cis.columns.owner')}
-            action={teams.length === 0 ? <Link to="/settings?part=teams">{t('settings.addTeam')}</Link> : undefined}
+            action={teams.length === 0 ? <Link to="/teams">{t('teams.add')}</Link> : undefined}
           >
             <select className="field" value={owner} onChange={(e) => setOwner(e.target.value)}>
               <option value="">—</option>

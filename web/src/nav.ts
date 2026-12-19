@@ -10,7 +10,7 @@ export interface NavItem {
 }
 
 export interface NavGroup {
-  /** No label: the items stand alone (Overview, Settings). */
+  /** No label: the items stand alone (Overview). */
   labelKey: string | null;
   items: readonly NavItem[];
 }
@@ -23,6 +23,9 @@ export const NAV: readonly NavGroup[] = [
       { path: '/cis', labelKey: 'nav.cis', descKey: 'nav.cisDesc' },
       { path: '/services', labelKey: 'nav.services', descKey: 'nav.servicesDesc' },
       { path: '/sites', labelKey: 'nav.places', descKey: 'nav.placesDesc' },
+      { path: '/teams', labelKey: 'nav.teams', descKey: 'nav.teamsDesc' },
+      { path: '/people', labelKey: 'nav.people', descKey: 'nav.peopleDesc' },
+      { path: '/vendors', labelKey: 'nav.vendors', descKey: 'nav.vendorsDesc' },
     ],
   },
   {
@@ -32,10 +35,6 @@ export const NAV: readonly NavGroup[] = [
   {
     labelKey: 'nav.groups.intake',
     items: [{ path: '/sources', labelKey: 'nav.sources', descKey: 'nav.sourcesDesc' }],
-  },
-  {
-    labelKey: null,
-    items: [{ path: '/settings', labelKey: 'nav.settings', descKey: 'nav.settingsDesc' }],
   },
 ];
 

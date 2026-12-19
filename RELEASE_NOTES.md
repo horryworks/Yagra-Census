@@ -34,10 +34,12 @@
 - **Folding the site tree.** A place with places under it has a ▶ that folds them away and back (→ and ← do the same on the focused row). Everything starts open; the folded branches are remembered in this browser, and opening a place from a link unfolds the branches above it.
 - **Where a site is.** A site now carries a time zone (chosen from the IANA list, its own country's zones first, each with its current offset from UTC, shown with the local time), latitude and longitude, a postal code, and an address. The API takes `time_zone`, `latitude`, `longitude`, `postal_code` and `address` on `POST /places` and `PATCH /places/{id}`, and lists the zones at `GET /api/v1/geo/time-zones`.
 - **English and local names.** A site, building or room can carry a name in the local language beside its English one (`name_local`), and a site an address in the local language (`address_local`). An **English / Local** switch on the site tree chooses which name the WebUI shows, in the tree, the CI list and the CI pages; a place with no local name shows its English one. The CI list and service members now return `place_name_local`.
+- **People and team members.** A person can be added by hand, with an English name, a local name and an email address (one person per address). A person can be in several teams; on **Teams**, choosing a team shows its members, and people join or leave it there. New API: `GET|POST /people`, `PATCH /people/{id}`, `PUT|DELETE /teams/{id}/members/{person_id}`; `GET /teams` returns `member_count`.
 
 ### Improvements
 
-- **A way to add an owner.** When no team exists yet, the Owner field in the service and CI dialogs links to **Add team** in Settings.
+- **Teams, People and Vendors are in the menu.** They moved out of Settings into the Ledger group of the left menu; Settings is gone, and old `/settings` links land on Teams or Vendors.
+- **A way to add an owner.** When no team exists yet, the Owner field in the service and CI dialogs links to **Teams**.
 
 ### Security
 
