@@ -71,6 +71,8 @@ const KNOWN_CODES = [
   'field_not_writable',
   'duplicate',
   'kind_not_allowed',
+  'wrong_tier',
+  'tier_takes_no_members',
 ] as const;
 
 /** Where a refused save's message goes: under one field, or on the form's error line. */

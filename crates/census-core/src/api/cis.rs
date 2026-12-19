@@ -216,6 +216,9 @@ struct MemberOf {
     name: String,
     tier: String,
     criticality: i16,
+    /// `member`: the CI is attached to it. `through`: reached by following what the CI's
+    /// services support, up to the business tier (ADR-012).
+    relation: String,
 }
 
 async fn services_of(
@@ -225,9 +228,16 @@ async fn services_of(
     if view(&st.pool, id).await?.is_none() {
         return Err(ApiError::NotFound);
     }
+    // Links only ever point one tier up, so the walk is at most two steps; UNION ends it anyway.
     let rows: Vec<MemberOf> = sqlx::query_as(
-        "SELECT s.id, s.name, s.tier, s.criticality FROM service_members m \
-         JOIN services s ON s.id = m.service_id WHERE m.ci_id = $1 \
+        "WITH RECURSIVE up(service_id, relation) AS ( \
+           SELECT m.service_id, 'member' FROM service_members m WHERE m.ci_id = $1 \
+           UNION \
+           SELECT r.from_service_id, 'through' FROM service_relations r \
+             JOIN up u ON r.to_service_id = u.service_id AND r.relation = 'depends_on') \
+         SELECT s.id, s.name, s.tier, s.criticality, min(u.relation) AS relation \
+         FROM up u JOIN services s ON s.id = u.service_id \
+         GROUP BY s.id, s.name, s.tier, s.criticality \
          ORDER BY s.criticality, s.name",
     )
     .bind(id)

@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- **Services are split into three tiers, linked only by "supports".** Business services are supported by applications, and applications by platforms (`tier: technical`). `PUT /api/v1/services/{id}/dependencies/{other}` accepts only a service one tier down (`422 wrong_tier` otherwise). The services API no longer takes or returns `parent_id`; a service's tier cannot change after creation (`422 field_not_writable`); a business service takes no configuration items (`422 tier_takes_no_members`). `GET /api/v1/services` returns `supported_by` and `supports` in place of `depends_on`, and `GET /api/v1/cis/{id}/services` adds `relation` (`member` or `through`), so a CI shows the business services it supports. The Services screen has one tab per tier.
+
 ### New Features
 
 - **First runnable skeleton.** census-core answers `GET /healthz`, `GET /readyz` and `GET /api/v1/about`; the WebUI shows whether the server and its database answer.
@@ -19,7 +23,7 @@
 - **The WebUI takes the mock's shape.** A left menu (Overview; Ledger: Configuration items, Services, Places; Operations: Review queue; Intake: Sources; Settings) and a search box that finds configuration items by name.
   - **Overview** shows how many devices have both an owner and a service, the open review items, the sources, and the configuration items by kind.
   - **Configuration items** can be narrowed by kind, name, site and owner team; each CI's page is split into Overview, Ledger & observed, Services, Sources and History, and its edit dialog sets the site and the owner team.
-  - **Places** (regions, sites, buildings, rooms, with aliases and racks), **Services** (a tree with tier, criticality, owner, dependencies and member CIs) and **Settings** (teams and vendors) are new. **Review queue** and **Sources** list what the observation intake will fill.
+  - **Places** (regions, sites, buildings, rooms, with aliases and racks), **Services** (business services, applications and platforms on their own tabs, with criticality, owner, what supports what, and member CIs) and **Settings** (teams and vendors) are new. **Review queue** and **Sources** list what the observation intake will fill.
 - **API:** `/api/v1/places`, `/places/{id}/aliases`, `/place-aliases/{id}`, `/racks`, `/teams`, `/parties`, `/services` (with `/dependencies/{other}` and `/members/{ci_id}`), `/cis/{id}/services`, `/cis/{id}/history`, `/overview`, `/review-items` and `/sources`. `GET /api/v1/cis` takes `q`, `place_id` and `owner_team_id` and returns `place_name` and `owner_team_name`. Every ledger write, removals included, is in the audit log.
 
 ### Security

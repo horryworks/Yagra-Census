@@ -101,7 +101,9 @@
     "kind_is_observed": "This kind is added by an observation source, not by hand.",
     "field_not_writable": "This field comes from the device and cannot be changed here.",
     "duplicate": "That name is already taken.",
-    "kind_not_allowed": "This kind cannot be added here."
+    "kind_not_allowed": "This kind cannot be added here.",
+    "wrong_tier": "Only the tier directly below can support a service.",
+    "tier_takes_no_members": "A business service reaches its configuration items through the applications that support it."
   },
   "shell": {
     "breadcrumb": "Breadcrumb",
@@ -139,6 +141,11 @@
       "lifecycle": "Lifecycle",
       "place_id": "Site",
       "owner_team_id": "Owner"
+    },
+    "relation": "Link",
+    "relations": {
+      "member": "Direct",
+      "through": "Indirect"
     }
   },
   "criticality": {
@@ -149,26 +156,47 @@
     "5": "Minimal"
   },
   "tiers": {
-    "business": "Business",
+    "business": "Business service",
     "application": "Application",
-    "technical": "Technical"
+    "technical": "Platform"
   },
   "services": {
     "tier": "Tier",
     "criticality": "Criticality",
     "edit": "Edit service",
-    "new": "New service",
-    "add": "+ Add service",
-    "tree": "Service tree",
     "failed": "The services could not be read.",
-    "empty": "No services yet.",
-    "dependsOn": "Depends on",
-    "dependedOnBy": "Depended on by",
     "members": "Configuration items in this service",
     "pickCi": "Choose a configuration item",
     "noMembers": "No configuration items in this service yet.",
-    "removeDependency": "Stop depending on {{name}}",
-    "badParent": "A service cannot sit under itself or under one of its own."
+    "tiersLabel": "Service tiers",
+    "tabs": {
+      "business": "Business services",
+      "application": "Applications",
+      "technical": "Platforms"
+    },
+    "add": {
+      "business": "+ Add business service",
+      "application": "+ Add application",
+      "technical": "+ Add platform"
+    },
+    "new": {
+      "business": "New business service",
+      "application": "New application",
+      "technical": "New platform"
+    },
+    "empty": {
+      "business": "No business services yet.",
+      "application": "No applications yet.",
+      "technical": "No platforms yet."
+    },
+    "pick": {
+      "business": "Choose a business service",
+      "application": "Choose an application",
+      "technical": "Choose a platform"
+    },
+    "supportedBy": "Supported by",
+    "supports": "Supports",
+    "unlink": "Unlink {{name}}"
   },
   "places": {
     "add": "+ Add place",

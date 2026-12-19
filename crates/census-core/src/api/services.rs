@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The service catalogue (ADR-005 §8, ADR-011). All ledger; every write is audited.
+//! The service catalogue in three tiers (ADR-012). All ledger; every write is audited.
 //!
-//! - `GET|POST /services`, `PATCH /services/{id}`: tier, name, criticality (1 = critical …
-//!   5 = minimal), owner team, and its parent in the tree.
-//! - `PUT|DELETE /services/{id}/dependencies/{other}`: "this service depends on that one".
-//! - `GET /services/{id}/members`, `PUT|DELETE /services/{id}/members/{ci_id}`: the CIs that make
-//!   the service up. A PC is never a member (ADR-002).
-//!
-//! A CI's criticality is the highest of its services', computed on read and never stored.
+//! - Business services are supported by applications; applications by platforms (`technical`).
+//!   That is the only link between services, always one tier down, so the links can never loop.
+//! - `GET|POST /services`, `PATCH /services/{id}`: name, criticality (1 = critical … 5 =
+//!   minimal) and owner team. The tier is set when the service is created and never changes.
+//! - `PUT|DELETE /services/{id}/dependencies/{other}`: `other` (one tier down) supports `id`.
+//! - `GET /services/{id}/members`, `PUT|DELETE /services/{id}/members/{ci_id}`: the CIs an
+//!   application or a platform runs on. A business service has none (it reaches its CIs through
+//!   what supports it), and a PC is never a member (ADR-002).
 
 use axum::{
     extract::{rejection::JsonRejection, Path, State},
@@ -19,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use super::ledger::{audit, body_object, clean_name, lock_tree, present, typed};
+use super::ledger::{audit, body_object, clean_name, present, typed};
 use super::{ApiError, AppState};
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -37,7 +38,19 @@ pub(crate) fn routes() -> Router<AppState> {
         )
 }
 
+/// The tiers, top down. Each is supported only by the one below it.
 const TIERS: [&str; 3] = ["business", "application", "technical"];
+
+/// The tier that supports `tier`, or `None` for the bottom one.
+fn tier_below(tier: &str) -> Option<&'static str> {
+    let i = TIERS.iter().position(|t| *t == tier)?;
+    TIERS.get(i + 1).copied()
+}
+
+/// Whether CIs are attached directly to services of this tier.
+fn takes_members(tier: &str) -> bool {
+    tier != "business"
+}
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 struct Service {
@@ -46,7 +59,6 @@ struct Service {
     name: String,
     criticality: i16,
     owner_team_id: Option<Uuid>,
-    parent_id: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
@@ -56,13 +68,13 @@ struct ServiceRow {
     service: Service,
     owner_team_name: Option<String>,
     member_count: i64,
-    /// The services this one depends on.
-    depends_on: Vec<Uuid>,
+    /// The services one tier down that support this one.
+    supported_by: Vec<Uuid>,
+    /// The services one tier up that this one supports.
+    supports: Vec<Uuid>,
 }
 
-const SERVICE_COLUMNS: &str = "s.id, s.tier, s.name, s.criticality, s.owner_team_id, \
-    (SELECT r.from_service_id FROM service_relations r \
-      WHERE r.to_service_id = s.id AND r.relation = 'parent_of' LIMIT 1) AS parent_id";
+const SERVICE_COLUMNS: &str = "s.id, s.tier, s.name, s.criticality, s.owner_team_id";
 
 async fn list(State(st): State<AppState>) -> Result<Json<Vec<ServiceRow>>, ApiError> {
     let rows: Vec<ServiceRow> = sqlx::query_as(&format!(
@@ -70,7 +82,10 @@ async fn list(State(st): State<AppState>) -> Result<Json<Vec<ServiceRow>>, ApiEr
            (SELECT count(*) FROM service_members m WHERE m.service_id = s.id) AS member_count, \
            ARRAY(SELECT r.to_service_id FROM service_relations r \
                  WHERE r.from_service_id = s.id AND r.relation = 'depends_on' \
-                 ORDER BY r.to_service_id) AS depends_on \
+                 ORDER BY r.to_service_id) AS supported_by, \
+           ARRAY(SELECT r.from_service_id FROM service_relations r \
+                 WHERE r.to_service_id = s.id AND r.relation = 'depends_on' \
+                 ORDER BY r.from_service_id) AS supports \
          FROM services s LEFT JOIN teams t ON t.id = s.owner_team_id \
          ORDER BY s.criticality, s.name"
     ))
@@ -79,43 +94,38 @@ async fn list(State(st): State<AppState>) -> Result<Json<Vec<ServiceRow>>, ApiEr
     Ok(Json(rows))
 }
 
-async fn one(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    id: Uuid,
-    lock: bool,
-) -> Result<Service, ApiError> {
-    let lock = if lock { " FOR UPDATE OF s" } else { "" };
+async fn one<'e, E>(db: E, id: Uuid, lock: bool) -> Result<Service, ApiError>
+where
+    E: sqlx::PgExecutor<'e>,
+{
+    let lock = if lock { " FOR UPDATE" } else { "" };
     sqlx::query_as(&format!(
         "SELECT {SERVICE_COLUMNS} FROM services s WHERE s.id = $1{lock}"
     ))
     .bind(id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(db)
     .await?
     .ok_or(ApiError::NotFound)
 }
 
 #[derive(Debug, Deserialize)]
-struct ServiceBody {
-    #[serde(default)]
+struct NewService {
     tier: Option<String>,
+    name: Option<String>,
+    #[serde(default)]
+    criticality: Option<i16>,
+    #[serde(default)]
+    owner_team_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ServicePatch {
     #[serde(default)]
     name: Option<String>,
     #[serde(default)]
     criticality: Option<i16>,
     #[serde(default, deserialize_with = "present")]
     owner_team_id: Option<Option<Uuid>>,
-    #[serde(default, deserialize_with = "present")]
-    parent_id: Option<Option<Uuid>>,
-}
-
-const SERVICE_FIELDS: [&str; 5] = ["tier", "name", "criticality", "owner_team_id", "parent_id"];
-
-fn check_tier(t: &str) -> Result<(), ApiError> {
-    if TIERS.contains(&t) {
-        Ok(())
-    } else {
-        Err(ApiError::invalid_field("invalid_value", "tier"))
-    }
 }
 
 fn check_criticality(c: i16) -> Result<(), ApiError> {
@@ -126,57 +136,20 @@ fn check_criticality(c: i16) -> Result<(), ApiError> {
     }
 }
 
-/// Replaces the service's parent. A service may not sit under itself or under its own child.
-async fn set_parent(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    id: Uuid,
-    parent: Option<Uuid>,
-) -> Result<(), ApiError> {
-    lock_tree(tx, "services").await?;
-    if let Some(p) = parent {
-        let loops: bool = sqlx::query_scalar(
-            "WITH RECURSIVE down(id) AS (SELECT $1::uuid UNION \
-               SELECT r.to_service_id FROM service_relations r JOIN down d \
-                 ON r.from_service_id = d.id AND r.relation = 'parent_of') \
-             SELECT EXISTS (SELECT 1 FROM down WHERE id = $2)",
-        )
-        .bind(id)
-        .bind(p)
-        .fetch_one(&mut **tx)
-        .await?;
-        if loops {
-            return Err(ApiError::invalid_field("invalid_value", "parent_id"));
-        }
-    }
-    sqlx::query(
-        "DELETE FROM service_relations WHERE to_service_id = $1 AND relation = 'parent_of'",
-    )
-    .bind(id)
-    .execute(&mut **tx)
-    .await?;
-    if let Some(p) = parent {
-        sqlx::query(
-            "INSERT INTO service_relations (from_service_id, to_service_id, relation) \
-             VALUES ($1, $2, 'parent_of')",
-        )
-        .bind(p)
-        .bind(id)
-        .execute(&mut **tx)
-        .await
-        .map_err(ApiError::from_write)?;
-    }
-    Ok(())
-}
-
 async fn create(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Service>), ApiError> {
-    let f: ServiceBody = typed(body_object(body)?, &SERVICE_FIELDS)?;
+    let f: NewService = typed(
+        body_object(body)?,
+        &["tier", "name", "criticality", "owner_team_id"],
+    )?;
     let tier = f
         .tier
         .ok_or_else(|| ApiError::invalid_field("required", "tier"))?;
-    check_tier(&tier)?;
+    if !TIERS.contains(&tier.as_str()) {
+        return Err(ApiError::invalid_field("invalid_value", "tier"));
+    }
     let name = clean_name(
         f.name
             .as_deref()
@@ -185,23 +158,20 @@ async fn create(
     )?;
     let criticality = f.criticality.unwrap_or(3);
     check_criticality(criticality)?;
-    let id = Uuid::now_v7();
     let mut tx = st.pool.begin().await?;
-    sqlx::query(
+    let svc: Service = sqlx::query_as(
         "INSERT INTO services (id, tier, name, criticality, owner_team_id) \
-         VALUES ($1, $2, $3, $4, $5)",
+         VALUES ($1, $2, $3, $4, $5) RETURNING id, tier, name, criticality, owner_team_id",
     )
-    .bind(id)
+    .bind(Uuid::now_v7())
     .bind(&tier)
     .bind(&name)
     .bind(criticality)
-    .bind(f.owner_team_id.flatten())
-    .execute(&mut *tx)
+    .bind(f.owner_team_id)
+    .fetch_one(&mut *tx)
     .await
     .map_err(|e| ApiError::from_write_unique(e, "name"))?;
-    set_parent(&mut tx, id, f.parent_id.flatten()).await?;
-    let svc = one(&mut tx, id, false).await?;
-    audit(&mut tx, "service", id, "create", None::<&()>, &svc).await?;
+    audit(&mut tx, "service", svc.id, "create", None::<&()>, &svc).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(svc)))
 }
@@ -211,11 +181,14 @@ async fn update(
     Path(id): Path<Uuid>,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<Json<Service>, ApiError> {
-    let f: ServiceBody = typed(body_object(body)?, &SERVICE_FIELDS)?;
+    let body = body_object(body)?;
+    // A service's tier is what it is; moving it would break every link it has (ADR-012).
+    if body.contains_key("tier") {
+        return Err(ApiError::invalid_field("field_not_writable", "tier"));
+    }
+    let f: ServicePatch = typed(body, &["name", "criticality", "owner_team_id"])?;
     let mut tx = st.pool.begin().await?;
-    let before = one(&mut tx, id, true).await?;
-    let tier = f.tier.unwrap_or_else(|| before.tier.clone());
-    check_tier(&tier)?;
+    let before = one(&mut *tx, id, true).await?;
     let name = match f.name.as_deref() {
         Some(n) => clean_name(n, "name")?,
         None => before.name.clone(),
@@ -223,43 +196,39 @@ async fn update(
     let criticality = f.criticality.unwrap_or(before.criticality);
     check_criticality(criticality)?;
     let owner = f.owner_team_id.unwrap_or(before.owner_team_id);
-    let parent = f.parent_id.unwrap_or(before.parent_id);
-    sqlx::query(
-        "UPDATE services SET tier = $2, name = $3, criticality = $4, owner_team_id = $5, \
-           updated_at = now() WHERE id = $1",
+    if name == before.name && criticality == before.criticality && owner == before.owner_team_id {
+        return Ok(Json(before));
+    }
+    let after: Service = sqlx::query_as(
+        "UPDATE services SET name = $2, criticality = $3, owner_team_id = $4, \
+           updated_at = now() WHERE id = $1 \
+         RETURNING id, tier, name, criticality, owner_team_id",
     )
     .bind(id)
-    .bind(&tier)
     .bind(&name)
     .bind(criticality)
     .bind(owner)
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await
     .map_err(|e| ApiError::from_write_unique(e, "name"))?;
-    if parent != before.parent_id {
-        set_parent(&mut tx, id, parent).await?;
-    }
-    let after = one(&mut tx, id, false).await?;
-    if after.tier != before.tier
-        || after.name != before.name
-        || after.criticality != before.criticality
-        || after.owner_team_id != before.owner_team_id
-        || after.parent_id != before.parent_id
-    {
-        audit(&mut tx, "service", id, "update", Some(&before), &after).await?;
-    }
+    audit(&mut tx, "service", id, "update", Some(&before), &after).await?;
     tx.commit().await?;
     Ok(Json(after))
 }
 
+/// `other` comes to support `id`. Only the tier directly below may support a service.
 async fn add_dependency(
     State(st): State<AppState>,
     Path((id, other)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
-    if id == other {
-        return Err(ApiError::invalid_field("invalid_value", "other"));
-    }
     let mut tx = st.pool.begin().await?;
+    let upper = one(&mut *tx, id, false).await?;
+    let lower = one(&mut *tx, other, false)
+        .await
+        .map_err(|_| ApiError::invalid("unknown_reference"))?;
+    if tier_below(&upper.tier) != Some(lower.tier.as_str()) {
+        return Err(ApiError::invalid_field("wrong_tier", "other"));
+    }
     let added = sqlx::query(
         "INSERT INTO service_relations (from_service_id, to_service_id, relation) \
          VALUES ($1, $2, 'depends_on') ON CONFLICT DO NOTHING",
@@ -271,7 +240,7 @@ async fn add_dependency(
     .map_err(ApiError::from_write)?
     .rows_affected();
     if added == 1 {
-        let entry = json!({ "depends_on": other });
+        let entry = json!({ "supported_by": other });
         audit(&mut tx, "service", id, "update", None::<&()>, &entry).await?;
     }
     tx.commit().await?;
@@ -293,7 +262,7 @@ async fn remove_dependency(
     .await?
     .rows_affected();
     if gone == 1 {
-        let entry = json!({ "depends_on": other });
+        let entry = json!({ "supported_by": other });
         audit(&mut tx, "service", id, "update", Some(&entry), &Value::Null).await?;
     }
     tx.commit().await?;
@@ -313,13 +282,7 @@ async fn members(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Vec<Member>>, ApiError> {
-    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM services WHERE id = $1)")
-        .bind(id)
-        .fetch_one(&st.pool)
-        .await?;
-    if !exists {
-        return Err(ApiError::NotFound);
-    }
+    one(&st.pool, id, false).await?;
     let rows: Vec<Member> = sqlx::query_as(
         "SELECT c.id, c.kind, c.name, c.lifecycle, p.name AS place_name \
          FROM service_members m JOIN config_items c ON c.id = m.ci_id \
@@ -337,6 +300,10 @@ async fn add_member(
     Path((id, ci_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
     let mut tx = st.pool.begin().await?;
+    let svc = one(&mut *tx, id, false).await?;
+    if !takes_members(&svc.tier) {
+        return Err(ApiError::invalid_field("tier_takes_no_members", "id"));
+    }
     let kind: Option<String> = sqlx::query_scalar("SELECT kind FROM config_items WHERE id = $1")
         .bind(ci_id)
         .fetch_optional(&mut *tx)
@@ -389,4 +356,19 @@ async fn remove_member(
     }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_tier_is_supported_only_by_the_one_below() {
+        assert_eq!(tier_below("business"), Some("application"));
+        assert_eq!(tier_below("application"), Some("technical"));
+        assert_eq!(tier_below("technical"), None);
+        assert_eq!(tier_below("galaxy"), None);
+        assert!(!takes_members("business"));
+        assert!(takes_members("application") && takes_members("technical"));
+    }
 }

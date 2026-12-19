@@ -256,7 +256,7 @@ async fn teams_and_vendors_are_named_once_and_can_be_renamed(pool: sqlx::PgPool)
 
 #[sqlx::test(migrations = "../../migrations")]
 #[ignore = "needs DATABASE_URL"]
-async fn services_form_a_tree_take_members_and_feed_the_overview(pool: sqlx::PgPool) {
+async fn services_link_one_tier_down_take_members_and_feed_the_overview(pool: sqlx::PgPool) {
     let (_, team) = call(
         &pool,
         "POST",
@@ -264,25 +264,28 @@ async fn services_form_a_tree_take_members_and_feed_the_overview(pool: sqlx::PgP
         Some(json!({"name": "Network"})),
     )
     .await;
-    let (s, platform) = call(
+    let (s, orders) = call(
         &pool,
         "POST",
         "/api/v1/services",
-        Some(json!({"tier": "business", "name": "Platform", "criticality": 1})),
+        Some(json!({"tier": "business", "name": "Orders", "criticality": 1})),
     )
     .await;
     assert_eq!(s, StatusCode::CREATED);
-    let (_, lan) = call(&pool, "POST", "/api/v1/services", Some(json!({"tier": "technical", "name": "LAN", "parent_id": id(&platform), "owner_team_id": id(&team)}))).await;
-    assert_eq!(lan["parent_id"], id(&platform));
-    // A service may not sit under its own child.
-    let (_, v) = call(
+    let (_, erp) = call(
         &pool,
-        "PATCH",
-        &format!("/api/v1/services/{}", id(&platform)),
-        Some(json!({"parent_id": id(&lan)})),
+        "POST",
+        "/api/v1/services",
+        Some(json!({"tier": "application", "name": "ERP", "criticality": 2})),
     )
     .await;
-    assert_eq!(v, json!({"error": "invalid_value", "field": "parent_id"}));
+    let (_, lan) = call(
+        &pool,
+        "POST",
+        "/api/v1/services",
+        Some(json!({"tier": "technical", "name": "LAN", "owner_team_id": id(&team)})),
+    )
+    .await;
     let (_, v) = call(
         &pool,
         "POST",
@@ -291,19 +294,36 @@ async fn services_form_a_tree_take_members_and_feed_the_overview(pool: sqlx::PgP
     )
     .await;
     assert_eq!(v, json!({"error": "invalid_value", "field": "tier"}));
-
-    let (s, _) = call(
+    // The tier is fixed once the service exists, and there is no parent any more.
+    let (_, v) = call(
         &pool,
-        "PUT",
-        &format!(
-            "/api/v1/services/{}/dependencies/{}",
-            id(&platform),
-            id(&lan)
-        ),
-        None,
+        "PATCH",
+        &format!("/api/v1/services/{}", id(&lan)),
+        Some(json!({"tier": "business"})),
     )
     .await;
+    assert_eq!(v, json!({"error": "field_not_writable", "field": "tier"}));
+    let (_, v) = call(
+        &pool,
+        "POST",
+        "/api/v1/services",
+        Some(json!({"tier": "business", "name": "y", "parent_id": id(&orders)})),
+    )
+    .await;
+    assert_eq!(v, json!({"error": "unknown_field", "field": "parent_id"}));
+
+    // Only the tier directly below supports a service.
+    let dep = |upper: &Value, lower: &Value| {
+        format!("/api/v1/services/{}/dependencies/{}", id(upper), id(lower))
+    };
+    let (s, _) = call(&pool, "PUT", &dep(&orders, &erp), None).await;
     assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _) = call(&pool, "PUT", &dep(&erp, &lan), None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, v) = call(&pool, "PUT", &dep(&orders, &lan), None).await;
+    assert_eq!(v, json!({"error": "wrong_tier", "field": "other"}));
+    let (_, v) = call(&pool, "PUT", &dep(&lan, &erp), None).await;
+    assert_eq!(v, json!({"error": "wrong_tier", "field": "other"}));
 
     let (_, sw) = call(
         &pool,
@@ -319,10 +339,18 @@ async fn services_form_a_tree_take_members_and_feed_the_overview(pool: sqlx::PgP
         Some(json!({"kind": "server", "name": "srv-01"})),
     )
     .await;
+    // A business service takes no CIs; it reaches them through what supports it.
+    let (_, v) = call(
+        &pool,
+        "PUT",
+        &format!("/api/v1/services/{}/members/{}", id(&orders), id(&sw)),
+        None,
+    )
+    .await;
+    assert_eq!(v, json!({"error": "tier_takes_no_members", "field": "id"}));
     let member = format!("/api/v1/services/{}/members/{}", id(&lan), id(&sw));
     let (s, _) = call(&pool, "PUT", &member, None).await;
     assert_eq!(s, StatusCode::NO_CONTENT);
-    // Adding twice is not an error and does not add twice.
     call(&pool, "PUT", &member, None).await;
 
     // A PC is never a service member.
@@ -342,22 +370,21 @@ async fn services_form_a_tree_take_members_and_feed_the_overview(pool: sqlx::PgP
     assert_eq!(v, json!({"error": "kind_not_allowed", "field": "ci_id"}));
 
     let (_, list) = call(&pool, "GET", "/api/v1/services", None).await;
-    let row = list
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["name"] == "LAN")
-        .unwrap();
-    assert_eq!(row["member_count"], 1);
-    assert_eq!(row["owner_team_name"], "Network");
-    let row = list
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["name"] == "Platform")
-        .unwrap();
-    assert_eq!(row["depends_on"], json!([id(&lan)]));
+    let row = |name: &str| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["name"] == name)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(row("LAN")["member_count"], 1);
+    assert_eq!(row("LAN")["owner_team_name"], "Network");
+    assert_eq!(row("LAN")["supports"], json!([id(&erp)]));
+    assert_eq!(row("ERP")["supported_by"], json!([id(&lan)]));
+    assert!(row("ERP").get("parent_id").is_none());
 
+    // The switch is in LAN, and through it supports ERP and Orders.
     let (_, of) = call(
         &pool,
         "GET",
@@ -365,7 +392,19 @@ async fn services_form_a_tree_take_members_and_feed_the_overview(pool: sqlx::PgP
         None,
     )
     .await;
-    assert_eq!(of[0]["name"], "LAN");
+    let rel: Vec<(String, String)> = of
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            (
+                s["name"].as_str().unwrap().to_owned(),
+                s["relation"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let want = [("Orders", "through"), ("ERP", "through"), ("LAN", "member")];
+    assert_eq!(rel, want.map(|(a, b)| (a.to_owned(), b.to_owned())));
 
     // Two devices, one with an owner and a service.
     let (_, ov) = call(&pool, "GET", "/api/v1/overview", None).await;
@@ -376,6 +415,16 @@ async fn services_form_a_tree_take_members_and_feed_the_overview(pool: sqlx::PgP
     assert_eq!(ov["review_open"], 0);
     assert_eq!(ov["sources"], 1);
 
+    let (s, _) = call(&pool, "DELETE", &dep(&erp, &lan), None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, of) = call(
+        &pool,
+        "GET",
+        &format!("/api/v1/cis/{}/services", id(&sw)),
+        None,
+    )
+    .await;
+    assert_eq!(of.as_array().unwrap().len(), 1);
     let (s, _) = call(&pool, "DELETE", &member, None).await;
     assert_eq!(s, StatusCode::NO_CONTENT);
     let (_, members) = call(
@@ -441,50 +490,9 @@ async fn an_observed_cloud_place_is_not_changed_by_a_person(pool: sqlx::PgPool) 
 
 #[sqlx::test(migrations = "../../migrations")]
 #[ignore = "needs DATABASE_URL"]
-async fn a_loop_already_in_a_tree_does_not_hang_the_loop_check(pool: sqlx::PgPool) {
+async fn a_loop_already_in_the_place_tree_does_not_hang_the_loop_check(pool: sqlx::PgPool) {
     use std::time::Duration;
-    let (_, a) = call(
-        &pool,
-        "POST",
-        "/api/v1/services",
-        Some(json!({"tier": "business", "name": "A"})),
-    )
-    .await;
-    let (_, b) = call(
-        &pool,
-        "POST",
-        "/api/v1/services",
-        Some(json!({"tier": "business", "name": "B", "parent_id": id(&a)})),
-    )
-    .await;
-    let (_, c) = call(
-        &pool,
-        "POST",
-        "/api/v1/services",
-        Some(json!({"tier": "business", "name": "C"})),
-    )
-    .await;
-    // Close a loop behind the API's back: A under B, while B is under A.
-    sqlx::query(
-        "INSERT INTO service_relations (from_service_id, to_service_id, relation) \
-         VALUES ($1::uuid, $2::uuid, 'parent_of')",
-    )
-    .bind(id(&b))
-    .bind(id(&a))
-    .execute(&pool)
-    .await
-    .unwrap();
-    // Moving A under C walks down from A: A, B, then A again. The walk must end, and since C
-    // is not under A the move is allowed (it also breaks the loop).
-    let uri = format!("/api/v1/services/{}", id(&a));
-    let patch = call(&pool, "PATCH", &uri, Some(json!({"parent_id": id(&c)})));
-    let (s, v) = tokio::time::timeout(Duration::from_secs(10), patch)
-        .await
-        .expect("the loop check ran forever");
-    assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(v["parent_id"], id(&c));
-
-    // The same for places: S1 under R1 and R1 under S1, then S1 moves under R2.
+    // S1 under R1 and R1 under S1, then S1 moves under R2.
     let (_, r1) = call(
         &pool,
         "POST",
@@ -518,39 +526,4 @@ async fn a_loop_already_in_a_tree_does_not_hang_the_loop_check(pool: sqlx::PgPoo
         .await
         .expect("the place loop check ran forever");
     assert_eq!(s, StatusCode::OK, "{v}");
-}
-
-#[sqlx::test(migrations = "../../migrations")]
-#[ignore = "needs DATABASE_URL"]
-async fn a_service_has_at_most_one_parent(pool: sqlx::PgPool) {
-    let (_, a) = call(
-        &pool,
-        "POST",
-        "/api/v1/services",
-        Some(json!({"tier": "business", "name": "A"})),
-    )
-    .await;
-    let (_, b) = call(
-        &pool,
-        "POST",
-        "/api/v1/services",
-        Some(json!({"tier": "business", "name": "B"})),
-    )
-    .await;
-    let (_, c) = call(
-        &pool,
-        "POST",
-        "/api/v1/services",
-        Some(json!({"tier": "business", "name": "C", "parent_id": id(&a)})),
-    )
-    .await;
-    let second = sqlx::query(
-        "INSERT INTO service_relations (from_service_id, to_service_id, relation) \
-         VALUES ($1::uuid, $2::uuid, 'parent_of')",
-    )
-    .bind(id(&b))
-    .bind(id(&c))
-    .execute(&pool)
-    .await;
-    assert!(second.is_err(), "a second parent was accepted");
 }

@@ -17,6 +17,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { SubNav, WithSubNav } from '../components/ui/SubNav';
 import { editableFields, saveError } from '../lib/ciForm';
 import { fieldChanges } from '../lib/history';
+import { takesMembers } from '../lib/serviceTiers';
 import {
   addMember,
   ApiError,
@@ -110,7 +111,11 @@ export function CiDetailPage() {
   const parts = [
     { key: 'overview', label: t('ci.parts.overview') },
     { key: 'ledger', label: t('ci.parts.ledger') },
-    { key: 'services', label: t('nav.services'), count: memberOf.length },
+    {
+      key: 'services',
+      label: t('nav.services'),
+      count: memberOf.filter((s) => s.relation === 'member').length,
+    },
     { key: 'sources', label: t('nav.sources'), count: 0 },
     { key: 'history', label: t('ci.parts.history') },
   ];
@@ -237,7 +242,7 @@ function OverviewPart({
           <Facts
             items={data.memberOf.map((s) => ({
               key: s.id,
-              label: <Link to={`/services?id=${s.id}`}>{s.name}</Link>,
+              label: <Link to={`/services?tier=${s.tier}&id=${s.id}`}>{s.name}</Link>,
               value: t(`criticality.${s.criticality}`),
             }))}
           />
@@ -271,8 +276,9 @@ function ServicesPart({ data, onChanged }: { data: Data; onChanged: () => void }
   const { t } = useTranslation();
   const [pick, setPick] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const mine = new Set(data.memberOf.map((s) => s.id));
-  const candidates = data.services.filter((s) => !mine.has(s.id));
+  const mine = new Set(data.memberOf.filter((s) => s.relation === 'member').map((s) => s.id));
+  // A CI goes into an application or a platform; it reaches business services through them.
+  const candidates = data.services.filter((s) => takesMembers(s.tier) && !mine.has(s.id));
   // A PC belongs to a person, not to a service (ADR-002): the screen offers no way in.
   const canJoin = data.ci.kind !== 'pc';
 
@@ -300,7 +306,7 @@ function ServicesPart({ data, onChanged }: { data: Data; onChanged: () => void }
             <option value="">{t('ci.pickService')}</option>
             {candidates.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.name}
+                {s.name} · {t(`tiers.${s.tier}`)}
               </option>
             ))}
           </select>
@@ -324,10 +330,16 @@ function ServicesPart({ data, onChanged }: { data: Data; onChanged: () => void }
             header: t('cis.columns.name'),
             width: 'minmax(180px, 3fr)',
             cell: (s) => (
-              <Link className="dt-link" to={`/services?id=${s.id}`}>
+              <Link className="dt-link" to={`/services?tier=${s.tier}&id=${s.id}`}>
                 {s.name}
               </Link>
             ),
+          },
+          {
+            key: 'relation',
+            header: t('ci.relation'),
+            width: 'minmax(120px, 1fr)',
+            cell: (s) => t(`ci.relations.${s.relation}`),
           },
           { key: 'tier', header: t('services.tier'), width: 'minmax(120px, 1fr)', cell: (s) => t(`tiers.${s.tier}`) },
           {
@@ -340,11 +352,14 @@ function ServicesPart({ data, onChanged }: { data: Data; onChanged: () => void }
             key: 'remove',
             header: '',
             width: '120px',
-            cell: (s) => (
-              <Button type="button" variant="ghost" onClick={() => void act(() => removeMember(s.id, data.ci.id))}>
-                {t('actions.remove')}
-              </Button>
-            ),
+            // Only a direct membership is removed here; one reached through others is changed on
+            // the Services screen.
+            cell: (s) =>
+              s.relation === 'member' && (
+                <Button type="button" variant="ghost" onClick={() => void act(() => removeMember(s.id, data.ci.id))}>
+                  {t('actions.remove')}
+                </Button>
+              ),
           },
         ]}
         empty={<EmptyState text={t('ci.noService')} />}

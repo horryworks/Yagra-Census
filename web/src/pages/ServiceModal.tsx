@@ -1,66 +1,50 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Add a service, or change one: tier, name, criticality, owner team and its parent in the tree.
+// Add a service to a tier, or change one: name, criticality and owner team. The tier is the tab
+// it was added from, and does not change afterwards (ADR-012).
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Field, Fields, FormError, FormFooter } from '../components/ui/Form';
 import { Modal } from '../components/ui/Modal';
-import { subtree, treeRows } from '../components/ui/treeRows';
 import { saveError } from '../lib/ciForm';
-import {
-  ApiError,
-  createService,
-  updateService,
-  type Service,
-  type Team,
-} from '../services/api';
+import { createService, updateService, type Service, type Team } from '../services/api';
 
-const TIERS = ['business', 'application', 'technical'] as const;
 const CRITICALITIES = [1, 2, 3, 4, 5] as const;
 
 export function ServiceModal({
-  services,
+  tier,
   teams,
   service,
-  parentId,
   onClose,
   onSaved,
 }: {
-  services: Service[];
+  /** The tier a new service goes in. */
+  tier: string;
   teams: Team[];
   service?: Service;
-  parentId?: string | null;
   onClose: () => void;
   onSaved: (s: Service) => void;
 }) {
   const { t } = useTranslation();
-  const [tier, setTier] = useState(service?.tier ?? 'application');
   const [name, setName] = useState(service?.name ?? '');
   const [criticality, setCriticality] = useState(service?.criticality ?? 3);
   const [owner, setOwner] = useState(service?.owner_team_id ?? '');
-  const [parent, setParent] = useState(service?.parent_id ?? parentId ?? '');
   const [busy, setBusy] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const blocked = service ? subtree(services, service.id) : new Set<string>();
 
   const submit = async () => {
     setBusy(true);
     setNameError(null);
     setFormError(null);
-    const fields = {
-      tier,
-      name: name.trim(),
-      criticality,
-      owner_team_id: owner || null,
-      parent_id: parent || null,
-    };
+    const fields = { name: name.trim(), criticality, owner_team_id: owner || null };
     try {
-      onSaved(service ? await updateService(service.id, fields) : await createService(fields));
+      onSaved(
+        service ? await updateService(service.id, fields) : await createService({ ...fields, tier }),
+      );
     } catch (e) {
       const err = saveError(e, t);
       if (err.field === 'name') setNameError(err.message);
-      else if (e instanceof ApiError && e.field === 'parent_id') setFormError(t('services.badParent'));
       else setFormError(err.message);
       setBusy(false);
     }
@@ -68,7 +52,7 @@ export function ServiceModal({
 
   return (
     <Modal
-      title={service ? t('services.edit') : t('services.new')}
+      title={service ? t('services.edit') : t(`services.new.${tier}`)}
       onClose={onClose}
       footer={
         <FormFooter
@@ -89,15 +73,6 @@ export function ServiceModal({
         <Fields>
           <Field label={t('cis.columns.name')} error={nameError}>
             <input className="field" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
-          </Field>
-          <Field label={t('services.tier')}>
-            <select className="field" value={tier} onChange={(e) => setTier(e.target.value)}>
-              {TIERS.map((x) => (
-                <option key={x} value={x}>
-                  {t(`tiers.${x}`)}
-                </option>
-              ))}
-            </select>
           </Field>
           <Field label={t('services.criticality')}>
             <select
@@ -120,19 +95,6 @@ export function ServiceModal({
                   {tm.name}
                 </option>
               ))}
-            </select>
-          </Field>
-          <Field label={t('places.parent')}>
-            <select className="field" value={parent} onChange={(e) => setParent(e.target.value)}>
-              <option value="">—</option>
-              {treeRows(services)
-                .filter(({ node }) => !blocked.has(node.id))
-                .map(({ node, depth }) => (
-                  <option key={node.id} value={node.id}>
-                    {'\u00a0\u00a0'.repeat(depth)}
-                    {node.name}
-                  </option>
-                ))}
             </select>
           </Field>
           <FormError error={formError} />

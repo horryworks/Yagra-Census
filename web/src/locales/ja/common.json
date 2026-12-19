@@ -101,7 +101,9 @@
     "kind_is_observed": "この種類は観測元から入ります。手では登録できません。",
     "field_not_writable": "この項目は実機の値なので、ここでは変えられません。",
     "duplicate": "その名前はもう使われています。",
-    "kind_not_allowed": "この種類はここに追加できません。"
+    "kind_not_allowed": "この種類はここに追加できません。",
+    "wrong_tier": "サービスを支えられるのは、1 つ下の段だけです。",
+    "tier_takes_no_members": "業務サービスには構成アイテムを直接付けません。支えているアプリを通してつながります。"
   },
   "shell": {
     "breadcrumb": "パンくずリスト",
@@ -139,6 +141,11 @@
       "lifecycle": "稼働状態",
       "place_id": "拠点",
       "owner_team_id": "担当"
+    },
+    "relation": "つながり",
+    "relations": {
+      "member": "直接",
+      "through": "間接（支える筋を通して）"
     }
   },
   "criticality": {
@@ -149,26 +156,47 @@
     "5": "最低"
   },
   "tiers": {
-    "business": "業務",
+    "business": "業務サービス",
     "application": "アプリ",
-    "technical": "技術"
+    "technical": "基盤"
   },
   "services": {
-    "tier": "階層",
+    "tier": "段",
     "criticality": "重要度",
     "edit": "サービスの編集",
-    "new": "サービスの登録",
-    "add": "+ サービスを追加",
-    "tree": "サービスの木",
     "failed": "サービスを読めませんでした。",
-    "empty": "サービスはまだありません。",
-    "dependsOn": "これが頼るサービス",
-    "dependedOnBy": "これに頼るサービス",
     "members": "属する構成アイテム",
     "pickCi": "構成アイテムを選ぶ",
     "noMembers": "このサービスに属する構成アイテムはまだありません。",
-    "removeDependency": "{{name}} への依存を外す",
-    "badParent": "自分自身や自分の下のサービスの下には置けません。"
+    "tiersLabel": "サービスの段",
+    "tabs": {
+      "business": "業務サービス",
+      "application": "アプリ",
+      "technical": "基盤"
+    },
+    "add": {
+      "business": "+ 業務サービスを追加",
+      "application": "+ アプリを追加",
+      "technical": "+ 基盤を追加"
+    },
+    "new": {
+      "business": "業務サービスの登録",
+      "application": "アプリの登録",
+      "technical": "基盤の登録"
+    },
+    "empty": {
+      "business": "業務サービスはまだありません。",
+      "application": "アプリはまだありません。",
+      "technical": "基盤はまだありません。"
+    },
+    "pick": {
+      "business": "業務サービスを選ぶ",
+      "application": "アプリを選ぶ",
+      "technical": "基盤を選ぶ"
+    },
+    "supportedBy": "これを支えるもの",
+    "supports": "これが支えるもの",
+    "unlink": "{{name}} とのつながりを外す"
   },
   "places": {
     "add": "+ 場所を追加",

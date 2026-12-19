@@ -145,6 +145,8 @@ export interface CiService {
   name: string;
   tier: string;
   criticality: number;
+  /** `member`: the CI is in it. `through`: reached by following what supports what (ADR-012). */
+  relation: 'member' | 'through';
 }
 
 export interface HistoryEntry {
@@ -274,17 +276,18 @@ export interface Service {
   criticality: number;
   owner_team_id: string | null;
   owner_team_name: string | null;
-  parent_id: string | null;
   member_count: number;
-  depends_on: string[];
+  /** Services one tier down that support this one. */
+  supported_by: string[];
+  /** Services one tier up that this one supports. */
+  supports: string[];
 }
 
+/** What a person sets on a service. The tier is set once, at creation. */
 export interface ServiceFields {
-  tier?: string;
   name?: string;
   criticality?: number;
   owner_team_id?: string | null;
-  parent_id?: string | null;
 }
 
 export interface ServiceMember {
@@ -299,7 +302,7 @@ export function listServices(): Promise<Service[]> {
   return call<Service[]>('/api/v1/services');
 }
 
-export function createService(s: ServiceFields): Promise<Service> {
+export function createService(s: ServiceFields & { tier: string }): Promise<Service> {
   return call<Service>('/api/v1/services', sendJson('POST', s));
 }
 
@@ -325,16 +328,17 @@ export function removeMember(serviceId: string, ciId: string): Promise<void> {
   );
 }
 
-export function addDependency(serviceId: string, otherId: string): Promise<void> {
+/** `lowerId` (one tier down) comes to support `upperId`. */
+export function addDependency(upperId: string, lowerId: string): Promise<void> {
   return send(
-    `/api/v1/services/${encodeURIComponent(serviceId)}/dependencies/${encodeURIComponent(otherId)}`,
+    `/api/v1/services/${encodeURIComponent(upperId)}/dependencies/${encodeURIComponent(lowerId)}`,
     'PUT',
   );
 }
 
-export function removeDependency(serviceId: string, otherId: string): Promise<void> {
+export function removeDependency(upperId: string, lowerId: string): Promise<void> {
   return send(
-    `/api/v1/services/${encodeURIComponent(serviceId)}/dependencies/${encodeURIComponent(otherId)}`,
+    `/api/v1/services/${encodeURIComponent(upperId)}/dependencies/${encodeURIComponent(lowerId)}`,
     'DELETE',
   );
 }
