@@ -4,6 +4,7 @@
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { Field, Fields, FormError, FormFooter } from '../components/ui/Form';
 import { Modal } from '../components/ui/Modal';
 import { saveError } from '../lib/ciForm';
@@ -87,7 +88,10 @@ export function ServiceModal({
               ))}
             </select>
           </Field>
-          <Field label={t('cis.columns.owner')}>
+          <Field
+            label={t('cis.columns.owner')}
+            action={teams.length === 0 ? <Link to="/settings?part=teams">{t('settings.addTeam')}</Link> : undefined}
+          >
             <select className="field" value={owner} onChange={(e) => setOwner(e.target.value)}>
               <option value="">—</option>
               {teams.map((tm) => (

@@ -5,6 +5,7 @@
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { Field, Fields, FormError, FormFooter } from '../components/ui/Form';
 import { Modal } from '../components/ui/Modal';
 import { treeRows } from '../components/ui/treeRows';
@@ -125,7 +126,10 @@ export function EditCiModal({
             </Field>
           )}
           {fields.includes('owner_team_id') && (
-            <Field label={t('cis.columns.owner')}>
+            <Field
+              label={t('cis.columns.owner')}
+              action={teams.length === 0 ? <Link to="/settings?part=teams">{t('settings.addTeam')}</Link> : undefined}
+            >
               <select
                 className="field"
                 value={draft.owner_team_id}

@@ -3,7 +3,8 @@
 //
 //  - `Fields` stacks the fields with one gap, so no dialog spaces its own.
 //  - `Field` is a label, its control, and the control's error line. The label is tied to the
-//    control by id, so pressing it focuses the control.
+//    control by id, so pressing it focuses the control. An optional `action` (a link) sits at the
+//    end of the label's row: where to go when the control has nothing to offer.
 //  - `FormFooter` is Cancel and the submit button: Cancel is disabled while the request is in
 //    flight, the submit while busy or not ready.
 //  - `FormError` is the error line after the fields, announced so a screen reader hears it.
@@ -20,19 +21,24 @@ export function Fields({ children }: { children: ReactNode }) {
 export function Field({
   label,
   error,
+  action,
   children,
 }: {
   label: ReactNode;
   error?: string | null;
+  action?: ReactNode;
   /** One control; it is given the id the label points at. */
   children: ReactElement<{ id?: string; 'aria-invalid'?: boolean }>;
 }) {
   const id = useId();
   return (
     <div className="ui-field">
-      <label className="ui-field-label" htmlFor={id}>
-        {label}
-      </label>
+      <div className="ui-field-head">
+        <label className="ui-field-label" htmlFor={id}>
+          {label}
+        </label>
+        {action && <span className="ui-field-action">{action}</span>}
+      </div>
       {cloneElement(children, { id, 'aria-invalid': error ? true : undefined })}
       {error && <p className="field-error">{error}</p>}
     </div>

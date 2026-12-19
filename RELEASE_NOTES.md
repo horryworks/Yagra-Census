@@ -35,6 +35,10 @@
 - **Where a site is.** A site now carries a time zone (chosen from the IANA list, its own country's zones first, each with its current offset from UTC, shown with the local time), latitude and longitude, a postal code, and an address. The API takes `time_zone`, `latitude`, `longitude`, `postal_code` and `address` on `POST /places` and `PATCH /places/{id}`, and lists the zones at `GET /api/v1/geo/time-zones`.
 - **English and local names.** A site, building or room can carry a name in the local language beside its English one (`name_local`), and a site an address in the local language (`address_local`). An **English / Local** switch on the site tree chooses which name the WebUI shows, in the tree, the CI list and the CI pages; a place with no local name shows its English one. The CI list and service members now return `place_name_local`.
 
+### Improvements
+
+- **A way to add an owner.** When no team exists yet, the Owner field in the service and CI dialogs links to **Add team** in Settings.
+
 ### Security
 
 - **The place and service trees cannot be made to loop, and a loop cannot stall the server.** Moves within a tree now run one at a time, the check for "would this move create a loop" ends even if a loop exists, and a service can have only one parent.
