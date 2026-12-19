@@ -317,21 +317,32 @@
     "running": "Reading…",
     "found": "{{seen}} seen, {{created}} new, {{linked}} linked, {{review}} to review, {{gone}} gone",
     "errors": {
-      "unreachable": "Could not reach it.",
+      "unreachable": "Could not connect.",
       "auth": "The token was refused (HTTP {{status}}).",
       "authYagra": "The token was refused (HTTP {{status}}). It needs the viewer role and the REST surface.",
       "http": "It answered HTTP {{status}}.",
       "bad_response": "The answer was not what its API returns.",
       "ingest": "Census could not store what it read.",
       "interrupted": "Census restarted during the read.",
-      "unknown": "The read failed."
+      "unknown": "The read failed.",
+      "dns": "The host name does not resolve (DNS). Check the URL.",
+      "refused": "Nothing answers on that port. Check the URL’s port and that the service runs.",
+      "timeout": "No answer in time. Check the address and any firewall in between.",
+      "tls_untrusted": "Its certificate is not trusted (self-signed or a private CA). Paste it under Trusted certificate.",
+      "tls_name": "Its certificate does not name this address. Use the name on the certificate, or paste the certificate under Trusted certificate.",
+      "tls_expired": "Its certificate has expired or is not valid yet.",
+      "tls": "The TLS handshake failed.",
+      "certificate": "The trusted certificate can no longer be read. Paste it again."
     },
     "bad": {
       "url": "Enter an http or https address, like https://yagra.example.com.",
       "token": "Paste the token without spaces.",
-      "interval_hours": "Enter 1 to 168, or leave it blank to run by hand."
+      "interval_hours": "Enter 1 to 168, or leave it blank to run by hand.",
+      "ca_cert": "Paste one or more certificates in PEM form (-----BEGIN CERTIFICATE-----)."
     },
-    "tokenForUrl": "Enter the token again for the new URL."
+    "tokenForUrl": "Enter the token again for the new URL.",
+    "caCert": "Trusted certificate",
+    "caCertSet": "Pinned"
   },
   "deliveries": {
     "push": "Push",

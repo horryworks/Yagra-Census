@@ -140,6 +140,7 @@ function SourceCard({ source: s, onRun, onEdit }: { source: Source; onRun: () =>
         label: t('sources.nextRun'),
         value: s.next_run_at && s.enabled ? when.format(new Date(s.next_run_at)) : none,
       },
+      { key: 'cert', label: t('sources.caCert'), value: s.ca_cert ? t('sources.caCertSet') : none },
     );
   }
   facts.push(
@@ -206,8 +207,8 @@ function RunLine({ run, adapter }: { run: SourceRun; adapter: string | null }) {
   );
 }
 
-type Draft = { adapter: Adapter; name: string; url: string; token: string; hours: string };
-type DraftErrors = Partial<Record<'name' | 'url' | 'token' | 'interval_hours', string>>;
+type Draft = { adapter: Adapter; name: string; url: string; token: string; hours: string; caCert: string };
+type DraftErrors = Partial<Record<'name' | 'url' | 'token' | 'interval_hours' | 'ca_cert', string>>;
 
 function SourceModal({ source, onClose, onSaved }: { source?: Source; onClose: () => void; onSaved: () => void }) {
   const { t } = useTranslation();
@@ -217,6 +218,7 @@ function SourceModal({ source, onClose, onSaved }: { source?: Source; onClose: (
     url: source?.url ?? '',
     token: '',
     hours: source?.interval_hours ? String(source.interval_hours) : '',
+    caCert: source?.ca_cert ?? '',
   });
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<DraftErrors>({});
@@ -225,9 +227,12 @@ function SourceModal({ source, onClose, onSaved }: { source?: Source; onClose: (
     setDraft((d) => ({ ...d, [k]: e.target.value }));
   const hours = draft.hours.trim() === '' ? null : Number(draft.hours);
   const hoursOk = hours === null || (Number.isInteger(hours) && hours >= 1 && hours <= 168);
-  // The stored token goes only to the URL it was given for; a new URL takes a token again.
-  const urlChanged = source !== undefined && draft.url.trim().replace(/\/+$/, '') !== source.url;
-  const needsToken = source === undefined || urlChanged;
+  // The stored token goes only to the server it was given for: a new URL, or trusting another
+  // certificate, takes the token again.
+  const targetChanged =
+    source !== undefined &&
+    (draft.url.trim().replace(/\/+$/, '') !== source.url || draft.caCert.trim() !== (source.ca_cert ?? '').trim());
+  const needsToken = source === undefined || targetChanged;
   const ready =
     draft.name.trim() !== '' && draft.url.trim() !== '' && (!needsToken || draft.token.trim() !== '') && hoursOk;
 
@@ -241,12 +246,13 @@ function SourceModal({ source, onClose, onSaved }: { source?: Source; onClose: (
         url: draft.url.trim(),
         token: draft.token.trim(),
         interval_hours: hours,
+        ca_cert: draft.caCert.trim() || null,
       };
       if (source) await updateSource(source.id, fields);
       else await createSource({ ...fields, adapter: draft.adapter });
       onSaved();
     } catch (e) {
-      if (e instanceof ApiError && e.field && ['url', 'token', 'interval_hours'].includes(e.field)) {
+      if (e instanceof ApiError && e.field && ['url', 'token', 'interval_hours', 'ca_cert'].includes(e.field)) {
         const message =
           e.field === 'token' && e.code === 'required' ? t('sources.tokenForUrl') : t(`sources.bad.${e.field}`);
         setErrors({ [e.field]: message });
@@ -306,7 +312,7 @@ function SourceModal({ source, onClose, onSaved }: { source?: Source; onClose: (
               className="field"
               type="password"
               autoComplete="off"
-              placeholder={source?.has_token && !urlChanged ? t('sources.tokenKept') : undefined}
+              placeholder={source?.has_token && !targetChanged ? t('sources.tokenKept') : undefined}
               value={draft.token}
               maxLength={1000}
               onChange={set('token')}
@@ -326,6 +332,16 @@ function SourceModal({ source, onClose, onSaved }: { source?: Source; onClose: (
               placeholder={t('sources.byHand')}
               value={draft.hours}
               onChange={set('hours')}
+            />
+          </Field>
+          <Field label={t('sources.caCert')} error={errors.ca_cert}>
+            <textarea
+              className="field mono"
+              rows={4}
+              spellCheck={false}
+              placeholder="-----BEGIN CERTIFICATE-----"
+              value={draft.caCert}
+              onChange={set('caCert')}
             />
           </Field>
           <FormError error={formError} />

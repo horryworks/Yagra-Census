@@ -2,7 +2,8 @@
 //! Sources (ADR-005, ADR-017): who feeds Census observations, and the pull sources Census reads.
 //!
 //! - `GET /sources`: every source with its counts, its schedule and its last run. A token is
-//!   never returned; `has_token` says one is set.
+//!   never returned; `has_token` says one is set. `ca_cert` (a PEM paste) is returned: a
+//!   certificate is public.
 //! - `POST /sources`: a pull source (`adapter` `yagra` or `netbox`, `name`, `url`, `token`,
 //!   `interval_hours` or null for "by hand only"). Creating one is the opt-in for its outbound
 //!   connection.
@@ -69,6 +70,7 @@ struct Source {
     enabled: bool,
     url: Option<String>,
     has_token: bool,
+    ca_cert: Option<String>,
     interval_hours: Option<i32>,
     #[serde(with = "time::serde::rfc3339::option")]
     next_run_at: Option<OffsetDateTime>,
@@ -81,7 +83,7 @@ struct Source {
 }
 
 const SOURCE_SELECT: &str = "SELECT s.id, s.delivery, s.adapter, s.tool_label, s.name, \
-       s.precedence, s.enabled, s.url, s.token IS NOT NULL AS has_token, s.interval_hours, \
+       s.precedence, s.enabled, s.url, s.token IS NOT NULL AS has_token, s.ca_cert, s.interval_hours, \
        s.next_run_at, \
        (SELECT count(*) FROM observed_objects o WHERE o.source_id = s.id AND o.gone_at IS NULL) \
          AS objects, \
@@ -138,6 +140,8 @@ struct SourceBody {
     interval_hours: Option<Option<i64>>,
     #[serde(default)]
     enabled: Option<bool>,
+    #[serde(default, deserialize_with = "present")]
+    ca_cert: Option<Option<String>>,
 }
 
 /// An http or https URL with a host, without a query, a fragment or a user and password (a
@@ -166,6 +170,17 @@ fn clean_token(raw: &str) -> Result<String, ApiError> {
     Ok(t.to_owned())
 }
 
+/// Certificates to trust for this source, as PEM: blank is none; anything else must parse.
+fn clean_ca(raw: Option<String>) -> Result<Option<String>, ApiError> {
+    let Some(text) = raw.as_deref().map(str::trim).filter(|t| !t.is_empty()) else {
+        return Ok(None);
+    };
+    if text.len() > 65_536 || intake::tls::parse_pem(text).is_none() {
+        return Err(ApiError::invalid_field("invalid_value", "ca_cert"));
+    }
+    Ok(Some(format!("{text}\n")))
+}
+
 /// Hours between runs: 1 to 168 (a week), or none for "by hand only".
 fn clean_interval(v: Option<i64>) -> Result<Option<i32>, ApiError> {
     match v {
@@ -183,6 +198,7 @@ struct Audited {
     url: Option<String>,
     interval_hours: Option<i32>,
     enabled: bool,
+    ca_cert: Option<String>,
     token_changed: bool,
 }
 
@@ -193,6 +209,7 @@ const KEYS: &[&str] = &[
     "token",
     "interval_hours",
     "enabled",
+    "ca_cert",
 ];
 
 async fn create(
@@ -224,14 +241,16 @@ async fn create(
     )?;
     let interval = clean_interval(f.interval_hours.flatten())?;
     let enabled = f.enabled.unwrap_or(true);
+    let ca_cert = clean_ca(f.ca_cert.flatten())?;
 
     let id = Uuid::now_v7();
     let mut tx = st.pool.begin().await?;
     // A schedule starts now: the first run comes within a minute.
     sqlx::query(
         "INSERT INTO sources (id, delivery, adapter, name, url, token, interval_hours, enabled, \
-           next_run_at) \
-         VALUES ($1, 'pull', $2, $3, $4, $5, $6, $7, CASE WHEN $6 IS NULL THEN NULL ELSE now() END)",
+           ca_cert, next_run_at) \
+         VALUES ($1, 'pull', $2, $3, $4, $5, $6, $7, $8, \
+           CASE WHEN $6 IS NULL THEN NULL ELSE now() END)",
     )
     .bind(id)
     .bind(&adapter)
@@ -240,6 +259,7 @@ async fn create(
     .bind(&token)
     .bind(interval)
     .bind(enabled)
+    .bind(&ca_cert)
     .execute(&mut *tx)
     .await
     .map_err(|e| ApiError::from_write_unique(e, "name"))?;
@@ -249,6 +269,7 @@ async fn create(
         url: Some(url),
         interval_hours: interval,
         enabled,
+        ca_cert,
         token_changed: true,
     };
     audit(&mut tx, "source", id, "create", None::<&()>, &after).await?;
@@ -264,6 +285,7 @@ struct Stored {
     url: Option<String>,
     interval_hours: Option<i32>,
     enabled: bool,
+    ca_cert: Option<String>,
 }
 
 async fn update(
@@ -278,7 +300,7 @@ async fn update(
     }
     let mut tx = st.pool.begin().await?;
     let before: Stored = sqlx::query_as(
-        "SELECT delivery, adapter, name, url, interval_hours, enabled FROM sources \
+        "SELECT delivery, adapter, name, url, interval_hours, enabled, ca_cert FROM sources \
          WHERE id = $1 FOR UPDATE",
     )
     .bind(id)
@@ -302,9 +324,14 @@ async fn update(
         None | Some("") => None,
         Some(t) => Some(clean_token(t)?),
     };
-    // The stored token goes only to the URL it was given for: pointing the source elsewhere
-    // takes a token in the same request, or the old one could be read off at the new address.
-    if url != before.url && token.is_none() {
+    let ca_cert = match f.ca_cert {
+        Some(v) => clean_ca(v)?,
+        None => before.ca_cert.clone(),
+    };
+    // The stored token goes only to the server it was given for: pointing the source elsewhere,
+    // or trusting another certificate, takes a token in the same request, or the old one could be
+    // read off at the new address (or by whoever holds the new certificate's key).
+    if (url != before.url || ca_cert != before.ca_cert) && token.is_none() {
         return Err(ApiError::invalid_field("required", "token"));
     }
     let interval = match f.interval_hours {
@@ -315,7 +342,7 @@ async fn update(
     let rescheduled = interval != before.interval_hours || (enabled && !before.enabled);
     sqlx::query(
         "UPDATE sources SET name = $2, url = $3, token = COALESCE($4, token), \
-           interval_hours = $5, enabled = $6, updated_at = now(), \
+           interval_hours = $5, enabled = $6, ca_cert = $8, updated_at = now(), \
            next_run_at = CASE WHEN $5 IS NULL THEN NULL WHEN $7 THEN now() ELSE next_run_at END \
          WHERE id = $1",
     )
@@ -326,26 +353,28 @@ async fn update(
     .bind(interval)
     .bind(enabled)
     .bind(rescheduled)
+    .bind(&ca_cert)
     .execute(&mut *tx)
     .await
     .map_err(|e| ApiError::from_write_unique(e, "name"))?;
-    let shown =
-        |name: String, url: Option<String>, interval_hours, enabled, token_changed| Audited {
-            name,
-            adapter: before.adapter.clone(),
-            url,
-            interval_hours,
-            enabled,
-            token_changed,
-        };
-    let before_a = shown(
-        before.name.clone(),
-        before.url.clone(),
-        before.interval_hours,
-        before.enabled,
-        false,
-    );
-    let after_a = shown(name, url, interval, enabled, token.is_some());
+    let before_a = Audited {
+        name: before.name.clone(),
+        adapter: before.adapter.clone(),
+        url: before.url.clone(),
+        interval_hours: before.interval_hours,
+        enabled: before.enabled,
+        ca_cert: before.ca_cert.clone(),
+        token_changed: false,
+    };
+    let after_a = Audited {
+        name,
+        adapter: before.adapter.clone(),
+        url,
+        interval_hours: interval,
+        enabled,
+        ca_cert,
+        token_changed: token.is_some(),
+    };
     if after_a != before_a {
         audit(&mut tx, "source", id, "update", Some(&before_a), &after_a).await?;
     }

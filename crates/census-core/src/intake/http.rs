@@ -3,12 +3,14 @@
 //! expects, short timeouts, and no redirects (a redirect could carry the token to another host).
 //! It honours HTTP(S)_PROXY and NO_PROXY from the environment (Suite principle: proxy-able).
 
+use std::error::Error as _;
 use std::time::Duration;
 
 use reqwest::{header, redirect, StatusCode, Url};
+use rustls::CertificateError;
 use serde_json::Value;
 
-use super::FetchError;
+use super::{tls, FetchError};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
@@ -36,7 +38,12 @@ fn auth_header(adapter: &str, token: &str) -> String {
 }
 
 impl Client {
-    pub(super) fn new(base: &str, token: &str, adapter: &str) -> Result<Self, FetchError> {
+    pub(super) fn new(
+        base: &str,
+        token: &str,
+        adapter: &str,
+        ca_cert: Option<&str>,
+    ) -> Result<Self, FetchError> {
         // A URL is checked when it is saved; one that no longer parses reads as unreachable.
         let mut base = Url::parse(base).map_err(|_| FetchError::Unreachable)?;
         if !base.path().ends_with('/') {
@@ -45,13 +52,17 @@ impl Client {
         let mut auth = header::HeaderValue::from_str(&auth_header(adapter, token))
             .map_err(|_| FetchError::Auth(401))?;
         auth.set_sensitive(true);
-        let http = reqwest::Client::builder()
+        let mut builder = reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(REQUEST_TIMEOUT)
             .redirect(redirect::Policy::none())
-            .user_agent(concat!("yagra-census/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .map_err(|_| FetchError::Unreachable)?;
+            .user_agent(concat!("yagra-census/", env!("CARGO_PKG_VERSION")));
+        if let Some(pem) = ca_cert {
+            // Checked when it was saved; one that no longer parses is a certificate problem.
+            let config = tls::client_config(pem).ok_or(FetchError::Certificate)?;
+            builder = builder.use_preconfigured_tls(config);
+        }
+        let http = builder.build().map_err(|_| FetchError::Unreachable)?;
         Ok(Self { http, base, auth })
     }
 
@@ -72,7 +83,7 @@ impl Client {
                 .header(header::ACCEPT, "application/json")
                 .send()
                 .await
-                .map_err(|_| FetchError::Unreachable)?;
+                .map_err(|e| classify(&e))?;
             let status = res.status();
             if status == StatusCode::SERVICE_UNAVAILABLE && attempt < RETRIES {
                 tokio::time::sleep(wait).await;
@@ -89,6 +100,63 @@ impl Client {
         }
         Err(FetchError::Http(StatusCode::SERVICE_UNAVAILABLE.as_u16()))
     }
+}
+
+/// Why a request got no answer, as precisely as the error chain tells: a person can act on "the
+/// name does not resolve" or "the certificate is self-signed", not on "unreachable".
+fn classify(e: &reqwest::Error) -> FetchError {
+    if e.is_timeout() {
+        return FetchError::Timeout;
+    }
+    let mut at: Option<&(dyn std::error::Error + 'static)> = e.source();
+    while let Some(err) = at {
+        if let Some(found) = reason(err) {
+            return found;
+        }
+        at = err.source();
+    }
+    FetchError::Unreachable
+}
+
+/// One link of the chain. An io::Error hides what it wraps from `source()` (and hyper wraps a
+/// TLS failure in two of them), so it is opened and looked into.
+fn reason(err: &(dyn std::error::Error + 'static)) -> Option<FetchError> {
+    if let Some(found) = tls_reason(err) {
+        return Some(found);
+    }
+    if let Some(io) = err.downcast_ref::<std::io::Error>() {
+        if let Some(found) = io.get_ref().and_then(|inner| reason(inner)) {
+            return Some(found);
+        }
+        return match io.kind() {
+            std::io::ErrorKind::ConnectionRefused => Some(FetchError::Refused),
+            std::io::ErrorKind::TimedOut => Some(FetchError::Timeout),
+            _ => None,
+        };
+    }
+    // hyper's connector names a failed lookup in its message and nowhere else.
+    err.to_string()
+        .starts_with("dns error")
+        .then_some(FetchError::Dns)
+}
+
+fn tls_reason(err: &(dyn std::error::Error + 'static)) -> Option<FetchError> {
+    let rustls::Error::InvalidCertificate(cert) = err.downcast_ref::<rustls::Error>()? else {
+        return Some(FetchError::Tls);
+    };
+    Some(match cert {
+        CertificateError::UnknownIssuer | CertificateError::BadSignature => {
+            FetchError::TlsUntrusted
+        }
+        CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. } => {
+            FetchError::TlsName
+        }
+        CertificateError::Expired
+        | CertificateError::ExpiredContext { .. }
+        | CertificateError::NotValidYet
+        | CertificateError::NotValidYetContext { .. } => FetchError::TlsExpired,
+        _ => FetchError::Tls,
+    })
 }
 
 /// Reads the body a chunk at a time and gives up past `MAX_BODY`, whatever the answer claims.
@@ -119,7 +187,7 @@ mod tests {
 
     #[test]
     fn a_base_url_keeps_its_path() {
-        let c = Client::new("https://nms.example.com/yagra", "t", "yagra").unwrap();
+        let c = Client::new("https://nms.example.com/yagra", "t", "yagra", None).unwrap();
         assert_eq!(
             c.base.join("api/v1/nodes/inventory").unwrap().as_str(),
             "https://nms.example.com/yagra/api/v1/nodes/inventory"

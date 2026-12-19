@@ -38,4 +38,10 @@ anyhow = "1"
 tracing = "0.1"
 # Pull adapters read Yagra and NetBox (ADR-017). rustls, as in Yagra; it honours HTTP(S)_PROXY.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# The TLS config a pull source with a pasted certificate uses: the same rustls and ring reqwest
+# already brings in, plus the public roots for a pasted CA to join (ADR-017).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+rustls-webpki = { version = "0.103", default-features = false, features = ["ring", "std"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }

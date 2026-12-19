@@ -343,3 +343,151 @@ async fn yagra_and_netbox_feed_one_ledger(pool: sqlx::PgPool) {
             .unwrap();
     assert_eq!(n, 0);
 }
+
+/// A fake Yagra over TLS with a self-signed certificate made for another name
+/// (`yagra.example.com`), as a closed-network tool often has. Speaks just enough HTTP/1.1.
+async fn serve_tls_yagra() -> String {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let certs =
+        vec![
+            CertificateDer::from_pem_slice(include_bytes!("../intake/testdata/fake-yagra.pem"))
+                .unwrap(),
+        ];
+    let key =
+        PrivateKeyDer::from_pem_slice(include_bytes!("../intake/testdata/fake-yagra.key")).unwrap();
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(certs, key)
+        .unwrap();
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let Ok((tcp, _)) = listener.accept().await else {
+                return;
+            };
+            let acceptor = acceptor.clone();
+            tokio::spawn(async move {
+                // A handshake the client refuses ends here; that is the point of some tests.
+                let Ok(mut tls) = acceptor.accept(tcp).await else {
+                    return;
+                };
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match tls.read(&mut chunk).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                    }
+                }
+                let head = String::from_utf8_lossy(&buf);
+                let path = head.split_whitespace().nth(1).unwrap_or("");
+                let body = if path.starts_with("/api/v1/node-groups") {
+                    json!([])
+                } else {
+                    json!({"nodes": [{"id": "t1", "name": "tls-sw", "address": "192.0.2.30",
+                                      "kind": "device", "serial_number": "TLS0001"}],
+                           "next_cursor": null})
+                }
+                .to_string();
+                let res = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\
+                     connection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = tls.write_all(res.as_bytes()).await;
+                let _ = tls.shutdown().await;
+            });
+        }
+    });
+    format!("https://{addr}")
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs DATABASE_URL"]
+async fn a_self_signed_source_is_read_once_its_certificate_is_pasted(pool: sqlx::PgPool) {
+    let url = serve_tls_yagra().await;
+    let (_, src) = call(
+        &pool,
+        "POST",
+        "/api/v1/sources",
+        Some(json!({"adapter": "yagra", "name": "Yagra TLS", "url": url, "token": "yat_test"})),
+    )
+    .await;
+    let id = src["id"].as_str().unwrap().to_owned();
+    assert!(src["ca_cert"].is_null());
+
+    // Untrusted, and said so: not a bare "unreachable".
+    let r = run(&pool, &id).await;
+    assert_eq!(r["error"], "tls_untrusted", "{r}");
+
+    // A certificate is checked when pasted, and trusting another one takes the token again.
+    let pem = include_str!("../intake/testdata/fake-yagra.pem");
+    let path = format!("/api/v1/sources/{id}");
+    let (_, v) = call(
+        &pool,
+        "PATCH",
+        &path,
+        Some(json!({"ca_cert": "not a certificate"})),
+    )
+    .await;
+    assert_eq!(v, json!({"error": "invalid_value", "field": "ca_cert"}));
+    let (_, v) = call(&pool, "PATCH", &path, Some(json!({"ca_cert": pem}))).await;
+    assert_eq!(v, json!({"error": "required", "field": "token"}));
+    let (s, v) = call(
+        &pool,
+        "PATCH",
+        &path,
+        Some(json!({"ca_cert": pem, "token": "yat_test"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(v["ca_cert"]
+        .as_str()
+        .unwrap()
+        .starts_with("-----BEGIN CERTIFICATE-----"));
+
+    // Pinned: the server presents exactly that certificate, so its name does not matter.
+    let r = run(&pool, &id).await;
+    assert_eq!(
+        (r["status"].as_str(), r["seen"].as_i64()),
+        (Some("ok"), Some(1)),
+        "{r}"
+    );
+
+    // Nothing listening is "refused", not "unreachable".
+    let (_, closed) = call(
+        &pool,
+        "POST",
+        "/api/v1/sources",
+        Some(
+            json!({"adapter": "netbox", "name": "Closed", "url": "http://127.0.0.1:9",
+                    "token": "t"}),
+        ),
+    )
+    .await;
+    let r = run(&pool, closed["id"].as_str().unwrap()).await;
+    assert_eq!(r["error"], "refused", "{r}");
+
+    // A name that cannot resolve (`.invalid` never does) is "dns".
+    let (_, nowhere) = call(
+        &pool,
+        "POST",
+        "/api/v1/sources",
+        Some(
+            json!({"adapter": "netbox", "name": "Nowhere", "url": "https://nms.invalid",
+                    "token": "t"}),
+        ),
+    )
+    .await;
+    let r = run(&pool, nowhere["id"].as_str().unwrap()).await;
+    assert_eq!(r["error"], "dns", "{r}");
+}

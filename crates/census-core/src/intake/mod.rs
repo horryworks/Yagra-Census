@@ -12,6 +12,7 @@
 mod http;
 mod ingest;
 mod netbox;
+pub(crate) mod tls;
 mod yagra;
 
 use std::net::IpAddr;
@@ -51,7 +52,23 @@ pub(crate) struct Observation {
 /// could carry anything, and the screen shows a translated reason instead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FetchError {
-    /// No answer: the name did not resolve, the connection or TLS failed, or it timed out.
+    /// The host name does not resolve.
+    Dns,
+    /// The host answered, but nothing listens on that port.
+    Refused,
+    /// No answer in time.
+    Timeout,
+    /// TLS: the certificate is signed by no one Census trusts (self-signed, a private CA).
+    TlsUntrusted,
+    /// TLS: the certificate does not name the address in the URL.
+    TlsName,
+    /// TLS: the certificate has expired or is not valid yet.
+    TlsExpired,
+    /// TLS failed some other way.
+    Tls,
+    /// The pasted certificate no longer parses.
+    Certificate,
+    /// No connection, for a reason the error does not tell.
     Unreachable,
     /// 401 or 403: the token is wrong, expired, or lacks the right to read.
     Auth(u16),
@@ -64,6 +81,14 @@ pub(crate) enum FetchError {
 impl FetchError {
     fn code(self) -> &'static str {
         match self {
+            FetchError::Dns => "dns",
+            FetchError::Refused => "refused",
+            FetchError::Timeout => "timeout",
+            FetchError::TlsUntrusted => "tls_untrusted",
+            FetchError::TlsName => "tls_name",
+            FetchError::TlsExpired => "tls_expired",
+            FetchError::Tls => "tls",
+            FetchError::Certificate => "certificate",
             FetchError::Unreachable => "unreachable",
             FetchError::Auth(_) => "auth",
             FetchError::Http(_) => "http",
@@ -74,7 +99,16 @@ impl FetchError {
     fn status(self) -> Option<i32> {
         match self {
             FetchError::Auth(s) | FetchError::Http(s) => Some(i32::from(s)),
-            FetchError::Unreachable | FetchError::BadResponse => None,
+            FetchError::Dns
+            | FetchError::Refused
+            | FetchError::Timeout
+            | FetchError::TlsUntrusted
+            | FetchError::TlsName
+            | FetchError::TlsExpired
+            | FetchError::Tls
+            | FetchError::Certificate
+            | FetchError::Unreachable
+            | FetchError::BadResponse => None,
         }
     }
 }
@@ -86,13 +120,19 @@ pub(crate) struct PullTarget {
     pub(crate) adapter: String,
     pub(crate) url: String,
     pub(crate) token: String,
+    pub(crate) ca_cert: Option<String>,
 }
 
 /// The adapters, by the name `sources.adapter` holds. The one place that names them.
 pub(crate) const ADAPTERS: [&str; 2] = ["yagra", "netbox"];
 
 async fn fetch(target: &PullTarget) -> Result<Vec<Observation>, FetchError> {
-    let client = http::Client::new(&target.url, &target.token, &target.adapter)?;
+    let client = http::Client::new(
+        &target.url,
+        &target.token,
+        &target.adapter,
+        target.ca_cert.as_deref(),
+    )?;
     match target.adapter.as_str() {
         "yagra" => yagra::fetch(&client).await,
         "netbox" => netbox::fetch(&client).await,
@@ -124,7 +164,7 @@ pub(crate) async fn start_run(
     trigger: &str,
 ) -> Result<Uuid, StartError> {
     let target: Option<PullTarget> = sqlx::query_as(
-        "SELECT id, adapter, url, token FROM sources \
+        "SELECT id, adapter, url, token, ca_cert FROM sources \
          WHERE id = $1 AND delivery = 'pull'",
     )
     .bind(source_id)

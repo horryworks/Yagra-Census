@@ -497,6 +497,8 @@ export interface Source {
   enabled: boolean;
   url: string | null;
   has_token: boolean;
+  /** Certificates trusted for this source (PEM): one the server presents exactly is pinned. */
+  ca_cert: string | null;
   /** Hours between scheduled runs; null is by hand only. */
   interval_hours: number | null;
   next_run_at: string | null;
@@ -513,6 +515,7 @@ export interface SourceFields {
   token?: string;
   interval_hours?: number | null;
   enabled?: boolean;
+  ca_cert?: string | null;
 }
 
 /** What one source sees of a CI. */
