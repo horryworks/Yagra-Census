@@ -9,6 +9,7 @@ const place = (over: Partial<Place>): Place => ({
   level: 'state',
   name: 'Tokyo',
   code: 'JP-13',
+  site_code: null,
   ci_count: 0,
   ...over,
 });

@@ -29,6 +29,7 @@
   - **構成アイテム** は、種類・名前・拠点・担当チームで絞り込めます。CI ごとの画面は「概要・台帳と観測・サービス・観測元・変更の記録」に分かれ、編集で拠点と担当チームを選べます。
   - **拠点**（地域・拠点・建物・部屋、別名、ラック。`/sites`）、**サービス**（業務サービス・アプリ・基盤のタブ。重要度・担当・支える／支えられる・属する CI）、**設定**（チーム・取引先）が新しく入りました。**確認待ち** と **観測元** は、観測の受け口ができると中身が入る一覧です。
 - **API：** `/api/v1/places`・`/places/{id}/aliases`・`/place-aliases/{id}`・`/racks`・`/teams`・`/parties`・`/services`（`/dependencies/{other}`・`/members/{ci_id}`）・`/cis/{id}/services`・`/cis/{id}/history`・`/overview`・`/review-items`・`/sources` を足しました。`GET /api/v1/cis` は `q`・`place_id`・`owner_team_id` で絞れ、`place_name` と `owner_team_name` を返します。台帳への書き込みは、削除も含めてすべて監査ログに残ります。
+- **拠点コード。** 拠点（Site）にコードを付けられます（英数字と `-` `_` `.`、32 文字まで）。大文字・小文字を問わず、同じコードの拠点は 1 つだけです。拠点の追加・編集で入力し、拠点の木と詳細に表示されます。API では `POST /places` と `PATCH /places/{id}` の `site_code` です。
 
 ### セキュリティ
 

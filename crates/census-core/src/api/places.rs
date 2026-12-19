@@ -5,7 +5,7 @@
 //! list; its name comes from that list and a person does not change it.
 //!
 //! - `GET /places` the whole tree, flat, with how many CIs sit directly in each place.
-//! - `POST /places`, `PATCH /places/{id}` name and parent. Cloud regions and zones come from
+//! - `POST /places`, `PATCH /places/{id}` name, parent and a site's site code (ADR-014). Cloud regions and zones come from
 //!   observations, so a person may not create those levels.
 //! - `DELETE /places/{id}` removes an empty place: nothing under it, no rack in it, no CI in it.
 //!   Its aliases go with it. An observed cloud place is not removed by a person.
@@ -89,9 +89,30 @@ struct Place {
     name: String,
     /// ISO 3166 code of a country or state place; absent for every other level.
     code: Option<String>,
+    /// The code a person gives a site, unique among sites whatever its case (ADR-014); absent
+    /// for every other level.
+    site_code: Option<String>,
 }
 
-const PLACE_COLUMNS: &str = "id, parent_id, level, name, code";
+const PLACE_COLUMNS: &str = "id, parent_id, level, name, code, site_code";
+
+const SITE_CODE_MAX_CHARS: usize = 32;
+
+/// A trimmed site code of letters, digits, `-`, `_` and `.`; `None` for an empty one (no code).
+fn clean_site_code(raw: &str) -> Result<Option<String>, ApiError> {
+    let code = raw.trim();
+    if code.is_empty() {
+        return Ok(None);
+    }
+    let fits = code.chars().count() <= SITE_CODE_MAX_CHARS
+        && code
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if !fits {
+        return Err(ApiError::invalid_field("invalid_value", "site_code"));
+    }
+    Ok(Some(code.to_owned()))
+}
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
 struct PlaceRow {
@@ -107,7 +128,7 @@ struct PlaceRow {
 
 async fn list(State(st): State<AppState>) -> Result<Json<Vec<PlaceRow>>, ApiError> {
     let rows: Vec<PlaceRow> = sqlx::query_as(
-        "SELECT p.id, p.parent_id, p.level, p.name, p.code, \
+        "SELECT p.id, p.parent_id, p.level, p.name, p.code, p.site_code, \
            (SELECT count(*) FROM config_items c WHERE c.place_id = p.id) AS ci_count \
          FROM places p ORDER BY p.name",
     )
@@ -142,6 +163,8 @@ struct NewPlace {
     #[serde(default)]
     code: Option<String>,
     #[serde(default)]
+    site_code: Option<String>,
+    #[serde(default)]
     parent_id: Option<Uuid>,
 }
 
@@ -175,7 +198,10 @@ async fn create(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Place>), ApiError> {
-    let f: NewPlace = typed(body_object(body)?, &["level", "name", "code", "parent_id"])?;
+    let f: NewPlace = typed(
+        body_object(body)?,
+        &["level", "name", "code", "site_code", "parent_id"],
+    )?;
     let mut tx = st.pool.begin().await?;
     let parent = parent_info(&mut tx, f.parent_id).await?;
     match parent_allowed(&f.level, parent.as_ref().map(|(l, _)| l.as_str())) {
@@ -206,8 +232,19 @@ async fn create(
             .ok_or_else(|| ApiError::invalid_field("required", "name"))?;
         (clean_name(name, "name")?, None)
     };
+    // Only a site carries a site code.
+    let site_code = match f.site_code.as_deref() {
+        Some(_) if f.level != "site" => {
+            return Err(ApiError::invalid_field("unknown_field", "site_code"))
+        }
+        Some(raw) => clean_site_code(raw)?,
+        None => None,
+    };
+    // The one unique column this write can collide on.
+    let unique_field = if code.is_some() { "code" } else { "site_code" };
     let place: Place = sqlx::query_as(&format!(
-        "INSERT INTO places (id, parent_id, level, name, code) VALUES ($1, $2, $3, $4, $5) \
+        "INSERT INTO places (id, parent_id, level, name, code, site_code) \
+         VALUES ($1, $2, $3, $4, $5, $6) \
          RETURNING {PLACE_COLUMNS}"
     ))
     .bind(Uuid::now_v7())
@@ -215,9 +252,10 @@ async fn create(
     .bind(&f.level)
     .bind(&name)
     .bind(&code)
+    .bind(&site_code)
     .fetch_one(&mut *tx)
     .await
-    .map_err(|e| ApiError::from_write_unique(e, "code"))?;
+    .map_err(|e| ApiError::from_write_unique(e, unique_field))?;
     audit(&mut tx, "place", place.id, "create", None::<&()>, &place).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(place)))
@@ -229,6 +267,9 @@ struct PlacePatch {
     name: Option<String>,
     #[serde(default, deserialize_with = "present")]
     parent_id: Option<Option<Uuid>>,
+    /// A string sets the site code; `null` or an empty string clears it.
+    #[serde(default, deserialize_with = "present")]
+    site_code: Option<Option<String>>,
 }
 
 async fn update(
@@ -236,7 +277,7 @@ async fn update(
     Path(id): Path<Uuid>,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<Json<Place>, ApiError> {
-    let f: PlacePatch = typed(body_object(body)?, &["name", "parent_id"])?;
+    let f: PlacePatch = typed(body_object(body)?, &["name", "parent_id", "site_code"])?;
     let mut tx = st.pool.begin().await?;
     lock_tree(&mut tx, "places").await?;
     let before: Place = sqlx::query_as(&format!(
@@ -258,6 +299,16 @@ async fn update(
         }
         Some(n) => clean_name(n, "name")?,
         None => before.name.clone(),
+    };
+    let site_code = match f.site_code {
+        None => before.site_code.clone(),
+        Some(raw) => {
+            let code = raw.as_deref().map(clean_site_code).transpose()?.flatten();
+            if code.is_some() && before.level != "site" {
+                return Err(ApiError::invalid_field("unknown_field", "site_code"));
+            }
+            code
+        }
     };
     let parent = f.parent_id.unwrap_or(before.parent_id);
     if parent != before.parent_id {
@@ -285,19 +336,21 @@ async fn update(
             return Err(ApiError::invalid_field("invalid_value", "parent_id"));
         }
     }
-    if name == before.name && parent == before.parent_id {
+    if name == before.name && parent == before.parent_id && site_code == before.site_code {
         return Ok(Json(before));
     }
     let after: Place = sqlx::query_as(&format!(
-        "UPDATE places SET name = $2, parent_id = $3, updated_at = now() WHERE id = $1 \
+        "UPDATE places SET name = $2, parent_id = $3, site_code = $4, updated_at = now() \
+         WHERE id = $1 \
          RETURNING {PLACE_COLUMNS}"
     ))
     .bind(id)
     .bind(&name)
     .bind(parent)
+    .bind(&site_code)
     .fetch_one(&mut *tx)
     .await
-    .map_err(ApiError::from_write)?;
+    .map_err(|e| ApiError::from_write_unique(e, "site_code"))?;
     audit(&mut tx, "place", id, "update", Some(&before), &after).await?;
     tx.commit().await?;
     Ok(Json(after))
@@ -502,6 +555,19 @@ mod tests {
         assert_eq!(parent_allowed("room", Some("building")), Some(true));
         // Cloud levels are observed, never entered.
         assert_eq!(parent_allowed("cloud_region", None), None);
+    }
+
+    #[test]
+    fn a_site_code_is_short_and_plain() {
+        assert_eq!(
+            clean_site_code("  TYO-01 ").unwrap(),
+            Some("TYO-01".to_owned())
+        );
+        assert_eq!(clean_site_code("   ").unwrap(), None);
+        assert!(clean_site_code("TYO 01").is_err());
+        assert!(clean_site_code("東京").is_err());
+        assert!(clean_site_code(&"A".repeat(33)).is_err());
+        assert!(clean_site_code(&"A".repeat(32)).is_ok());
     }
 
     #[test]

@@ -233,7 +233,10 @@
       "children": "Move or delete the places under it first.",
       "racks": "It still holds racks.",
       "cis": "Configuration items are still in it. Move them first:"
-    }
+    },
+    "siteCode": "Site code",
+    "siteCodeTaken": "Another site has this code.",
+    "siteCodeFormat": "Letters, digits, - _ and . only, up to 32."
   },
   "levels": {
     "region": "Region",

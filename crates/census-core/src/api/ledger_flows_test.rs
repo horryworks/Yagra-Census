@@ -683,3 +683,66 @@ async fn an_empty_place_is_removed_and_a_full_one_is_not(pool: sqlx::PgPool) {
     let (_, v) = del(zone.to_string()).await;
     assert_eq!(v, json!({"error": "place_is_observed", "field": "id"}));
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs DATABASE_URL"]
+async fn a_site_code_is_unique_among_sites(pool: sqlx::PgPool) {
+    let post = |body: Value| {
+        let pool = pool.clone();
+        async move { call(&pool, "POST", "/api/v1/places", Some(body)).await }
+    };
+    let patch = |id: String, body: Value| {
+        let pool = pool.clone();
+        async move { call(&pool, "PATCH", &format!("/api/v1/places/{id}"), Some(body)).await }
+    };
+    let (_, apac) = post(json!({"level": "region", "name": "APAC"})).await;
+    let (_, jp) = post(json!({"level": "country", "code": "JP", "parent_id": id(&apac)})).await;
+    let (s, hq) = post(json!({
+        "level": "site", "name": "HQ", "site_code": " TYO-01 ", "parent_id": id(&jp)
+    }))
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{hq}");
+    assert_eq!(hq["site_code"], "TYO-01");
+
+    // No two sites share a code, whatever its case; a site without one is fine.
+    let (_, v) = post(json!({
+        "level": "site", "name": "Lab", "site_code": "tyo-01", "parent_id": id(&jp)
+    }))
+    .await;
+    assert_eq!(v, json!({"error": "duplicate", "field": "site_code"}));
+    let (s, lab) = post(json!({"level": "site", "name": "Lab", "parent_id": id(&jp)})).await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(lab["site_code"], Value::Null);
+    let (_, v) = patch(id(&lab), json!({"site_code": "TYO-01"})).await;
+    assert_eq!(v, json!({"error": "duplicate", "field": "site_code"}));
+
+    // Only a site carries one, and it is short and plain.
+    let (_, v) = post(json!({"level": "region", "name": "EMEA", "site_code": "X"})).await;
+    assert_eq!(v, json!({"error": "unknown_field", "field": "site_code"}));
+    let (_, v) = patch(id(&apac), json!({"site_code": "X"})).await;
+    assert_eq!(v, json!({"error": "unknown_field", "field": "site_code"}));
+    let (_, v) = patch(id(&lab), json!({"site_code": "TYO 02"})).await;
+    assert_eq!(v, json!({"error": "invalid_value", "field": "site_code"}));
+
+    // A code is changed or cleared, and the change is audited.
+    let (s, v) = patch(id(&lab), json!({"site_code": "TYO-02"})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["site_code"], "TYO-02");
+    let (_, v) = patch(id(&hq), json!({"site_code": null})).await;
+    assert_eq!(v["site_code"], Value::Null);
+    let (_, v) = patch(id(&lab), json!({"site_code": "TYO-01"})).await;
+    assert_eq!(v["site_code"], "TYO-01");
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_log WHERE entity = 'place' AND action = 'update'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audited, 3);
+    let (_, list) = call(&pool, "GET", "/api/v1/places", None).await;
+    assert!(list
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p["name"] == "Lab" && p["site_code"] == "TYO-01"));
+}

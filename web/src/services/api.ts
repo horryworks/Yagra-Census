@@ -181,6 +181,8 @@ export interface Place {
   name: string;
   /** ISO 3166 code of a country or state; null for every other level (ADR-013). */
   code: string | null;
+  /** The code a person gives a site, unique among sites; null for every other level (ADR-014). */
+  site_code: string | null;
   ci_count: number;
   names?: Record<string, string>;
 }
@@ -220,12 +222,16 @@ export function createPlace(p: {
   level: string;
   name?: string;
   code?: string;
+  site_code?: string;
   parent_id?: string | null;
 }): Promise<Place> {
   return call<Place>('/api/v1/places', sendJson('POST', p));
 }
 
-export function updatePlace(id: string, p: { name?: string; parent_id?: string | null }): Promise<Place> {
+export function updatePlace(
+  id: string,
+  p: { name?: string; parent_id?: string | null; site_code?: string | null },
+): Promise<Place> {
   return call<Place>(`/api/v1/places/${encodeURIComponent(id)}`, sendJson('PATCH', p));
 }
 

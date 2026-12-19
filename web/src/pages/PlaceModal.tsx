@@ -46,6 +46,8 @@ export function PlaceModal({
   const [level, setLevel] = useState<string>(place?.level ?? nextLevel(preset?.level));
   const [name, setName] = useState(place?.name ?? '');
   const [code, setCode] = useState('');
+  const [siteCode, setSiteCode] = useState(place?.site_code ?? '');
+  const [siteCodeError, setSiteCodeError] = useState<string | null>(null);
   const [parent, setParent] = useState(place?.parent_id ?? parentId ?? '');
   const [list, setList] = useState<GeoEntry[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -55,6 +57,7 @@ export function PlaceModal({
   // A place cannot move under itself or anything under it.
   const blocked = place ? subtree(places, place.id) : new Set<string>();
   const coded = !place && CODED.has(level);
+  const isSite = (place?.level ?? level) === 'site';
   // A state's list is its parent country's.
   const parentCountry = places.find((p) => p.id === parent && p.level === 'country')?.code ?? null;
 
@@ -82,22 +85,27 @@ export function PlaceModal({
     setBusy(true);
     setNameError(null);
     setParentError(null);
+    setSiteCodeError(null);
     setFormError(null);
     try {
       const saved = place
         ? await updatePlace(place.id, {
             ...(CODED.has(place.level) ? {} : { name: name.trim() }),
+            ...(isSite ? { site_code: siteCode.trim() || null } : {}),
             parent_id: parent || null,
           })
         : await createPlace({
             level,
             ...(coded ? { code } : { name: name.trim() }),
+            ...(isSite && siteCode.trim() ? { site_code: siteCode.trim() } : {}),
             parent_id: parent || null,
           });
       onSaved(saved);
     } catch (e) {
       const err = saveError(e, t);
-      if (err.field === 'name') setNameError(err.message);
+      if (e instanceof ApiError && e.field === 'site_code') {
+        setSiteCodeError(t(e.code === 'duplicate' ? 'places.siteCodeTaken' : 'places.siteCodeFormat'));
+      } else if (err.field === 'name') setNameError(err.message);
       else if (e instanceof ApiError && e.field === 'parent_id') setParentError(t('places.badParent'));
       else setFormError(err.message);
       setBusy(false);
@@ -178,6 +186,16 @@ export function PlaceModal({
                 />
               </Field>
             )
+          )}
+          {isSite && (
+            <Field label={t('places.siteCode')} error={siteCodeError}>
+              <input
+                className="field mono"
+                value={siteCode}
+                maxLength={32}
+                onChange={(e) => setSiteCode(e.target.value)}
+              />
+            </Field>
           )}
           <FormError error={formError} />
         </Fields>

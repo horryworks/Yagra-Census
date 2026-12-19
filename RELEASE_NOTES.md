@@ -29,6 +29,7 @@
   - **Configuration items** can be narrowed by kind, name, site and owner team; each CI's page is split into Overview, Ledger & observed, Services, Sources and History, and its edit dialog sets the site and the owner team.
   - **Sites** (regions, sites, buildings, rooms, with aliases and racks; at `/sites`), **Services** (business services, applications and platforms on their own tabs, with criticality, owner, what supports what, and member CIs) and **Settings** (teams and vendors) are new. **Review queue** and **Sources** list what the observation intake will fill.
 - **API:** `/api/v1/places`, `/places/{id}/aliases`, `/place-aliases/{id}`, `/racks`, `/teams`, `/parties`, `/services` (with `/dependencies/{other}` and `/members/{ci_id}`), `/cis/{id}/services`, `/cis/{id}/history`, `/overview`, `/review-items` and `/sources`. `GET /api/v1/cis` takes `q`, `place_id` and `owner_team_id` and returns `place_name` and `owner_team_name`. Every ledger write, removals included, is in the audit log.
+- **Site codes.** A site can carry a site code (letters, digits, `-`, `_`, `.`; up to 32). No two sites share one, whatever its case. Set it when adding or editing a site; it shows in the site tree and the site's details. The API takes it as `site_code` on `POST /places` and `PATCH /places/{id}`.
 
 ### Security
 

@@ -96,6 +96,7 @@ export function PlacesPage() {
               <>
                 <span className="muted">{t(`levels.${p.level}`)}</span>
                 <span className="two-pane-grow">{placeName(p, i18n.language)}</span>
+                {p.site_code && <span className="muted mono">{p.site_code}</span>}
                 {p.ci_count > 0 && <span className="muted">{p.ci_count}</span>}
               </>
             )}
@@ -193,6 +194,15 @@ function PlaceDetail({
             { key: 'level', label: t('places.level'), value: t(`levels.${place.level}`) },
             { key: 'parent', label: t('places.parent'), value: parent ? placeName(parent, lang) : '—' },
             ...(place.code ? [{ key: 'code', label: t('places.code'), value: <span className="mono">{place.code}</span> }] : []),
+            ...(place.level === 'site'
+              ? [
+                  {
+                    key: 'site_code',
+                    label: t('places.siteCode'),
+                    value: place.site_code ? <span className="mono">{place.site_code}</span> : '—',
+                  },
+                ]
+              : []),
             {
               key: 'cis',
               label: t('nav.cis'),
