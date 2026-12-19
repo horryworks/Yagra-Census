@@ -1,56 +1,14 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
 .topbar {
   display: flex;
   align-items: center;
-  height: var(--topbar-h);
-  padding: 0 var(--space-4);
-  gap: var(--space-5);
+  gap: var(--space-3);
+  min-height: var(--topbar-h);
+  padding: 0 var(--space-5);
   border-bottom: var(--border-width) solid var(--border-color);
-  background: var(--bg-secondary);
 }
 
-.topbar-home {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--text-primary);
-}
-
-.topbar-suite {
-  font-size: var(--font-sm);
-  color: var(--text-secondary);
-}
-
-.topbar-wordmark {
-  font-size: var(--font-lg);
-  font-weight: var(--weight-medium);
-  letter-spacing: 0.02em;
-}
-
-.topbar-nav {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  height: 100%;
-}
-
-.topbar-link {
-  display: flex;
-  align-items: center;
-  height: 100%;
-  padding: 0 var(--space-2);
-  font-size: var(--font-md);
-  color: var(--text-secondary);
-  border-bottom: 2px solid transparent;
-  transition:
-    color var(--transition),
-    border-color var(--transition);
-}
-
-.topbar-link:hover {
-  color: var(--text-primary);
-}
-
-.topbar-link.active {
-  color: var(--text-primary);
-  border-bottom-color: var(--brand);
+.topbar-search {
+  flex: 1 1 280px;
+  max-width: 520px;
 }

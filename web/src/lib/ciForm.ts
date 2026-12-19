@@ -15,8 +15,8 @@ export function startingLifecycles(v: CiVocabulary): string[] {
 }
 
 /** The fields the edit dialog draws, in order: those it knows how to edit that the kind lets a
- *  person write. Place and team join when their screens exist. */
-const EDITABLE = ['name', 'lifecycle'] as const;
+ *  person write (ADR-010: a field the device owns is never in the dialog). */
+const EDITABLE = ['name', 'lifecycle', 'place_id', 'owner_team_id'] as const;
 export type EditableField = (typeof EDITABLE)[number];
 
 export function editableFields(v: CiVocabulary, kind: string): EditableField[] {
@@ -24,17 +24,39 @@ export function editableFields(v: CiVocabulary, kind: string): EditableField[] {
   return EDITABLE.filter((f) => writable.includes(f));
 }
 
+/** The dialog's values. A reference the person cleared is ''. */
+export interface CiDraft {
+  name: string;
+  lifecycle: string;
+  place_id: string;
+  owner_team_id: string;
+}
+
+export interface CiChangeSet {
+  name?: string;
+  lifecycle?: string;
+  place_id?: string | null;
+  owner_team_id?: string | null;
+}
+
 /** Only what the person changed, so an untouched field is never written (or audited). */
 export function changedFields(
-  before: { name: string; lifecycle: string },
-  draft: { name: string; lifecycle: string },
+  before: { name: string; lifecycle: string; place_id?: string | null; owner_team_id?: string | null },
+  draft: Partial<CiDraft>,
   fields: EditableField[],
-): { name?: string; lifecycle?: string } {
-  const out: { name?: string; lifecycle?: string } = {};
-  const name = draft.name.trim();
-  if (fields.includes('name') && name !== before.name) out.name = name;
-  if (fields.includes('lifecycle') && draft.lifecycle !== before.lifecycle) {
+): CiChangeSet {
+  const out: CiChangeSet = {};
+  if (fields.includes('name') && draft.name !== undefined) {
+    const name = draft.name.trim();
+    if (name !== before.name) out.name = name;
+  }
+  if (fields.includes('lifecycle') && draft.lifecycle !== undefined && draft.lifecycle !== before.lifecycle) {
     out.lifecycle = draft.lifecycle;
+  }
+  for (const f of ['place_id', 'owner_team_id'] as const) {
+    if (!fields.includes(f) || draft[f] === undefined) continue;
+    const next = draft[f] || null;
+    if (next !== (before[f] ?? null)) out[f] = next;
   }
   return out;
 }
@@ -47,6 +69,8 @@ const KNOWN_CODES = [
   'unknown_reference',
   'kind_is_observed',
   'field_not_writable',
+  'duplicate',
+  'kind_not_allowed',
 ] as const;
 
 /** Where a refused save's message goes: under one field, or on the form's error line. */
@@ -60,8 +84,11 @@ export function saveError(e: unknown, t: TFunction): SaveError {
     const known = (KNOWN_CODES as readonly string[]).includes(e.code);
     const message = t(known ? `errors.${e.code}` : 'errors.generic');
     // A field-level problem with a field the form shows sits under it; the rest on the error line.
-    if (e.field === 'name' && (e.code === 'invalid_value' || e.code === 'required')) {
-      return { field: 'name', message };
+    if (
+      (e.field === 'name' || e.field === 'alias') &&
+      ['invalid_value', 'required', 'duplicate'].includes(e.code)
+    ) {
+      return { field: e.field, message };
     }
     return { field: null, message };
   }

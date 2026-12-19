@@ -14,6 +14,8 @@ export interface Column<T> {
   /** A CSS grid track: `minmax(160px, 2fr)`, `120px`. */
   width: string;
   cell: (row: T) => ReactNode;
+  /** Let the cell's text run onto more lines instead of ending in "…" (a list of changes). */
+  wrap?: boolean;
 }
 
 export function DataTable<T>({
@@ -30,7 +32,10 @@ export function DataTable<T>({
   /** Shown in place of the rows when there are none: an `EmptyState`. */
   empty: ReactNode;
 }) {
-  const grid = { gridTemplateColumns: columns.map((c) => c.width).join(' ') };
+  // The header and the rows share one minimum width (the sum of the columns' own minimums), so a
+  // table too wide for its box scrolls sideways as one piece, with one scrollbar.
+  const minWidth = columns.reduce((sum, c) => sum + minPx(c.width), 0);
+  const grid = { gridTemplateColumns: columns.map((c) => c.width).join(' '), minWidth };
   return (
     <div className="dt" id={id} role="table">
       <div className="dt-head" role="row" style={grid}>
@@ -40,14 +45,14 @@ export function DataTable<T>({
           </div>
         ))}
       </div>
-      <div className="dt-scroll">
+      <div className="dt-scroll" style={{ minWidth }}>
         {rows.length === 0 ? (
           <div className="dt-empty">{empty}</div>
         ) : (
           rows.map((r) => (
             <div key={rowKey(r)} className="dt-row" role="row" style={grid}>
               {columns.map((c) => (
-                <div key={c.key} className="dt-cell" role="cell">
+                <div key={c.key} className={c.wrap ? 'dt-cell wrap' : 'dt-cell'} role="cell">
                   {c.cell(r)}
                 </div>
               ))}
@@ -57,4 +62,10 @@ export function DataTable<T>({
       </div>
     </div>
   );
+}
+
+/** The smallest width a grid track asks for, in px: `120px` → 120, `minmax(160px, 2fr)` → 160. */
+function minPx(track: string): number {
+  const m = /^(?:minmax\(\s*)?(\d+)px/.exec(track.trim());
+  return m ? Number(m[1]) : 0;
 }

@@ -19,20 +19,23 @@ export class ApiError extends Error {
   }
 }
 
+/** The ApiError for a refused response: the server's code and field, or the status alone. */
+async function refused(res: Response): Promise<ApiError> {
+  let code = 'http_error';
+  let field: string | undefined;
+  try {
+    const body = (await res.json()) as { error?: unknown; field?: unknown };
+    if (typeof body.error === 'string') code = body.error;
+    if (typeof body.field === 'string') field = body.field;
+  } catch {
+    // Not JSON (a proxy's error page): the status alone says what happened.
+  }
+  return new ApiError(res.status, code, field);
+}
+
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
-  if (!res.ok) {
-    let code = 'http_error';
-    let field: string | undefined;
-    try {
-      const body = (await res.json()) as { error?: unknown; field?: unknown };
-      if (typeof body.error === 'string') code = body.error;
-      if (typeof body.field === 'string') field = body.field;
-    } catch {
-      // Not JSON (a proxy's error page): the status alone says what happened.
-    }
-    throw new ApiError(res.status, code, field);
-  }
+  if (!res.ok) throw await refused(res);
   return (await res.json()) as T;
 }
 
@@ -60,6 +63,8 @@ export interface Ci {
   review: string;
   place_id: string | null;
   owner_team_id: string | null;
+  place_name: string | null;
+  owner_team_name: string | null;
   created_at: string;
   updated_at: string;
   retired_at: string | null;
@@ -94,9 +99,21 @@ export function getCiVocabulary(): Promise<CiVocabulary> {
   return call<CiVocabulary>('/api/v1/ci-vocabulary');
 }
 
-export function listCis(q: { kind?: string; after?: string; limit?: number } = {}): Promise<CiPage> {
+export interface CiQuery {
+  kind?: string;
+  q?: string;
+  place_id?: string;
+  owner_team_id?: string;
+  after?: string;
+  limit?: number;
+}
+
+export function listCis(q: CiQuery = {}): Promise<CiPage> {
   const params = new URLSearchParams();
   if (q.kind) params.set('kind', q.kind);
+  if (q.q) params.set('q', q.q);
+  if (q.place_id) params.set('place_id', q.place_id);
+  if (q.owner_team_id) params.set('owner_team_id', q.owner_team_id);
   if (q.after) params.set('after', q.after);
   if (q.limit) params.set('limit', String(q.limit));
   const qs = params.toString();
@@ -111,6 +128,8 @@ export function createCi(ci: NewCi): Promise<Ci> {
 export interface CiChange {
   name?: string;
   lifecycle?: string;
+  place_id?: string | null;
+  owner_team_id?: string | null;
 }
 
 export function getCi(id: string): Promise<Ci> {
@@ -119,4 +138,247 @@ export function getCi(id: string): Promise<Ci> {
 
 export function updateCi(id: string, change: CiChange): Promise<Ci> {
   return call<Ci>(`/api/v1/cis/${encodeURIComponent(id)}`, sendJson('PATCH', change));
+}
+
+export interface CiService {
+  id: string;
+  name: string;
+  tier: string;
+  criticality: number;
+}
+
+export interface HistoryEntry {
+  at: string;
+  actor: string;
+  action: string;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+}
+
+export function getCiServices(id: string): Promise<CiService[]> {
+  return call<CiService[]>(`/api/v1/cis/${encodeURIComponent(id)}/services`);
+}
+
+export function getCiHistory(id: string): Promise<HistoryEntry[]> {
+  return call<HistoryEntry[]>(`/api/v1/cis/${encodeURIComponent(id)}/history`);
+}
+
+/** A write that answers 204 No Content. */
+async function send(url: string, method: string, body?: unknown): Promise<void> {
+  const res = await fetch(url, body === undefined ? { method } : sendJson(method, body));
+  if (!res.ok) throw await refused(res);
+}
+
+// --- Places (ADR-011) ---
+
+export interface Place {
+  id: string;
+  parent_id: string | null;
+  level: string;
+  name: string;
+  ci_count: number;
+}
+
+export interface PlaceAlias {
+  id: string;
+  place_id: string;
+  alias: string;
+}
+
+export interface Rack {
+  id: string;
+  place_id: string;
+  name: string;
+}
+
+export function listPlaces(): Promise<Place[]> {
+  return call<Place[]>('/api/v1/places');
+}
+
+export function createPlace(p: { level: string; name: string; parent_id?: string | null }): Promise<Place> {
+  return call<Place>('/api/v1/places', sendJson('POST', p));
+}
+
+export function updatePlace(id: string, p: { name?: string; parent_id?: string | null }): Promise<Place> {
+  return call<Place>(`/api/v1/places/${encodeURIComponent(id)}`, sendJson('PATCH', p));
+}
+
+export function listAliases(placeId: string): Promise<PlaceAlias[]> {
+  return call<PlaceAlias[]>(`/api/v1/places/${encodeURIComponent(placeId)}/aliases`);
+}
+
+export function addAlias(placeId: string, alias: string): Promise<PlaceAlias> {
+  return call<PlaceAlias>(
+    `/api/v1/places/${encodeURIComponent(placeId)}/aliases`,
+    sendJson('POST', { alias }),
+  );
+}
+
+export function removeAlias(id: string): Promise<void> {
+  return send(`/api/v1/place-aliases/${encodeURIComponent(id)}`, 'DELETE');
+}
+
+export function listRacks(): Promise<Rack[]> {
+  return call<Rack[]>('/api/v1/racks');
+}
+
+export function addRack(placeId: string, name: string): Promise<Rack> {
+  return call<Rack>('/api/v1/racks', sendJson('POST', { place_id: placeId, name }));
+}
+
+// --- Teams and vendors (ADR-011) ---
+
+export interface Team {
+  id: string;
+  name: string;
+  ci_count: number;
+  service_count: number;
+}
+
+export interface Party {
+  id: string;
+  name: string;
+  support: string | null;
+}
+
+export function listTeams(): Promise<Team[]> {
+  return call<Team[]>('/api/v1/teams');
+}
+
+export function addTeam(name: string): Promise<Team> {
+  return call<Team>('/api/v1/teams', sendJson('POST', { name }));
+}
+
+export function renameTeam(id: string, name: string): Promise<Team> {
+  return call<Team>(`/api/v1/teams/${encodeURIComponent(id)}`, sendJson('PATCH', { name }));
+}
+
+export function listParties(): Promise<Party[]> {
+  return call<Party[]>('/api/v1/parties');
+}
+
+export function addParty(p: { name: string; support?: string | null }): Promise<Party> {
+  return call<Party>('/api/v1/parties', sendJson('POST', p));
+}
+
+export function updateParty(id: string, p: { name?: string; support?: string | null }): Promise<Party> {
+  return call<Party>(`/api/v1/parties/${encodeURIComponent(id)}`, sendJson('PATCH', p));
+}
+
+// --- Services (ADR-011) ---
+
+export interface Service {
+  id: string;
+  tier: string;
+  name: string;
+  criticality: number;
+  owner_team_id: string | null;
+  owner_team_name: string | null;
+  parent_id: string | null;
+  member_count: number;
+  depends_on: string[];
+}
+
+export interface ServiceFields {
+  tier?: string;
+  name?: string;
+  criticality?: number;
+  owner_team_id?: string | null;
+  parent_id?: string | null;
+}
+
+export interface ServiceMember {
+  id: string;
+  kind: string;
+  name: string;
+  lifecycle: string;
+  place_name: string | null;
+}
+
+export function listServices(): Promise<Service[]> {
+  return call<Service[]>('/api/v1/services');
+}
+
+export function createService(s: ServiceFields): Promise<Service> {
+  return call<Service>('/api/v1/services', sendJson('POST', s));
+}
+
+export function updateService(id: string, s: ServiceFields): Promise<Service> {
+  return call<Service>(`/api/v1/services/${encodeURIComponent(id)}`, sendJson('PATCH', s));
+}
+
+export function listMembers(serviceId: string): Promise<ServiceMember[]> {
+  return call<ServiceMember[]>(`/api/v1/services/${encodeURIComponent(serviceId)}/members`);
+}
+
+export function addMember(serviceId: string, ciId: string): Promise<void> {
+  return send(
+    `/api/v1/services/${encodeURIComponent(serviceId)}/members/${encodeURIComponent(ciId)}`,
+    'PUT',
+  );
+}
+
+export function removeMember(serviceId: string, ciId: string): Promise<void> {
+  return send(
+    `/api/v1/services/${encodeURIComponent(serviceId)}/members/${encodeURIComponent(ciId)}`,
+    'DELETE',
+  );
+}
+
+export function addDependency(serviceId: string, otherId: string): Promise<void> {
+  return send(
+    `/api/v1/services/${encodeURIComponent(serviceId)}/dependencies/${encodeURIComponent(otherId)}`,
+    'PUT',
+  );
+}
+
+export function removeDependency(serviceId: string, otherId: string): Promise<void> {
+  return send(
+    `/api/v1/services/${encodeURIComponent(serviceId)}/dependencies/${encodeURIComponent(otherId)}`,
+    'DELETE',
+  );
+}
+
+// --- Read-only views (ADR-011) ---
+
+export interface Overview {
+  kinds: { kind: string; count: number }[];
+  review_open: number;
+  sources: number;
+  coverage: { devices: number; with_owner_and_service: number };
+}
+
+export interface ReviewItem {
+  id: string;
+  kind: string;
+  ci_id: string | null;
+  ci_name: string | null;
+  field: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface Source {
+  id: string;
+  delivery: string;
+  adapter: string | null;
+  tool_label: string | null;
+  name: string;
+  precedence: number;
+  enabled: boolean;
+  objects: number;
+  linked: number;
+  last_seen: string | null;
+}
+
+export function getOverview(): Promise<Overview> {
+  return call<Overview>('/api/v1/overview');
+}
+
+export function listReviewItems(status: 'open' | 'resolved' = 'open'): Promise<ReviewItem[]> {
+  return call<ReviewItem[]>(`/api/v1/review-items?status=${status}`);
+}
+
+export function listSources(): Promise<Source[]> {
+  return call<Source[]>('/api/v1/sources');
 }

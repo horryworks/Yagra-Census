@@ -2,7 +2,13 @@
   "product": "Census",
   "home": {
     "title": "概要",
-    "subtitle": "すべての資産と、その担当者・サービス。"
+    "subtitle": "すべての資産と、その担当者・サービス。",
+    "coverage": "担当とサービスが付いた機器",
+    "coverageOf": "{{count}} 台のうち {{with}} 台",
+    "coverageLink": "構成アイテム",
+    "reviewLink": "確認待ちを開く",
+    "sourcesLink": "観測元を開く",
+    "byKind": "種類ごとの件数"
   },
   "status": {
     "checking": "サーバーを確認しています…",
@@ -13,7 +19,22 @@
   "nav": {
     "home": "概要",
     "cis": "構成アイテム",
-    "cisDesc": "台帳に載っている機器・回線・証明書・ドメイン名"
+    "cisDesc": "台帳に載っている機器・回線・証明書・ドメイン名",
+    "services": "サービス",
+    "servicesDesc": "業務とシステムを、実際の機器・資源に結ぶ",
+    "places": "場所",
+    "placesDesc": "地域・拠点・建物・部屋",
+    "review": "確認待ち",
+    "reviewDesc": "観測と台帳が食い違っているもの",
+    "sources": "観測元",
+    "sourcesDesc": "機器の事実を Census に届ける相手",
+    "settings": "設定",
+    "settingsDesc": "チームと取引先",
+    "groups": {
+      "ledger": "台帳",
+      "operations": "運用",
+      "intake": "取り込み"
+    }
   },
   "actions": {
     "add": "+ 登録",
@@ -22,7 +43,9 @@
     "retry": "再試行",
     "loadMore": "続きを読む",
     "edit": "編集",
-    "save": "保存"
+    "save": "保存",
+    "remove": "外す",
+    "addShort": "追加"
   },
   "kinds": {
     "network_device": "ネットワーク機器",
@@ -53,15 +76,20 @@
     "countMore_one": "最初の <b>{{count}}</b> 件",
     "countMore_other": "最初の <b>{{count}}</b> 件",
     "empty": "構成アイテムはまだありません。",
-    "emptyKind": "この種類の構成アイテムはありません。",
     "failed": "一覧を読めませんでした。",
     "columns": {
       "name": "名前",
       "kind": "種類",
       "lifecycle": "稼働状態",
       "review": "確認",
-      "updated": "更新日時"
-    }
+      "updated": "更新日時",
+      "site": "拠点",
+      "owner": "担当"
+    },
+    "all": "すべて",
+    "clearFilters": "絞り込みを解除",
+    "emptyFiltered": "当てはまる構成アイテムはありません。",
+    "searchName": "名前に含む"
   },
   "errors": {
     "generic": "サーバーが変更を受け付けませんでした。",
@@ -71,20 +99,148 @@
     "required": "名前を入れてください。",
     "unknown_reference": "場所またはチームがもうありません。",
     "kind_is_observed": "この種類は観測元から入ります。手では登録できません。",
-    "field_not_writable": "この項目は実機の値なので、ここでは変えられません。"
+    "field_not_writable": "この項目は実機の値なので、ここでは変えられません。",
+    "duplicate": "その名前はもう使われています。",
+    "kind_not_allowed": "この種類はここに追加できません。"
   },
   "shell": {
-    "breadcrumb": "パンくずリスト"
+    "breadcrumb": "パンくずリスト",
+    "menu": "メニュー",
+    "search": "検索",
+    "searchPlaceholder": "構成アイテムを名前で探す"
   },
   "ci": {
     "edit": "構成アイテムの編集",
     "ledger": "台帳",
-    "place": "場所",
-    "team": "担当チーム",
     "created": "作成日時",
     "retired": "撤去日時",
     "missing": "この構成アイテムはありません。",
     "backToList": "一覧に戻る",
-    "failed": "構成アイテムを読めませんでした。"
+    "failed": "構成アイテムを読めませんでした。",
+    "parts": {
+      "label": "この構成アイテムの中",
+      "overview": "概要",
+      "ledger": "台帳と観測",
+      "history": "変更の記録"
+    },
+    "observed": "観測",
+    "noSource": "この構成アイテムを見ている観測元はまだありません。",
+    "noService": "どのサービスにも入っていません。",
+    "pickService": "サービスを選ぶ",
+    "addToService": "サービスに入れる",
+    "criticality": "重要度：{{level}}",
+    "when": "いつ",
+    "who": "だれ",
+    "changes": "変更",
+    "noHistory": "変更の記録はありません。",
+    "historyFailed": "変更の記録を読めませんでした。",
+    "fields": {
+      "name": "名前",
+      "lifecycle": "稼働状態",
+      "place_id": "拠点",
+      "owner_team_id": "担当"
+    }
+  },
+  "criticality": {
+    "1": "最重要",
+    "2": "高",
+    "3": "中",
+    "4": "低",
+    "5": "最低"
+  },
+  "tiers": {
+    "business": "業務",
+    "application": "アプリ",
+    "technical": "技術"
+  },
+  "services": {
+    "tier": "階層",
+    "criticality": "重要度",
+    "edit": "サービスの編集",
+    "new": "サービスの登録",
+    "add": "+ サービスを追加",
+    "tree": "サービスの木",
+    "failed": "サービスを読めませんでした。",
+    "empty": "サービスはまだありません。",
+    "dependsOn": "これが頼るサービス",
+    "dependedOnBy": "これに頼るサービス",
+    "members": "属する構成アイテム",
+    "pickCi": "構成アイテムを選ぶ",
+    "noMembers": "このサービスに属する構成アイテムはまだありません。",
+    "removeDependency": "{{name}} への依存を外す",
+    "badParent": "自分自身や自分の下のサービスの下には置けません。"
+  },
+  "places": {
+    "add": "+ 場所を追加",
+    "new": "場所の登録",
+    "edit": "場所の編集",
+    "tree": "場所の木",
+    "failed": "場所を読めませんでした。",
+    "empty": "場所はまだありません。",
+    "level": "階層",
+    "parent": "親",
+    "ciCount_one": "{{count}} 件",
+    "ciCount_other": "{{count}} 件",
+    "racks": "ラック",
+    "rackName": "ラックの名前",
+    "addRack": "ラックを追加",
+    "room": "場所",
+    "noRacks": "ここにラックはありません。",
+    "aliases": "別名",
+    "alias": "この場所の別の呼び名",
+    "addAlias": "別名を追加",
+    "removeAlias": "別名 {{alias}} を外す",
+    "badParent": "この階層はそこに置けません。"
+  },
+  "levels": {
+    "region": "地域",
+    "site": "拠点",
+    "building": "建物",
+    "room": "部屋",
+    "cloud": "クラウド",
+    "cloud_region": "リージョン",
+    "cloud_zone": "ゾーン"
+  },
+  "reviewQueue": {
+    "item": "対象",
+    "field": "項目",
+    "since": "いつから",
+    "empty": "確認するものはありません。観測元が観測を送ると、ここに積まれます。",
+    "failed": "確認待ちを読めませんでした。"
+  },
+  "reviewKinds": {
+    "unclassified": "未分類",
+    "retire_candidate": "撤去候補",
+    "field_drift": "項目のずれ",
+    "link_candidate": "対応の候補",
+    "missing_tags": "タグ不足"
+  },
+  "sources": {
+    "failed": "観測元を読めませんでした。",
+    "disabled": "停止中",
+    "objects": "観測物",
+    "linked": "結んだ",
+    "lastSeen": "最終観測",
+    "precedence": "優先順"
+  },
+  "deliveries": {
+    "push": "送られてくる",
+    "pull": "取りに行く",
+    "manual": "手入力",
+    "csv": "CSV"
+  },
+  "settings": {
+    "label": "設定の中",
+    "teams": "チーム",
+    "vendors": "取引先",
+    "teamName": "チームの名前",
+    "addTeam": "チームを追加",
+    "ownedItems": "担当する構成アイテム",
+    "noTeams": "チームはまだありません。",
+    "vendorName": "取引先の名前",
+    "addVendor": "取引先を追加",
+    "support": "障害窓口",
+    "noVendors": "取引先はまだありません。",
+    "editValue": "{{label}}を編集"
   }
 }

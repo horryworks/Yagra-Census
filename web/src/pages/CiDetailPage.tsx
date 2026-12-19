@@ -1,38 +1,71 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// One configuration item: its ledger fields, and "Edit" when its kind lets a person write any.
+// One configuration item, split by a sub-menu (the mock): Overview, Ledger & observed, Services,
+// Sources and History. Observed values arrive with the observation intake; until then those parts
+// say no source sees the item.
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { Chip, ChipRow } from '../components/ui/Chip';
+import { DataTable } from '../components/ui/DataTable';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Facts, type Fact } from '../components/ui/Facts';
 import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
-import { editableFields } from '../lib/ciForm';
-import { ApiError, getCi, getCiVocabulary, type Ci, type CiVocabulary } from '../services/api';
+import { SubNav, WithSubNav } from '../components/ui/SubNav';
+import { editableFields, saveError } from '../lib/ciForm';
+import { fieldChanges } from '../lib/history';
+import {
+  addMember,
+  ApiError,
+  getCi,
+  getCiHistory,
+  getCiServices,
+  getCiVocabulary,
+  listPlaces,
+  listServices,
+  listTeams,
+  removeMember,
+  type Ci,
+  type CiService,
+  type CiVocabulary,
+  type HistoryEntry,
+  type Place,
+  type Service,
+  type Team,
+} from '../services/api';
 import { EditCiModal } from './EditCiModal';
+import './CiDetailPage.css';
 
-type Load =
-  | { state: 'loading' }
-  | { state: 'missing' }
-  | { state: 'failed' }
-  | { state: 'ready'; ci: Ci; vocab: CiVocabulary };
+type Part = 'overview' | 'ledger' | 'services' | 'sources' | 'history';
+
+interface Data {
+  ci: Ci;
+  vocab: CiVocabulary;
+  memberOf: CiService[];
+  services: Service[];
+  places: Place[];
+  teams: Team[];
+}
+
+type Load = { state: 'loading' } | { state: 'missing' } | { state: 'failed' } | ({ state: 'ready' } & Data);
 
 export function CiDetailPage() {
   const { id = '' } = useParams();
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [load, setLoad] = useState<Load>({ state: 'loading' });
+  const [part, setPart] = useState<Part>('overview');
   const [editing, setEditing] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
     setLoad({ state: 'loading' });
-    Promise.all([getCi(id), getCiVocabulary()])
-      .then(([ci, vocab]) => {
-        if (live) setLoad({ state: 'ready', ci, vocab });
+    Promise.all([getCi(id), getCiVocabulary(), getCiServices(id), listServices(), listPlaces(), listTeams()])
+      .then(([ci, vocab, memberOf, services, places, teams]) => {
+        if (live) setLoad({ state: 'ready', ci, vocab, memberOf, services, places, teams });
       })
       .catch((e: unknown) => {
         if (!live) return;
@@ -68,22 +101,19 @@ export function CiDetailPage() {
     );
   }
 
-  const { ci, vocab } = load;
+  const { ci, vocab, memberOf } = load;
   const fields = editableFields(vocab, ci.kind);
-  const when = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' });
-  const none = <span className="muted">—</span>;
-  const facts: Fact[] = [
-    { key: 'kind', label: t('cis.columns.kind'), value: t(`kinds.${ci.kind}`) },
-    { key: 'lifecycle', label: t('cis.columns.lifecycle'), value: t(`lifecycles.${ci.lifecycle}`) },
-    { key: 'review', label: t('cis.columns.review'), value: t(`review.${ci.review}`) },
-    { key: 'place', label: t('ci.place'), value: ci.place_id ? <span className="mono">{ci.place_id}</span> : none },
-    { key: 'team', label: t('ci.team'), value: ci.owner_team_id ? <span className="mono">{ci.owner_team_id}</span> : none },
-    { key: 'created', label: t('ci.created'), value: when.format(new Date(ci.created_at)) },
-    { key: 'updated', label: t('cis.columns.updated'), value: when.format(new Date(ci.updated_at)) },
+  // A CI's criticality is the highest of its services' (1 = critical), worked out on read.
+  const criticality = memberOf.length ? Math.min(...memberOf.map((s) => s.criticality)) : null;
+  const reload = () => setAttempt((a) => a + 1);
+
+  const parts = [
+    { key: 'overview', label: t('ci.parts.overview') },
+    { key: 'ledger', label: t('ci.parts.ledger') },
+    { key: 'services', label: t('nav.services'), count: memberOf.length },
+    { key: 'sources', label: t('nav.sources'), count: 0 },
+    { key: 'history', label: t('ci.parts.history') },
   ];
-  if (ci.retired_at) {
-    facts.push({ key: 'retired', label: t('ci.retired'), value: when.format(new Date(ci.retired_at)) });
-  }
 
   return (
     <Page layout="sections">
@@ -98,21 +128,290 @@ export function CiDetailPage() {
           )
         }
       />
-      <Card title={t('ci.ledger')}>
-        <Facts items={facts} />
-      </Card>
+      <ChipRow>
+        <Chip>{t(`kinds.${ci.kind}`)}</Chip>
+        <Chip>{t(`lifecycles.${ci.lifecycle}`)}</Chip>
+        <Chip>{t(`review.${ci.review}`)}</Chip>
+        {criticality !== null && (
+          <Chip>{t('ci.criticality', { level: t(`criticality.${criticality}`) })}</Chip>
+        )}
+      </ChipRow>
+      <WithSubNav
+        nav={
+          <SubNav
+            label={t('ci.parts.label')}
+            items={parts}
+            current={part}
+            onSelect={(k) => setPart(k as Part)}
+          />
+        }
+      >
+        {part === 'overview' && <OverviewPart data={load} onEdit={fields.length > 0 ? () => setEditing(true) : undefined} goTo={setPart} />}
+        {part === 'ledger' && <LedgerPart data={load} />}
+        {part === 'services' && <ServicesPart data={load} onChanged={reload} />}
+        {part === 'sources' && <NoSource />}
+        {part === 'history' && <HistoryPart ci={ci} places={load.places} teams={load.teams} />}
+      </WithSubNav>
       {editing && (
         <EditCiModal
           ci={ci}
           fields={fields}
           lifecycles={vocab.lifecycles}
+          places={load.places}
+          teams={load.teams}
           onClose={() => setEditing(false)}
-          onSaved={(saved) => {
+          onSaved={() => {
             setEditing(false);
-            setLoad({ state: 'ready', ci: saved, vocab });
+            reload();
           }}
         />
       )}
     </Page>
+  );
+}
+
+function useLedgerFacts(ci: Ci): Fact[] {
+  const { t, i18n } = useTranslation();
+  const when = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' });
+  const none = <span className="muted">—</span>;
+  const facts: Fact[] = [
+    { key: 'name', label: t('cis.columns.name'), value: ci.name },
+    { key: 'lifecycle', label: t('cis.columns.lifecycle'), value: t(`lifecycles.${ci.lifecycle}`) },
+    { key: 'site', label: t('cis.columns.site'), value: ci.place_name ?? none },
+    { key: 'owner', label: t('cis.columns.owner'), value: ci.owner_team_name ?? none },
+    { key: 'created', label: t('ci.created'), value: when.format(new Date(ci.created_at)) },
+    { key: 'updated', label: t('cis.columns.updated'), value: when.format(new Date(ci.updated_at)) },
+  ];
+  if (ci.retired_at) {
+    facts.push({ key: 'retired', label: t('ci.retired'), value: when.format(new Date(ci.retired_at)) });
+  }
+  return facts;
+}
+
+function OverviewPart({
+  data,
+  onEdit,
+  goTo,
+}: {
+  data: Data;
+  onEdit?: () => void;
+  goTo: (p: Part) => void;
+}) {
+  const { t } = useTranslation();
+  const facts = useLedgerFacts(data.ci);
+  return (
+    <div className="ci-cards">
+      <Card
+        title={t('ci.ledger')}
+        actions={
+          onEdit && (
+            <Button type="button" variant="ghost" onClick={onEdit}>
+              {t('actions.edit')}
+            </Button>
+          )
+        }
+      >
+        <Facts items={facts.filter((f) => ['site', 'owner', 'lifecycle'].includes(f.key))} />
+      </Card>
+      <Card
+        title={t('ci.observed')}
+        actions={
+          <Button type="button" variant="ghost" onClick={() => goTo('sources')}>
+            {t('nav.sources')}
+          </Button>
+        }
+      >
+        <p className="muted">{t('ci.noSource')}</p>
+      </Card>
+      <Card
+        title={t('nav.services')}
+        actions={
+          <Button type="button" variant="ghost" onClick={() => goTo('services')}>
+            {t('actions.edit')}
+          </Button>
+        }
+      >
+        {data.memberOf.length === 0 ? (
+          <p className="muted">{t('ci.noService')}</p>
+        ) : (
+          <Facts
+            items={data.memberOf.map((s) => ({
+              key: s.id,
+              label: <Link to={`/services?id=${s.id}`}>{s.name}</Link>,
+              value: t(`criticality.${s.criticality}`),
+            }))}
+          />
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function LedgerPart({ data }: { data: Data }) {
+  const { t } = useTranslation();
+  const facts = useLedgerFacts(data.ci);
+  return (
+    <>
+      <Card title={t('ci.ledger')}>
+        <Facts items={facts} />
+      </Card>
+      <Card title={t('ci.observed')}>
+        <EmptyState text={t('ci.noSource')} action={<Link to="/sources">{t('nav.sources')}</Link>} />
+      </Card>
+    </>
+  );
+}
+
+function NoSource() {
+  const { t } = useTranslation();
+  return <EmptyState text={t('ci.noSource')} action={<Link to="/sources">{t('nav.sources')}</Link>} />;
+}
+
+function ServicesPart({ data, onChanged }: { data: Data; onChanged: () => void }) {
+  const { t } = useTranslation();
+  const [pick, setPick] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const mine = new Set(data.memberOf.map((s) => s.id));
+  const candidates = data.services.filter((s) => !mine.has(s.id));
+  // A PC belongs to a person, not to a service (ADR-002): the screen offers no way in.
+  const canJoin = data.ci.kind !== 'pc';
+
+  const act = async (fn: () => Promise<void>) => {
+    setError(null);
+    try {
+      await fn();
+      setPick('');
+      onChanged();
+    } catch (e) {
+      setError(saveError(e, t).message);
+    }
+  };
+
+  return (
+    <>
+      {canJoin && (
+        <div className="ci-inline-form">
+          <select
+            className="field"
+            aria-label={t('nav.services')}
+            value={pick}
+            onChange={(e) => setPick(e.target.value)}
+          >
+            <option value="">{t('ci.pickService')}</option>
+            {candidates.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+          <Button type="button" disabled={!pick} onClick={() => void act(() => addMember(pick, data.ci.id))}>
+            {t('ci.addToService')}
+          </Button>
+        </div>
+      )}
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <DataTable
+        id="ci-services"
+        rows={data.memberOf}
+        rowKey={(s) => s.id}
+        columns={[
+          {
+            key: 'name',
+            header: t('cis.columns.name'),
+            width: 'minmax(180px, 3fr)',
+            cell: (s) => (
+              <Link className="dt-link" to={`/services?id=${s.id}`}>
+                {s.name}
+              </Link>
+            ),
+          },
+          { key: 'tier', header: t('services.tier'), width: 'minmax(120px, 1fr)', cell: (s) => t(`tiers.${s.tier}`) },
+          {
+            key: 'crit',
+            header: t('services.criticality'),
+            width: 'minmax(120px, 1fr)',
+            cell: (s) => t(`criticality.${s.criticality}`),
+          },
+          {
+            key: 'remove',
+            header: '',
+            width: '120px',
+            cell: (s) => (
+              <Button type="button" variant="ghost" onClick={() => void act(() => removeMember(s.id, data.ci.id))}>
+                {t('actions.remove')}
+              </Button>
+            ),
+          },
+        ]}
+        empty={<EmptyState text={t('ci.noService')} />}
+      />
+    </>
+  );
+}
+
+function HistoryPart({ ci, places, teams }: { ci: Ci; places: Place[]; teams: Team[] }) {
+  const { t, i18n } = useTranslation();
+  const [rows, setRows] = useState<HistoryEntry[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => {
+    setFailed(false);
+    getCiHistory(ci.id)
+      .then(setRows)
+      .catch(() => setFailed(true));
+  }, [ci.id]);
+  useEffect(load, [load]);
+
+  if (failed) {
+    return (
+      <EmptyState
+        text={t('ci.historyFailed')}
+        action={
+          <Button type="button" onClick={load}>
+            {t('actions.retry')}
+          </Button>
+        }
+      />
+    );
+  }
+  const when = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' });
+  const names = new Map<string, string>([...places, ...teams].map((x) => [x.id, x.name]));
+  const show = (field: string, v: unknown): string => {
+    if (v === null || v === undefined) return '—';
+    if (field === 'lifecycle') return t(`lifecycles.${String(v)}`);
+    if (field === 'place_id' || field === 'owner_team_id') return names.get(String(v)) ?? '—';
+    return String(v);
+  };
+  return (
+    <DataTable
+      id="ci-history"
+      rows={rows ?? []}
+      rowKey={(h) => h.at + h.action}
+      columns={[
+        { key: 'at', header: t('ci.when'), width: 'minmax(150px, 1fr)', cell: (h) => when.format(new Date(h.at)) },
+        { key: 'who', header: t('ci.who'), width: 'minmax(100px, 1fr)', cell: (h) => h.actor },
+        {
+          key: 'what',
+          header: t('ci.changes'),
+          width: 'minmax(280px, 3fr)',
+          wrap: true,
+          cell: (h) => (
+            <span>
+              {h.action === 'create' && <strong>{t('ci.created')} </strong>}
+              {fieldChanges(h.before, h.after)
+                .map(
+                  (c) =>
+                    `${t(`ci.fields.${c.field}`)}: ${h.action === 'create' ? '' : `${show(c.field, c.before)} → `}${show(c.field, c.after)}`,
+                )
+                .join(' · ')}
+            </span>
+          ),
+        },
+      ]}
+      empty={rows === null ? null : <EmptyState text={t('ci.noHistory')} />}
+    />
   );
 }

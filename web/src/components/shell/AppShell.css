@@ -1,7 +1,14 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
 .shell {
   display: flex;
-  flex-direction: column;
   height: 100%;
+}
+
+.shell-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .shell-content {
@@ -10,4 +17,8 @@
   min-height: 0;
   overflow-y: auto;
   padding: var(--space-5);
+}
+
+html[data-viewport='mobile'] .shell {
+  flex-direction: column;
 }

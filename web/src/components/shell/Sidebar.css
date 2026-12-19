@@ -1,0 +1,72 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The left menu: the mock's shell, in Yagra's tokens. */
+
+.sidebar {
+  flex: none;
+  width: 220px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  padding: var(--space-4) var(--space-3);
+  background: var(--bg-secondary);
+  border-right: var(--border-width) solid var(--border-color);
+  overflow-y: auto;
+}
+
+.sidebar-home {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  padding: 0 var(--space-1);
+  color: var(--text-primary);
+}
+
+.sidebar-suite {
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+}
+
+.sidebar-wordmark {
+  font-size: var(--font-lg);
+  font-weight: var(--weight-medium);
+}
+
+.sidebar-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+}
+
+.sidebar-group-label {
+  padding: var(--space-3) var(--space-2) var(--space-1);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
+  color: var(--text-secondary);
+}
+
+.sidebar-link {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius);
+  color: var(--text-primary);
+  transition: background var(--transition);
+}
+
+.sidebar-link:hover {
+  background: var(--bg-tertiary);
+}
+
+.sidebar-link.active {
+  background: var(--brand);
+  color: var(--brand-mark);
+}
+
+html[data-viewport='mobile'] .sidebar {
+  width: 100%;
+  border-right: none;
+  border-bottom: var(--border-width) solid var(--border-color);
+}

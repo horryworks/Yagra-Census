@@ -16,10 +16,13 @@ describe('nav', () => {
     expect(navItemForPath('/nowhere')).toBeUndefined();
   });
 
-  it('every entry names a label and a description that exist', () => {
-    for (const n of NAV) {
-      expect(typeof lookup(n.labelKey)).toBe('string');
-      expect(typeof lookup(n.descKey)).toBe('string');
+  it('every entry and group names a label and a description that exist', () => {
+    for (const g of NAV) {
+      if (g.labelKey) expect(typeof lookup(g.labelKey)).toBe('string');
+      for (const n of g.items) {
+        expect(typeof lookup(n.labelKey)).toBe('string');
+        expect(typeof lookup(n.descKey)).toBe('string');
+      }
     }
   });
 });

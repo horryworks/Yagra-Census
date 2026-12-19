@@ -1,11 +1,71 @@
-.home-title {
-  font-size: var(--font-xl);
+/* SPDX-License-Identifier: AGPL-3.0-only */
+.home-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
 }
 
-.home-subtitle {
-  margin: var(--space-1) 0 var(--space-4);
+.home-kpi {
+  flex: 1 1 220px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  background: var(--bg-secondary);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius);
+}
+
+.home-kpi-label {
   font-size: var(--font-sm);
   color: var(--text-secondary);
+}
+
+.home-kpi-value {
+  font-size: var(--font-7xl);
+  font-weight: var(--weight-medium);
+}
+
+.home-kpi-link {
+  font-size: var(--font-sm);
+  color: var(--accent-color);
+}
+
+.home-bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.home-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text-primary);
+}
+
+.home-bar-label {
+  flex: 0 0 160px;
+}
+
+.home-bar-track {
+  flex: 1;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-tertiary);
+  overflow: hidden;
+}
+
+.home-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--brand);
+}
+
+.home-bar-count {
+  flex: 0 0 48px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .home-status {

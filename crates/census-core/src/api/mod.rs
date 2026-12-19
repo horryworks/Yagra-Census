@@ -5,6 +5,13 @@
 mod about;
 mod cis;
 mod error;
+mod ledger;
+#[cfg(test)]
+mod ledger_flows_test;
+mod org;
+mod overview;
+mod places;
+mod services;
 
 use axum::{http::StatusCode, routing::get, Router};
 use sqlx::PgPool;
@@ -21,7 +28,15 @@ pub(crate) fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
-        .nest("/api/v1", about::routes().merge(cis::routes()))
+        .nest(
+            "/api/v1",
+            about::routes()
+                .merge(cis::routes())
+                .merge(places::routes())
+                .merge(org::routes())
+                .merge(services::routes())
+                .merge(overview::routes()),
+        )
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

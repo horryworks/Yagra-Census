@@ -2,7 +2,13 @@
   "product": "Census",
   "home": {
     "title": "Overview",
-    "subtitle": "Every asset, its owner and the services it serves."
+    "subtitle": "Every asset, its owner and the services it serves.",
+    "coverage": "Devices with an owner and a service",
+    "coverageOf": "{{with}} of {{count}} devices",
+    "coverageLink": "Configuration items",
+    "reviewLink": "Open the review queue",
+    "sourcesLink": "Open sources",
+    "byKind": "By kind"
   },
   "status": {
     "checking": "Checking the server…",
@@ -13,7 +19,22 @@
   "nav": {
     "home": "Overview",
     "cis": "Configuration items",
-    "cisDesc": "Devices, circuits, certificates and domains in the ledger"
+    "cisDesc": "Devices, circuits, certificates and domains in the ledger",
+    "services": "Services",
+    "servicesDesc": "Business and systems, tied to real devices and resources",
+    "places": "Places",
+    "placesDesc": "Regions, sites, buildings and rooms",
+    "review": "Review queue",
+    "reviewDesc": "Where observations and the ledger disagree",
+    "sources": "Sources",
+    "sourcesDesc": "Where Census gets device facts from",
+    "settings": "Settings",
+    "settingsDesc": "Teams and vendors",
+    "groups": {
+      "ledger": "Ledger",
+      "operations": "Operations",
+      "intake": "Intake"
+    }
   },
   "actions": {
     "add": "+ Add",
@@ -22,7 +43,9 @@
     "retry": "Retry",
     "loadMore": "Load more",
     "edit": "Edit",
-    "save": "Save"
+    "save": "Save",
+    "remove": "Remove",
+    "addShort": "Add"
   },
   "kinds": {
     "network_device": "Network device",
@@ -53,15 +76,20 @@
     "countMore_one": "First <b>{{count}}</b> item",
     "countMore_other": "First <b>{{count}}</b> items",
     "empty": "No configuration items yet.",
-    "emptyKind": "No configuration items of this kind.",
     "failed": "The list could not be read.",
     "columns": {
       "name": "Name",
       "kind": "Kind",
       "lifecycle": "Lifecycle",
       "review": "Review",
-      "updated": "Updated"
-    }
+      "updated": "Updated",
+      "site": "Site",
+      "owner": "Owner"
+    },
+    "all": "All",
+    "clearFilters": "Clear filters",
+    "emptyFiltered": "No configuration items match.",
+    "searchName": "Name contains"
   },
   "errors": {
     "generic": "The server refused the change.",
@@ -71,20 +99,148 @@
     "required": "Enter a name.",
     "unknown_reference": "The place or team no longer exists.",
     "kind_is_observed": "This kind is added by an observation source, not by hand.",
-    "field_not_writable": "This field comes from the device and cannot be changed here."
+    "field_not_writable": "This field comes from the device and cannot be changed here.",
+    "duplicate": "That name is already taken.",
+    "kind_not_allowed": "This kind cannot be added here."
   },
   "shell": {
-    "breadcrumb": "Breadcrumb"
+    "breadcrumb": "Breadcrumb",
+    "menu": "Menu",
+    "search": "Search",
+    "searchPlaceholder": "Search configuration items by name"
   },
   "ci": {
     "edit": "Edit configuration item",
     "ledger": "Ledger",
-    "place": "Place",
-    "team": "Owner team",
     "created": "Created",
     "retired": "Retired",
     "missing": "This configuration item does not exist.",
     "backToList": "Back to the list",
-    "failed": "The configuration item could not be read."
+    "failed": "The configuration item could not be read.",
+    "parts": {
+      "label": "Parts of this configuration item",
+      "overview": "Overview",
+      "ledger": "Ledger & observed",
+      "history": "History"
+    },
+    "observed": "Observed",
+    "noSource": "No source sees this item yet.",
+    "noService": "Not in any service.",
+    "pickService": "Choose a service",
+    "addToService": "Add to service",
+    "criticality": "Criticality: {{level}}",
+    "when": "When",
+    "who": "Who",
+    "changes": "Changes",
+    "noHistory": "No changes recorded.",
+    "historyFailed": "The history could not be read.",
+    "fields": {
+      "name": "Name",
+      "lifecycle": "Lifecycle",
+      "place_id": "Site",
+      "owner_team_id": "Owner"
+    }
+  },
+  "criticality": {
+    "1": "Critical",
+    "2": "High",
+    "3": "Medium",
+    "4": "Low",
+    "5": "Minimal"
+  },
+  "tiers": {
+    "business": "Business",
+    "application": "Application",
+    "technical": "Technical"
+  },
+  "services": {
+    "tier": "Tier",
+    "criticality": "Criticality",
+    "edit": "Edit service",
+    "new": "New service",
+    "add": "+ Add service",
+    "tree": "Service tree",
+    "failed": "The services could not be read.",
+    "empty": "No services yet.",
+    "dependsOn": "Depends on",
+    "dependedOnBy": "Depended on by",
+    "members": "Configuration items in this service",
+    "pickCi": "Choose a configuration item",
+    "noMembers": "No configuration items in this service yet.",
+    "removeDependency": "Stop depending on {{name}}",
+    "badParent": "A service cannot sit under itself or under one of its own."
+  },
+  "places": {
+    "add": "+ Add place",
+    "new": "New place",
+    "edit": "Edit place",
+    "tree": "Place tree",
+    "failed": "The places could not be read.",
+    "empty": "No places yet.",
+    "level": "Level",
+    "parent": "Parent",
+    "ciCount_one": "{{count}} item",
+    "ciCount_other": "{{count}} items",
+    "racks": "Racks",
+    "rackName": "Rack name",
+    "addRack": "Add rack",
+    "room": "Place",
+    "noRacks": "No racks here.",
+    "aliases": "Aliases",
+    "alias": "Another name for this place",
+    "addAlias": "Add alias",
+    "removeAlias": "Remove alias {{alias}}",
+    "badParent": "This level cannot sit there."
+  },
+  "levels": {
+    "region": "Region",
+    "site": "Site",
+    "building": "Building",
+    "room": "Room",
+    "cloud": "Cloud",
+    "cloud_region": "Cloud region",
+    "cloud_zone": "Zone"
+  },
+  "reviewQueue": {
+    "item": "Item",
+    "field": "Field",
+    "since": "Since",
+    "empty": "Nothing to review. Items arrive once a source sends observations.",
+    "failed": "The review queue could not be read."
+  },
+  "reviewKinds": {
+    "unclassified": "Unclassified",
+    "retire_candidate": "Retire candidate",
+    "field_drift": "Field drift",
+    "link_candidate": "Link candidate",
+    "missing_tags": "Missing tags"
+  },
+  "sources": {
+    "failed": "The sources could not be read.",
+    "disabled": "Disabled",
+    "objects": "Objects",
+    "linked": "Linked",
+    "lastSeen": "Last seen",
+    "precedence": "Precedence"
+  },
+  "deliveries": {
+    "push": "Push",
+    "pull": "Pull",
+    "manual": "Manual entry",
+    "csv": "CSV"
+  },
+  "settings": {
+    "label": "Settings sections",
+    "teams": "Teams",
+    "vendors": "Vendors",
+    "teamName": "Team name",
+    "addTeam": "Add team",
+    "ownedItems": "Owned items",
+    "noTeams": "No teams yet.",
+    "vendorName": "Vendor name",
+    "addVendor": "Add vendor",
+    "support": "Support contact",
+    "noVendors": "No vendors yet.",
+    "editValue": "Edit {{label}}"
   }
 }

@@ -33,7 +33,8 @@ describe('ciForm', () => {
 
   it('edits only the fields the kind lets a person write', () => {
     expect(editableFields(vocab, 'network_device')).toEqual(['name']);
-    expect(editableFields(vocab, 'pc')).toEqual([]);
+    // A PC's owner is meaning a person adds; everything else about it is observed.
+    expect(editableFields(vocab, 'pc')).toEqual(['owner_team_id']);
     expect(editableFields(vocab, 'nothing')).toEqual([]);
   });
 
@@ -45,9 +46,21 @@ describe('ciForm', () => {
       name: 'sw-02',
       lifecycle: 'retired',
     });
+    // A cleared reference is sent as null; an unchanged one is not sent.
+    const placed = { ...before, place_id: 'p1', owner_team_id: null };
+    expect(
+      changedFields(placed, { place_id: '', owner_team_id: '' }, ['place_id', 'owner_team_id']),
+    ).toEqual({ place_id: null });
     // A field the dialog did not draw is never sent.
     expect(changedFields(before, { name: 'sw-02', lifecycle: 'spare' }, ['lifecycle'])).toEqual({
       lifecycle: 'spare',
+    });
+  });
+
+  it('puts a duplicate name under the field it names', () => {
+    expect(saveError(new ApiError(422, 'duplicate', 'alias'), t)).toEqual({
+      field: 'alias',
+      message: en.errors.duplicate,
     });
   });
 

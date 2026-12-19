@@ -37,6 +37,20 @@ impl ApiError {
         }
     }
 
+    /// As `from_write`, and a unique-constraint violation is `duplicate` on `field`: the same name
+    /// twice is the client's mistake too.
+    pub(crate) fn from_write_unique(e: sqlx::Error, field: &'static str) -> Self {
+        let unique = e
+            .as_database_error()
+            .and_then(|d| d.code())
+            .is_some_and(|c| c == "23505");
+        if unique {
+            ApiError::invalid_field("duplicate", field)
+        } else {
+            ApiError::from_write(e)
+        }
+    }
+
     /// A write that names a row which does not exist (a foreign-key violation) is the client's
     /// mistake, not an outage. Anything else stays a database error.
     pub(crate) fn from_write(e: sqlx::Error) -> Self {

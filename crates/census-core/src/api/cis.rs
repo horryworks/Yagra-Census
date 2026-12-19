@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! `/api/v1/cis`: configuration items, their common (base-type) fields only (ADR-009).
 //!
-//! - `GET  /cis?kind=&after=&limit=` lists in id order (UUIDv7, so creation order) and pages by
-//!   "after this id".
+//! - `GET  /cis?kind=&q=&place_id=&owner_team_id=&after=&limit=` lists in id order (UUIDv7, so
+//!   creation order), pages by "after this id", and carries the place's and team's names.
 //! - `POST /cis` creates one, plus its empty kind row, plus an audit entry, in one transaction.
 //! - `GET  /cis/{id}` reads one.
 //! - `PATCH /cis/{id}` changes the ledger fields a person may write. A CI is never deleted: it is
 //!   retired. Which fields are writable comes from the authority table (ADR-003), per kind.
+//! - `GET  /cis/{id}/services` lists the services it is a member of; `GET /cis/{id}/history` its
+//!   audit entries, newest first.
 //! - `GET  /ci-vocabulary` hands the WebUI the kinds, which of them a person may create, which
 //!   fields a person may write for each, and the lifecycles - so the screen never keeps a second
 //!   copy of the authority table.
@@ -22,17 +24,14 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use sqlx::{Postgres, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::ledger::{audit, body_object, clean_name, present};
 use super::{ApiError, AppState};
 use crate::domain::authority::{self, Authority};
 use crate::domain::{Kind, Lifecycle, Review};
 
-/// Who wrote a ledger change, until Census has sign-in.
-const ANONYMOUS: &str = "anonymous";
-const NAME_MAX_CHARS: usize = 200;
 const DEFAULT_LIMIT: i64 = 100;
 const MAX_LIMIT: i64 = 500;
 
@@ -44,6 +43,8 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/cis", get(list).post(create))
         .route("/cis/:id", get(get_one).patch(update))
+        .route("/cis/:id/services", get(services_of))
+        .route("/cis/:id/history", get(history))
         .route("/ci-vocabulary", get(vocabulary))
 }
 
@@ -100,9 +101,36 @@ struct Ci {
 const CI_COLUMNS: &str = "id, kind, name, lifecycle, review, place_id, owner_team_id, \
                           created_at, updated_at, retired_at";
 
+/// A CI as the API shows it: the stored row plus the names its references point at.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+struct CiView {
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    ci: Ci,
+    place_name: Option<String>,
+    owner_team_name: Option<String>,
+}
+
+const VIEW_SELECT: &str = "SELECT c.id, c.kind, c.name, c.lifecycle, c.review, c.place_id, \
+     c.owner_team_id, c.created_at, c.updated_at, c.retired_at, \
+     p.name AS place_name, t.name AS owner_team_name \
+     FROM config_items c \
+     LEFT JOIN places p ON p.id = c.place_id \
+     LEFT JOIN teams t ON t.id = c.owner_team_id";
+
+async fn view<'e, E>(db: E, id: Uuid) -> Result<Option<CiView>, ApiError>
+where
+    E: sqlx::PgExecutor<'e>,
+{
+    Ok(sqlx::query_as(&format!("{VIEW_SELECT} WHERE c.id = $1"))
+        .bind(id)
+        .fetch_optional(db)
+        .await?)
+}
+
 #[derive(Debug, Serialize)]
 struct Page {
-    items: Vec<Ci>,
+    items: Vec<CiView>,
     /// Pass as `after` to read the next page; absent on the last one.
     #[serde(skip_serializing_if = "Option::is_none")]
     next_after: Option<Uuid>,
@@ -111,6 +139,10 @@ struct Page {
 #[derive(Debug, Deserialize)]
 struct ListQuery {
     kind: Option<String>,
+    /// Part of the name, any case.
+    q: Option<String>,
+    place_id: Option<Uuid>,
+    owner_team_id: Option<Uuid>,
     after: Option<Uuid>,
     limit: Option<i64>,
 }
@@ -131,33 +163,104 @@ async fn list(
         return Err(ApiError::invalid_field("invalid_value", "limit"));
     }
 
-    let items: Vec<Ci> = sqlx::query_as(&format!(
-        "SELECT {CI_COLUMNS} FROM config_items \
-         WHERE ($1::text IS NULL OR kind = $1) AND ($2::uuid IS NULL OR id > $2) \
-         ORDER BY id LIMIT $3"
+    // `q` is matched as a literal substring: LIKE's own wildcards in it are escaped.
+    let pattern =
+        q.q.as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                let escaped = s
+                    .replace('\\', "\\\\")
+                    .replace('%', "\\%")
+                    .replace('_', "\\_");
+                format!("%{escaped}%")
+            });
+    let items: Vec<CiView> = sqlx::query_as(&format!(
+        "{VIEW_SELECT} \
+         WHERE ($1::text IS NULL OR c.kind = $1) AND ($2::uuid IS NULL OR c.id > $2) \
+           AND ($4::text IS NULL OR c.name ILIKE $4) \
+           AND ($5::uuid IS NULL OR c.place_id = $5) \
+           AND ($6::uuid IS NULL OR c.owner_team_id = $6) \
+         ORDER BY c.id LIMIT $3"
     ))
     .bind(kind.map(Kind::as_str))
     .bind(q.after)
     .bind(limit)
+    .bind(pattern)
+    .bind(q.place_id)
+    .bind(q.owner_team_id)
     .fetch_all(&st.pool)
     .await?;
 
     let next_after = if items.len() as i64 == limit {
-        items.last().map(|c| c.id)
+        items.last().map(|c| c.ci.id)
     } else {
         None
     };
     Ok(Json(Page { items, next_after }))
 }
 
-async fn get_one(State(st): State<AppState>, Path(id): Path<Uuid>) -> Result<Json<Ci>, ApiError> {
-    let ci: Option<Ci> = sqlx::query_as(&format!(
-        "SELECT {CI_COLUMNS} FROM config_items WHERE id = $1"
-    ))
+async fn get_one(
+    State(st): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<CiView>, ApiError> {
+    view(&st.pool, id)
+        .await?
+        .map(Json)
+        .ok_or(ApiError::NotFound)
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+struct MemberOf {
+    id: Uuid,
+    name: String,
+    tier: String,
+    criticality: i16,
+}
+
+async fn services_of(
+    State(st): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<MemberOf>>, ApiError> {
+    if view(&st.pool, id).await?.is_none() {
+        return Err(ApiError::NotFound);
+    }
+    let rows: Vec<MemberOf> = sqlx::query_as(
+        "SELECT s.id, s.name, s.tier, s.criticality FROM service_members m \
+         JOIN services s ON s.id = m.service_id WHERE m.ci_id = $1 \
+         ORDER BY s.criticality, s.name",
+    )
     .bind(id)
-    .fetch_optional(&st.pool)
+    .fetch_all(&st.pool)
     .await?;
-    ci.map(Json).ok_or(ApiError::NotFound)
+    Ok(Json(rows))
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+struct HistoryEntry {
+    #[serde(with = "time::serde::rfc3339")]
+    at: OffsetDateTime,
+    actor: String,
+    action: String,
+    before: Option<Value>,
+    after: Value,
+}
+
+async fn history(
+    State(st): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<HistoryEntry>>, ApiError> {
+    if view(&st.pool, id).await?.is_none() {
+        return Err(ApiError::NotFound);
+    }
+    let rows: Vec<HistoryEntry> = sqlx::query_as(
+        "SELECT at, actor, action, before, after FROM audit_log \
+         WHERE entity = 'config_item' AND entity_id = $1 ORDER BY at DESC, id DESC LIMIT 200",
+    )
+    .bind(id)
+    .fetch_all(&st.pool)
+    .await?;
+    Ok(Json(rows))
 }
 
 /// The writable fields of a request body, typed. `None` = not in the body; `Some(None)` = null.
@@ -172,15 +275,6 @@ struct Fields {
     place_id: Option<Option<Uuid>>,
     #[serde(default, deserialize_with = "present")]
     owner_team_id: Option<Option<Uuid>>,
-}
-
-/// Tells "the key is there and null" from "the key is absent" (which `default` gives as `None`).
-fn present<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    Option::<T>::deserialize(d).map(Some)
 }
 
 /// Splits a JSON body into its keys and checks each one before any is written:
@@ -215,54 +309,18 @@ fn check_authority(kind: Kind, body: &Map<String, Value>) -> Result<(), ApiError
     Ok(())
 }
 
-fn body_object(body: Result<Json<Value>, JsonRejection>) -> Result<Map<String, Value>, ApiError> {
-    match body {
-        Ok(Json(Value::Object(m))) => Ok(m),
-        _ => Err(ApiError::invalid("invalid_body")),
-    }
-}
-
 fn typed_fields(body: Map<String, Value>) -> Result<Fields, ApiError> {
     serde_json::from_value(Value::Object(body)).map_err(|_| ApiError::invalid("invalid_body"))
-}
-
-fn clean_name(name: &str) -> Result<String, ApiError> {
-    let name = name.trim();
-    if name.is_empty() || name.chars().count() > NAME_MAX_CHARS {
-        return Err(ApiError::invalid_field("invalid_value", "name"));
-    }
-    Ok(name.to_owned())
 }
 
 fn parse_lifecycle(s: &str) -> Result<Lifecycle, ApiError> {
     Lifecycle::parse(s).ok_or_else(|| ApiError::invalid_field("invalid_value", "lifecycle"))
 }
 
-async fn audit(
-    tx: &mut Transaction<'_, Postgres>,
-    action: &str,
-    before: Option<&Ci>,
-    after: &Ci,
-) -> Result<(), ApiError> {
-    sqlx::query(
-        "INSERT INTO audit_log (id, actor, entity, entity_id, action, before, after) \
-         VALUES ($1, $2, 'config_item', $3, $4, $5, $6)",
-    )
-    .bind(Uuid::now_v7())
-    .bind(ANONYMOUS)
-    .bind(after.id)
-    .bind(action)
-    .bind(before.map(|b| sqlx::types::Json(b.clone())))
-    .bind(sqlx::types::Json(after.clone()))
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
-}
-
 async fn create(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
-) -> Result<(StatusCode, Json<Ci>), ApiError> {
+) -> Result<(StatusCode, Json<CiView>), ApiError> {
     let mut body = body_object(body)?;
     writable_keys(&body, &["kind"])?;
 
@@ -283,6 +341,7 @@ async fn create(
         f.name
             .as_deref()
             .ok_or_else(|| ApiError::invalid_field("required", "name"))?,
+        "name",
     )?;
     let lifecycle = match f.lifecycle.as_deref() {
         Some(s) => parse_lifecycle(s)?,
@@ -315,16 +374,17 @@ async fn create(
             .execute(&mut *tx)
             .await?;
     }
-    audit(&mut tx, "create", None, &ci).await?;
+    audit(&mut tx, "config_item", ci.id, "create", None::<&()>, &ci).await?;
+    let shown = view(&mut *tx, ci.id).await?.ok_or(ApiError::NotFound)?;
     tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(ci)))
+    Ok((StatusCode::CREATED, Json(shown)))
 }
 
 async fn update(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
     body: Result<Json<Value>, JsonRejection>,
-) -> Result<Json<Ci>, ApiError> {
+) -> Result<Json<CiView>, ApiError> {
     let body = body_object(body)?;
     writable_keys(&body, &[])?;
 
@@ -343,7 +403,7 @@ async fn update(
     let f = typed_fields(body)?;
 
     let name = match f.name.as_deref() {
-        Some(n) => clean_name(n)?,
+        Some(n) => clean_name(n, "name")?,
         None => before.name.clone(),
     };
     let lifecycle = match f.lifecycle.as_deref() {
@@ -360,7 +420,8 @@ async fn update(
         && place_id == before.place_id
         && owner_team_id == before.owner_team_id;
     if unchanged {
-        return Ok(Json(before));
+        let shown = view(&mut *tx, id).await?.ok_or(ApiError::NotFound)?;
+        return Ok(Json(shown));
     }
 
     let after: Ci = sqlx::query_as(&format!(
@@ -378,9 +439,10 @@ async fn update(
     .await
     .map_err(ApiError::from_write)?;
 
-    audit(&mut tx, "update", Some(&before), &after).await?;
+    audit(&mut tx, "config_item", id, "update", Some(&before), &after).await?;
+    let shown = view(&mut *tx, id).await?.ok_or(ApiError::NotFound)?;
     tx.commit().await?;
-    Ok(Json(after))
+    Ok(Json(shown))
 }
 
 #[cfg(test)]

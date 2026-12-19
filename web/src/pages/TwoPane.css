@@ -1,0 +1,74 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* A tree on the left and the selected node on the right (Places, Services). */
+.two-pane {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.two-pane > .card {
+  flex: 1 1 240px;
+  max-width: 320px;
+}
+
+.two-pane-detail {
+  flex: 999 1 360px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.two-pane-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.two-pane-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.two-pane-add input.field {
+  width: auto;
+  flex: 1 1 200px;
+  max-width: 320px;
+}
+
+.two-pane-add-error {
+  flex-basis: 100%;
+}
+
+.chip-remove {
+  margin-left: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* A value edited in place (Settings): text until pressed. */
+.inline-edit {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: text;
+}
+
+.inline-edit:hover {
+  text-decoration: underline dotted;
+}
+
+.inline-edit-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  width: 100%;
+}

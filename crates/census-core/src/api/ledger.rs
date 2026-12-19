@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! What every ledger handler shares: reading a JSON body, checking a name, telling "absent" from
+//! "null", and writing the audit entry that every ledger write leaves (ADR-005 §11).
+
+use axum::{extract::rejection::JsonRejection, Json};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use sqlx::{Postgres, Transaction};
+use uuid::Uuid;
+
+use super::ApiError;
+
+/// Who wrote a ledger change, until Census has sign-in.
+pub(crate) const ANONYMOUS: &str = "anonymous";
+pub(crate) const NAME_MAX_CHARS: usize = 200;
+
+/// The body as a JSON object, or `invalid_body`.
+pub(crate) fn body_object(
+    body: Result<Json<Value>, JsonRejection>,
+) -> Result<Map<String, Value>, ApiError> {
+    match body {
+        Ok(Json(Value::Object(m))) => Ok(m),
+        _ => Err(ApiError::invalid("invalid_body")),
+    }
+}
+
+/// The body as a typed struct (which carries `deny_unknown_fields`), naming an unknown key.
+pub(crate) fn typed<T: serde::de::DeserializeOwned>(
+    body: Map<String, Value>,
+    known: &[&str],
+) -> Result<T, ApiError> {
+    if let Some(k) = body.keys().find(|k| !known.contains(&k.as_str())) {
+        return Err(ApiError::invalid_field("unknown_field", k.as_str()));
+    }
+    serde_json::from_value(Value::Object(body)).map_err(|_| ApiError::invalid("invalid_body"))
+}
+
+/// Tells "the key is there and null" from "the key is absent" (which `default` gives as `None`).
+pub(crate) fn present<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
+}
+
+/// A trimmed, non-empty name of at most `NAME_MAX_CHARS` characters, or `invalid_value` on `field`.
+pub(crate) fn clean_name(name: &str, field: &'static str) -> Result<String, ApiError> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > NAME_MAX_CHARS {
+        return Err(ApiError::invalid_field("invalid_value", field));
+    }
+    Ok(name.to_owned())
+}
+
+/// The audit entry for one ledger write: who, what, and the row before and after.
+pub(crate) async fn audit<B: Serialize, A: Serialize>(
+    tx: &mut Transaction<'_, Postgres>,
+    entity: &str,
+    entity_id: Uuid,
+    action: &str,
+    before: Option<&B>,
+    after: &A,
+) -> Result<(), ApiError> {
+    // Serializing a row of our own cannot fail; a null keeps the entry rather than losing it.
+    let before = before.map(|b| serde_json::to_value(b).unwrap_or(Value::Null));
+    let after = serde_json::to_value(after).unwrap_or(Value::Null);
+    sqlx::query(
+        "INSERT INTO audit_log (id, actor, entity, entity_id, action, before, after) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(ANONYMOUS)
+    .bind(entity)
+    .bind(entity_id)
+    .bind(action)
+    .bind(before)
+    .bind(after)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_is_trimmed_and_bounded() {
+        assert_eq!(clean_name("  site-a ", "name").unwrap(), "site-a");
+        assert!(clean_name("   ", "name").is_err());
+        assert!(clean_name(&"x".repeat(NAME_MAX_CHARS + 1), "name").is_err());
+        assert!(clean_name(&"x".repeat(NAME_MAX_CHARS), "name").is_ok());
+    }
+}

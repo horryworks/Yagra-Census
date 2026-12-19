@@ -1,37 +1,48 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Change a CI's ledger fields. The dialog draws only the fields the CI's kind lets a person write
-// (from the server's authority table) and sends only what changed. Retiring is a lifecycle like
-// any other, and can be undone the same way.
+// (from the server's authority table, ADR-010) and sends only what changed. Retiring is a
+// lifecycle like any other, and can be undone the same way.
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Field, Fields, FormError, FormFooter } from '../components/ui/Form';
 import { Modal } from '../components/ui/Modal';
-import { changedFields, saveError, type EditableField } from '../lib/ciForm';
-import { updateCi, type Ci } from '../services/api';
+import { treeRows } from '../components/ui/treeRows';
+import { changedFields, saveError, type CiDraft, type EditableField } from '../lib/ciForm';
+import { updateCi, type Ci, type Place, type Team } from '../services/api';
 
 export function EditCiModal({
   ci,
   fields,
   lifecycles,
+  places,
+  teams,
   onClose,
   onSaved,
 }: {
   ci: Ci;
   fields: EditableField[];
   lifecycles: string[];
+  places: Place[];
+  teams: Team[];
   onClose: () => void;
   onSaved: (ci: Ci) => void;
 }) {
   const { t } = useTranslation();
-  const [name, setName] = useState(ci.name);
-  const [lifecycle, setLifecycle] = useState(ci.lifecycle);
+  const [draft, setDraft] = useState<CiDraft>({
+    name: ci.name,
+    lifecycle: ci.lifecycle,
+    place_id: ci.place_id ?? '',
+    owner_team_id: ci.owner_team_id ?? '',
+  });
   const [busy, setBusy] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const set = (k: keyof CiDraft) => (v: string) => setDraft((d) => ({ ...d, [k]: v }));
 
-  const change = changedFields(ci, { name, lifecycle }, fields);
-  const ready = Object.keys(change).length > 0 && (!fields.includes('name') || name.trim() !== '');
+  const change = changedFields(ci, draft, fields);
+  const ready =
+    Object.keys(change).length > 0 && (!fields.includes('name') || draft.name.trim() !== '');
 
   const submit = async () => {
     setBusy(true);
@@ -72,9 +83,9 @@ export function EditCiModal({
             <Field label={t('cis.columns.name')} error={nameError}>
               <input
                 className="field"
-                value={name}
+                value={draft.name}
                 maxLength={200}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => set('name')(e.target.value)}
               />
             </Field>
           )}
@@ -82,12 +93,45 @@ export function EditCiModal({
             <Field label={t('cis.columns.lifecycle')}>
               <select
                 className="field"
-                value={lifecycle}
-                onChange={(e) => setLifecycle(e.target.value)}
+                value={draft.lifecycle}
+                onChange={(e) => set('lifecycle')(e.target.value)}
               >
                 {lifecycles.map((l) => (
                   <option key={l} value={l}>
                     {t(`lifecycles.${l}`)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          {fields.includes('place_id') && (
+            <Field label={t('cis.columns.site')}>
+              <select
+                className="field"
+                value={draft.place_id}
+                onChange={(e) => set('place_id')(e.target.value)}
+              >
+                <option value="">—</option>
+                {treeRows(places).map(({ node, depth }) => (
+                  <option key={node.id} value={node.id}>
+                    {'\u00a0\u00a0'.repeat(depth)}
+                    {node.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          {fields.includes('owner_team_id') && (
+            <Field label={t('cis.columns.owner')}>
+              <select
+                className="field"
+                value={draft.owner_team_id}
+                onChange={(e) => set('owner_team_id')(e.target.value)}
+              >
+                <option value="">—</option>
+                {teams.map((tm) => (
+                  <option key={tm.id} value={tm.id}>
+                    {tm.name}
                   </option>
                 ))}
               </select>
