@@ -16,6 +16,7 @@ import { Facts } from '../components/ui/Facts';
 import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Tabs } from '../components/ui/Tabs';
+import { SplitPane } from '../components/ui/SplitPane';
 import { TreeList } from '../components/ui/TreeList';
 import { saveError } from '../lib/ciForm';
 import { TIERS, isTier, takesMembers, tierAbove, tierBelow, type Tier } from '../lib/serviceTiers';
@@ -93,8 +94,11 @@ export function ServicesPage() {
     body = <EmptyState text={t(`services.empty.${tier}`)} action={addButton} />;
   } else if (services) {
     body = (
-      <div className="two-pane">
-        <Card title={t(`services.tabs.${tier}`)}>
+      <SplitPane
+        storageKey="census.services.treeWidth"
+        handleLabel={t('split.resize')}
+        left={
+          <Card title={t(`services.tabs.${tier}`)}>
           <TreeList
             label={t(`services.tabs.${tier}`)}
             nodes={inTier.map((s) => ({ ...s, parent_id: null }))}
@@ -102,13 +106,17 @@ export function ServicesPage() {
             onSelect={select}
             render={(s) => (
               <>
-                <span className="two-pane-grow">{s.name}</span>
+                <span className="two-pane-grow" title={s.name}>
+                  {s.name}
+                </span>
                 <span className="muted">{t(`criticality.${s.criticality}`)}</span>
               </>
             )}
           />
-        </Card>
-        {selected && (
+          </Card>
+        }
+        right={
+          selected && (
           <ServiceDetail
             key={selected.id}
             service={selected}
@@ -116,8 +124,9 @@ export function ServicesPage() {
             onEdit={() => setModal('edit')}
             onChanged={reload}
           />
-        )}
-      </div>
+          )
+        }
+      />
     );
   }
 

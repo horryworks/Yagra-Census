@@ -157,6 +157,16 @@ export function PlaceModal({
                 ))}
             </select>
           </Field>
+          {isSite && (
+            <Field label={t('places.siteCode')} error={siteCodeError}>
+              <input
+                className="field mono"
+                value={siteCode}
+                maxLength={32}
+                onChange={(e) => setSiteCode(e.target.value)}
+              />
+            </Field>
+          )}
           {coded ? (
             <Field label={t(`levels.${level}`)}>
               <select
@@ -186,16 +196,6 @@ export function PlaceModal({
                 />
               </Field>
             )
-          )}
-          {isSite && (
-            <Field label={t('places.siteCode')} error={siteCodeError}>
-              <input
-                className="field mono"
-                value={siteCode}
-                maxLength={32}
-                onChange={(e) => setSiteCode(e.target.value)}
-              />
-            </Field>
           )}
           <FormError error={formError} />
         </Fields>

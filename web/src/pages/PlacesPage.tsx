@@ -13,6 +13,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Facts } from '../components/ui/Facts';
 import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
+import { SplitPane } from '../components/ui/SplitPane';
 import { TreeList } from '../components/ui/TreeList';
 import { subtree } from '../components/ui/treeRows';
 import { saveError } from '../lib/ciForm';
@@ -85,8 +86,11 @@ export function PlacesPage() {
     body = <EmptyState text={t('places.empty')} action={addButton} />;
   } else if (places) {
     body = (
-      <div className="two-pane">
-        <Card title={t('places.tree')}>
+      <SplitPane
+        storageKey="census.sites.treeWidth"
+        handleLabel={t('split.resize')}
+        left={
+          <Card title={t('places.tree')}>
           <TreeList
             label={t('places.tree')}
             nodes={places}
@@ -95,14 +99,18 @@ export function PlacesPage() {
             render={(p) => (
               <>
                 <span className="muted">{t(`levels.${p.level}`)}</span>
-                <span className="two-pane-grow">{placeName(p, i18n.language)}</span>
                 {p.site_code && <span className="muted mono">{p.site_code}</span>}
+                <span className="two-pane-grow" title={placeName(p, i18n.language)}>
+                  {placeName(p, i18n.language)}
+                </span>
                 {p.ci_count > 0 && <span className="muted">{p.ci_count}</span>}
               </>
             )}
           />
-        </Card>
-        {selected && (
+          </Card>
+        }
+        right={
+          selected && (
           <PlaceDetail
             key={selected.id}
             place={selected}
@@ -112,8 +120,9 @@ export function PlacesPage() {
             onDelete={() => setModal('delete')}
             onChanged={reload}
           />
-        )}
-      </div>
+          )
+        }
+      />
     );
   }
 

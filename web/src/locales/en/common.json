@@ -290,5 +290,8 @@
     "support": "Support contact",
     "noVendors": "No vendors yet.",
     "editValue": "Edit {{label}}"
+  },
+  "split": {
+    "resize": "Drag to resize (double-click to reset)"
   }
 }

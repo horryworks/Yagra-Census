@@ -20,6 +20,12 @@
   cursor: pointer;
 }
 
+/* One line per row: the label, the code and the count keep their width; the name gives way. */
+.tree-row > * {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .tree-row:hover {
   background: var(--bg-tertiary);
 }

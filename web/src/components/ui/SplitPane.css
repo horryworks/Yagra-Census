@@ -1,0 +1,55 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Tree | handle | detail. The handle is the gap between the panes (14px, `HANDLE_PX` in
+   `paneWidth.ts`); the tree's width arrives as a custom property so the narrow-screen rule below
+   still wins over it. */
+.split {
+  display: grid;
+  grid-template-columns: var(--split-left-w, 300px) 14px minmax(0, 1fr);
+  align-items: start;
+}
+
+.split-left,
+.split-right {
+  min-width: 0;
+}
+
+/* A rail as tall as the taller pane, the seam between them. */
+.split-handle {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 80px;
+  cursor: col-resize;
+  touch-action: none; /* the drag is ours; the browser must not scroll instead */
+}
+
+.split-grip {
+  width: 3px;
+  height: 34px;
+  background: var(--border-color);
+  border-radius: var(--radius-pill);
+  transition: background var(--transition);
+}
+
+.split-handle:hover .split-grip,
+.split-handle:focus-visible .split-grip {
+  background: var(--accent-color);
+}
+
+/* The grip is the focus mark: a colour change, not an outline. */
+.split-handle:focus-visible {
+  outline: none;
+}
+
+/* Below the 768px boundary (tokens.css) the panes stack and there is nothing to share. */
+@media (max-width: 767px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+
+  .split-handle {
+    display: none;
+  }
+}
