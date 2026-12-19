@@ -53,6 +53,20 @@ pub(crate) fn clean_name(name: &str, field: &'static str) -> Result<String, ApiE
     Ok(name.to_owned())
 }
 
+/// Takes the transaction-scoped lock for one tree (`"places"`, `"services"`). Moves within a tree
+/// run one at a time: two moves that are each loop-free alone (A under B, B under A) would
+/// otherwise both pass their check and commit a loop.
+pub(crate) async fn lock_tree(
+    tx: &mut Transaction<'_, Postgres>,
+    tree: &str,
+) -> Result<(), ApiError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('census.tree.' || $1))")
+        .bind(tree)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 /// The audit entry for one ledger write: who, what, and the row before and after.
 pub(crate) async fn audit<B: Serialize, A: Serialize>(
     tx: &mut Transaction<'_, Postgres>,

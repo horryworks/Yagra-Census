@@ -21,3 +21,8 @@
   - **Configuration items** can be narrowed by kind, name, site and owner team; each CI's page is split into Overview, Ledger & observed, Services, Sources and History, and its edit dialog sets the site and the owner team.
   - **Places** (regions, sites, buildings, rooms, with aliases and racks), **Services** (a tree with tier, criticality, owner, dependencies and member CIs) and **Settings** (teams and vendors) are new. **Review queue** and **Sources** list what the observation intake will fill.
 - **API:** `/api/v1/places`, `/places/{id}/aliases`, `/place-aliases/{id}`, `/racks`, `/teams`, `/parties`, `/services` (with `/dependencies/{other}` and `/members/{ci_id}`), `/cis/{id}/services`, `/cis/{id}/history`, `/overview`, `/review-items` and `/sources`. `GET /api/v1/cis` takes `q`, `place_id` and `owner_team_id` and returns `place_name` and `owner_team_name`. Every ledger write, removals included, is in the audit log.
+
+### Security
+
+- **The place and service trees cannot be made to loop, and a loop cannot stall the server.** Moves within a tree now run one at a time, the check for "would this move create a loop" ends even if a loop exists, and a service can have only one parent.
+- **Observed cloud regions and zones cannot be changed by hand.** `PATCH /api/v1/places/{id}` on one, and `POST /api/v1/racks` into one, answer `422 place_is_observed`.

@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::ledger::{audit, body_object, clean_name, present, typed};
+use super::ledger::{audit, body_object, clean_name, lock_tree, present, typed};
 use super::{ApiError, AppState};
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -38,6 +38,11 @@ const LEVELS: [(&str, &[Option<&str>]); 4] = [
     ("building", &[Some("site")]),
     ("room", &[Some("building"), Some("site")]),
 ];
+
+/// Whether people enter places of this level (as opposed to observing them).
+fn is_entered(level: &str) -> bool {
+    LEVELS.iter().any(|(l, _)| *l == level)
+}
 
 fn parent_allowed(level: &str, parent_level: Option<&str>) -> Option<bool> {
     LEVELS
@@ -144,12 +149,18 @@ async fn update(
 ) -> Result<Json<Place>, ApiError> {
     let f: PlacePatch = typed(body_object(body)?, &["name", "parent_id"])?;
     let mut tx = st.pool.begin().await?;
+    lock_tree(&mut tx, "places").await?;
     let before: Place =
         sqlx::query_as("SELECT id, parent_id, level, name FROM places WHERE id = $1 FOR UPDATE")
             .bind(id)
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(ApiError::NotFound)?;
+    // A cloud region or zone is observed (ADR-002/003): its name and place in the tree come from
+    // the source, and a person changes neither.
+    if !is_entered(&before.level) {
+        return Err(ApiError::invalid_field("place_is_observed", "id"));
+    }
     let name = match f.name.as_deref() {
         Some(n) => clean_name(n, "name")?,
         None => before.name.clone(),
@@ -161,7 +172,7 @@ async fn update(
         }
         // A place may not move under one of its own descendants.
         let loops: bool = sqlx::query_scalar(
-            "WITH RECURSIVE down(id) AS (SELECT $1::uuid UNION ALL \
+            "WITH RECURSIVE down(id) AS (SELECT $1::uuid UNION \
                SELECT p.id FROM places p JOIN down d ON p.parent_id = d.id) \
              SELECT EXISTS (SELECT 1 FROM down WHERE id = $2)",
         )
@@ -301,6 +312,18 @@ async fn add_rack(
     let f: NewRack = typed(body_object(body)?, &["place_id", "name"])?;
     let name = clean_name(&f.name, "name")?;
     let mut tx = st.pool.begin().await?;
+    // Racks stand in rooms and buildings people enter, never in an observed cloud zone.
+    let level: Option<String> = sqlx::query_scalar("SELECT level FROM places WHERE id = $1")
+        .bind(f.place_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    match level.as_deref() {
+        None => return Err(ApiError::invalid("unknown_reference")),
+        Some(l) if !is_entered(l) => {
+            return Err(ApiError::invalid_field("place_is_observed", "place_id"))
+        }
+        Some(_) => {}
+    }
     let row: Rack = sqlx::query_as(
         "INSERT INTO racks (id, place_id, name) VALUES ($1, $2, $3) RETURNING id, place_id, name",
     )

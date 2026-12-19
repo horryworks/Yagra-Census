@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use super::ledger::{audit, body_object, clean_name, present, typed};
+use super::ledger::{audit, body_object, clean_name, lock_tree, present, typed};
 use super::{ApiError, AppState};
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -132,9 +132,10 @@ async fn set_parent(
     id: Uuid,
     parent: Option<Uuid>,
 ) -> Result<(), ApiError> {
+    lock_tree(tx, "services").await?;
     if let Some(p) = parent {
         let loops: bool = sqlx::query_scalar(
-            "WITH RECURSIVE down(id) AS (SELECT $1::uuid UNION ALL \
+            "WITH RECURSIVE down(id) AS (SELECT $1::uuid UNION \
                SELECT r.to_service_id FROM service_relations r JOIN down d \
                  ON r.from_service_id = d.id AND r.relation = 'parent_of') \
              SELECT EXISTS (SELECT 1 FROM down WHERE id = $2)",
