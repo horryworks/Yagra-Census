@@ -76,6 +76,19 @@ pub(crate) async fn audit<B: Serialize, A: Serialize>(
     before: Option<&B>,
     after: &A,
 ) -> Result<(), ApiError> {
+    audit_by(tx, ANONYMOUS, entity, entity_id, action, before, after).await
+}
+
+/// As `audit`, written by `actor`: the intake writes as `source:<id>` (ADR-017).
+pub(crate) async fn audit_by<B: Serialize, A: Serialize>(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: &str,
+    entity: &str,
+    entity_id: Uuid,
+    action: &str,
+    before: Option<&B>,
+    after: &A,
+) -> Result<(), ApiError> {
     // Serializing a row of our own cannot fail; a null keeps the entry rather than losing it.
     let before = before.map(|b| serde_json::to_value(b).unwrap_or(Value::Null));
     let after = serde_json::to_value(after).unwrap_or(Value::Null);
@@ -84,7 +97,7 @@ pub(crate) async fn audit<B: Serialize, A: Serialize>(
          VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(Uuid::now_v7())
-    .bind(ANONYMOUS)
+    .bind(actor)
     .bind(entity)
     .bind(entity_id)
     .bind(action)

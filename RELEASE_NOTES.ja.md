@@ -36,6 +36,8 @@
 - **英語名と現地名。** 拠点・建物・部屋は、英語の名前とは別に現地語の名前（`name_local`）を、拠点は現地語の住所（`address_local`）を持てます。拠点の木の上の **英語／現地語** の切り替えで、木・CI 一覧・CI の画面に出す名前を選べます。現地名の無い場所は英語名を出します。CI 一覧とサービスの所属 CI は `place_name_local` も返します。
 - **人とチームのメンバー。** 人を手で登録できます。英語名・現地語名・メールを持ち、メールは 1 人に 1 つです。1 人が複数のチームに入れます。**Teams** でチームを選ぶとメンバーが出て、そこで足したり外したりできます。API は `GET|POST /people`、`PATCH /people/{id}`、`PUT|DELETE /teams/{id}/members/{person_id}` で、`GET /teams` は `member_count` も返します。
 
+- **Yagra と NetBox を読む（試作）。** **Sources** で、Yagra か NetBox の URL と読み取り専用の API トークンを入れて観測元を足し、**今すぐ取り込む** か N 時間ごと（1〜168。空なら手動のみ）に読みます。毎回すべてを読みます。ほかの観測元がひも付けたシリアル番号と一致する機器はその構成アイテムにひも付き、名前だけが似ている機器は確認待ちに入り、それ以外は「未分類」の構成アイテムとして作られて確認待ちに入ります。失敗すると理由（接続できない・トークンの拒否・HTTP の状態）が出ます。構成アイテムの **Sources** には、観測元ごとの見え方が、観測元の名前とどれだけ前かつきで出ます。API は `POST /sources`、`PATCH /sources/{id}`、`POST|GET /sources/{id}/runs`、`GET /cis/{id}/observations` で、`GET /sources` は予定と前回の取り込みも返します。トークンは返しません。
+
 ### 改善
 
 - **Teams・People・Vendors をメニューに出しました。** 設定の中から、左のメニューの Ledger に移しました。Settings は無くなり、古い `/settings` のリンクは Teams か Vendors に移ります。

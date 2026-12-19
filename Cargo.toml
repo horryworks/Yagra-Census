@@ -36,4 +36,6 @@ time = { version = "0.3", features = ["serde-well-known"] }
 thiserror = "2"
 anyhow = "1"
 tracing = "0.1"
+# Pull adapters read Yagra and NetBox (ADR-017). rustls, as in Yagra; it honours HTTP(S)_PROXY.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }

@@ -109,7 +109,8 @@
     "kind_not_allowed": "この種類はここに追加できません。",
     "wrong_tier": "サービスを支えられるのは、1 つ下の段だけです。",
     "tier_takes_no_members": "業務サービスには構成アイテムを直接付けません。支えているアプリを通してつながります。",
-    "place_is_observed": "この場所は観測元から入るので、ここでは変えられません。"
+    "place_is_observed": "この場所は観測元から入るので、ここでは変えられません。",
+    "already_running": "この観測元はいま読み込み中です。"
   },
   "shell": {
     "breadcrumb": "パンくずリスト",
@@ -152,7 +153,8 @@
     "relations": {
       "member": "直接",
       "through": "間接（支える筋を通して）"
-    }
+    },
+    "goneSince": "{{when}}に消えた"
   },
   "criticality": {
     "1": "最重要",
@@ -295,7 +297,40 @@
     "objects": "観測物",
     "linked": "結んだ",
     "lastSeen": "最終観測",
-    "precedence": "優先順"
+    "precedence": "優先順",
+    "add": "観測元を追加",
+    "new": "新しい観測元",
+    "edit": "観測元を編集",
+    "tool": "ツール",
+    "url": "URL",
+    "token": "API トークン",
+    "tokenKept": "変更しない",
+    "runEvery": "取り込みの間隔",
+    "hours": "時間ごと",
+    "byHand": "手動のみ",
+    "every_one": "1 時間ごと",
+    "every_other": "{{count}} 時間ごと",
+    "schedule": "取り込みの予定",
+    "lastRun": "前回の取り込み",
+    "nextRun": "次の取り込み",
+    "runNow": "今すぐ取り込む",
+    "running": "読み込み中…",
+    "found": "{{seen}} 件を確認、新規 {{created}}、ひも付け {{linked}}、確認待ち {{review}}、消えた {{gone}}",
+    "errors": {
+      "unreachable": "接続できませんでした。",
+      "auth": "トークンが拒否されました（HTTP {{status}}）。",
+      "authYagra": "トークンが拒否されました（HTTP {{status}}）。viewer のロールと REST の利用範囲が必要です。",
+      "http": "HTTP {{status}} が返りました。",
+      "bad_response": "API の返す形ではありませんでした。",
+      "ingest": "読んだ内容を Census に保存できませんでした。",
+      "interrupted": "読み込みの途中で Census が再起動しました。",
+      "unknown": "読み込みに失敗しました。"
+    },
+    "bad": {
+      "url": "https://yagra.example.com のように、http か https のアドレスを入れてください。",
+      "token": "空白を含めずに貼り付けてください。",
+      "interval_hours": "1〜168 を入れるか、空のままにして手動のみにしてください。"
+    }
   },
   "deliveries": {
     "push": "送られてくる",
@@ -343,5 +378,26 @@
     "label": "名前の表示",
     "en": "英語",
     "local": "現地語"
+  },
+  "adapters": {
+    "yagra": "Yagra",
+    "netbox": "NetBox"
+  },
+  "observed": {
+    "hostname": "ホスト名",
+    "vendor": "メーカー",
+    "model": "機種",
+    "serials": "シリアル番号",
+    "os": "OS",
+    "ip": "IP アドレス",
+    "placeHint": "観測元での拠点名",
+    "firstSeen": "初めて見た日時",
+    "linked": "ひも付け",
+    "rules": {
+      "serial": "シリアル番号が一致",
+      "created": "この観測元から作成",
+      "person": "人が手で",
+      "auto": "自動"
+    }
   }
 }

@@ -469,17 +469,71 @@ export interface ReviewItem {
   created_at: string;
 }
 
+export interface SourceRun {
+  id: string;
+  trigger: 'manual' | 'schedule';
+  status: 'running' | 'ok' | 'failed';
+  /** Why it failed, as a code: unreachable, auth, http, bad_response, ingest, interrupted. */
+  error: string | null;
+  error_status: number | null;
+  started_at: string;
+  finished_at: string | null;
+  seen: number;
+  new_objects: number;
+  gone: number;
+  linked: number;
+  created_cis: number;
+  candidates: number;
+}
+
 export interface Source {
   id: string;
   delivery: string;
+  /** The pull adapter (yagra, netbox); null for manual entry, push and CSV. */
   adapter: string | null;
   tool_label: string | null;
   name: string;
   precedence: number;
   enabled: boolean;
+  url: string | null;
+  has_token: boolean;
+  /** Hours between scheduled runs; null is by hand only. */
+  interval_hours: number | null;
+  next_run_at: string | null;
   objects: number;
   linked: number;
   last_seen: string | null;
+  last_run: SourceRun | null;
+}
+
+export interface SourceFields {
+  name?: string;
+  url?: string;
+  /** Blank on an edit keeps the stored token; it is never read back. */
+  token?: string;
+  interval_hours?: number | null;
+  enabled?: boolean;
+}
+
+/** What one source sees of a CI. */
+export interface Observation {
+  source_id: string;
+  source_name: string;
+  external_id: string;
+  object_kind: string;
+  hostname: string | null;
+  vendor: string | null;
+  model: string | null;
+  serials: string[];
+  os: string | null;
+  os_version: string | null;
+  primary_ip: string | null;
+  place_hint: string | null;
+  first_seen: string;
+  last_seen: string;
+  gone_at: string | null;
+  linked_by: 'auto' | 'person';
+  rule: string | null;
 }
 
 export function getOverview(): Promise<Overview> {
@@ -492,4 +546,20 @@ export function listReviewItems(status: 'open' | 'resolved' = 'open'): Promise<R
 
 export function listSources(): Promise<Source[]> {
   return call<Source[]>('/api/v1/sources');
+}
+
+export function createSource(s: SourceFields & { adapter: string; name: string; url: string; token: string }): Promise<Source> {
+  return call<Source>('/api/v1/sources', sendJson('POST', s));
+}
+
+export function updateSource(id: string, s: SourceFields): Promise<Source> {
+  return call<Source>(`/api/v1/sources/${encodeURIComponent(id)}`, sendJson('PATCH', s));
+}
+
+export function runSource(id: string): Promise<SourceRun> {
+  return call<SourceRun>(`/api/v1/sources/${encodeURIComponent(id)}/runs`, { method: 'POST' });
+}
+
+export function listObservations(ciId: string): Promise<Observation[]> {
+  return call<Observation[]>(`/api/v1/cis/${encodeURIComponent(ciId)}/observations`);
 }

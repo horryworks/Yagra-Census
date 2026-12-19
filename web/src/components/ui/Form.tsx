@@ -22,11 +22,14 @@ export function Field({
   label,
   error,
   action,
+  unit,
   children,
 }: {
   label: ReactNode;
   error?: string | null;
   action?: ReactNode;
+  /** A unit after the control ("hours"). */
+  unit?: string;
   /** One control; it is given the id the label points at. */
   children: ReactElement<{ id?: string; 'aria-invalid'?: boolean }>;
 }) {
@@ -39,7 +42,14 @@ export function Field({
         </label>
         {action && <span className="ui-field-action">{action}</span>}
       </div>
-      {cloneElement(children, { id, 'aria-invalid': error ? true : undefined })}
+      {unit ? (
+        <div className="ui-field-with-unit">
+          {cloneElement(children, { id, 'aria-invalid': error ? true : undefined })}
+          <span className="ui-field-unit">{unit}</span>
+        </div>
+      ) : (
+        cloneElement(children, { id, 'aria-invalid': error ? true : undefined })
+      )}
       {error && <p className="field-error">{error}</p>}
     </div>
   );

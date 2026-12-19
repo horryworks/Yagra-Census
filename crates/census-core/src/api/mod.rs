@@ -5,6 +5,8 @@
 mod about;
 mod cis;
 mod error;
+#[cfg(test)]
+mod intake_flows_test;
 mod ledger;
 #[cfg(test)]
 mod ledger_flows_test;
@@ -12,12 +14,14 @@ mod org;
 mod overview;
 mod places;
 mod services;
+mod sources;
 
 use axum::{http::StatusCode, routing::get, Router};
 use sqlx::PgPool;
 use tower_http::trace::TraceLayer;
 
 pub(crate) use error::ApiError;
+pub(crate) use ledger::audit_by;
 
 #[derive(Clone)]
 pub(crate) struct AppState {
@@ -35,7 +39,8 @@ pub(crate) fn router(state: AppState) -> Router {
                 .merge(places::routes())
                 .merge(org::routes())
                 .merge(services::routes())
-                .merge(overview::routes()),
+                .merge(overview::routes())
+                .merge(sources::routes()),
         )
         .layer(TraceLayer::new_for_http())
         .with_state(state)

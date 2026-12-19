@@ -26,6 +26,17 @@
   font-size: var(--font-sm);
 }
 
+.ui-field-with-unit {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ui-field-unit {
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+}
+
 .ui-field-label {
   font-size: var(--font-sm);
   color: var(--text-secondary);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Sources: who feeds Census device facts. Today only "Manual entry" exists; Yagra, push sources
-// and CSV arrive with the observation intake (ADR-005), and adding one comes with them.
+// Sources: who feeds Census observations (ADR-005, ADR-017). A pull source (Yagra, NetBox) is read
+// by hand ("Run now") or every N hours; its card shows the schedule and how the last read went.
+// While a read runs, the page looks again every two seconds.
 
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,16 +9,35 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Chip, ChipRow } from '../components/ui/Chip';
 import { EmptyState } from '../components/ui/EmptyState';
-import { Facts } from '../components/ui/Facts';
+import { Facts, type Fact } from '../components/ui/Facts';
+import { Field, Fields, FormError, FormFooter } from '../components/ui/Form';
+import { Modal } from '../components/ui/Modal';
 import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
-import { listSources, type Source } from '../services/api';
+import { Segmented } from '../components/ui/Segmented';
+import { saveError } from '../lib/ciForm';
+import { ago } from '../lib/freshness';
+import {
+  ApiError,
+  createSource,
+  listSources,
+  runSource,
+  updateSource,
+  type Source,
+  type SourceRun,
+} from '../services/api';
+
+const ADAPTERS = ['yagra', 'netbox'] as const;
+type Adapter = (typeof ADAPTERS)[number];
+const POLL_MS = 2000;
 
 export function SourcesPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [rows, setRows] = useState<Source[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [editing, setEditing] = useState<Source | 'new' | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -34,40 +54,281 @@ export function SourcesPage() {
     };
   }, [attempt]);
 
-  const when = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' });
+  const running = rows?.some((s) => s.last_run?.status === 'running') ?? false;
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setTimeout(() => setAttempt((a) => a + 1), POLL_MS);
+    return () => window.clearTimeout(timer);
+  }, [running, attempt]);
+
+  const reload = () => setAttempt((a) => a + 1);
+  const runNow = async (s: Source) => {
+    setError(null);
+    try {
+      await runSource(s.id);
+    } catch (e) {
+      setError(saveError(e, t).message);
+    }
+    reload();
+  };
+
   return (
     <Page layout="sections">
-      <PageHeader title={t('nav.sources')} />
+      <PageHeader
+        title={t('nav.sources')}
+        actions={
+          <Button type="button" variant="primary" onClick={() => setEditing('new')}>
+            {t('sources.add')}
+          </Button>
+        }
+      />
       {failed && (
         <EmptyState
           text={t('sources.failed')}
           action={
-            <Button type="button" onClick={() => setAttempt((a) => a + 1)}>
+            <Button type="button" onClick={reload}>
               {t('actions.retry')}
             </Button>
           }
         />
       )}
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
       {rows?.map((s) => (
-        <Card key={s.id} title={s.name}>
-          <ChipRow>
-            <Chip>{t(`deliveries.${s.delivery}`)}</Chip>
-            {!s.enabled && <Chip>{t('sources.disabled')}</Chip>}
-          </ChipRow>
-          <Facts
-            items={[
-              { key: 'objects', label: t('sources.objects'), value: s.objects },
-              { key: 'linked', label: t('sources.linked'), value: s.linked },
-              {
-                key: 'seen',
-                label: t('sources.lastSeen'),
-                value: s.last_seen ? when.format(new Date(s.last_seen)) : '—',
-              },
-              { key: 'precedence', label: t('sources.precedence'), value: s.precedence },
-            ]}
-          />
-        </Card>
+        <SourceCard key={s.id} source={s} onRun={() => void runNow(s)} onEdit={() => setEditing(s)} />
       ))}
+      {editing && (
+        <SourceModal
+          source={editing === 'new' ? undefined : editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            reload();
+          }}
+        />
+      )}
     </Page>
+  );
+}
+
+function SourceCard({ source: s, onRun, onEdit }: { source: Source; onRun: () => void; onEdit: () => void }) {
+  const { t, i18n } = useTranslation();
+  const when = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' });
+  const pull = s.delivery === 'pull';
+  const running = s.last_run?.status === 'running';
+  const none = <span className="muted">—</span>;
+
+  const facts: Fact[] = [];
+  if (pull) {
+    facts.push(
+      { key: 'url', label: t('sources.url'), value: <span className="mono">{s.url}</span> },
+      {
+        key: 'schedule',
+        label: t('sources.schedule'),
+        value: s.interval_hours ? t('sources.every', { count: s.interval_hours }) : t('sources.byHand'),
+      },
+      {
+        key: 'lastRun',
+        label: t('sources.lastRun'),
+        value: s.last_run ? <RunLine run={s.last_run} adapter={s.adapter} /> : none,
+      },
+      {
+        key: 'nextRun',
+        label: t('sources.nextRun'),
+        value: s.next_run_at && s.enabled ? when.format(new Date(s.next_run_at)) : none,
+      },
+    );
+  }
+  facts.push(
+    { key: 'objects', label: t('sources.objects'), value: s.objects },
+    { key: 'linked', label: t('sources.linked'), value: s.linked },
+    { key: 'seen', label: t('sources.lastSeen'), value: s.last_seen ? when.format(new Date(s.last_seen)) : none },
+  );
+
+  return (
+    <Card
+      title={s.name}
+      actions={
+        pull && (
+          <>
+            <Button type="button" variant="ghost" onClick={onEdit}>
+              {t('actions.edit')}
+            </Button>
+            <Button type="button" disabled={running} onClick={onRun}>
+              {running ? t('sources.running') : t('sources.runNow')}
+            </Button>
+          </>
+        )
+      }
+    >
+      <ChipRow>
+        <Chip>{s.adapter ? t(`adapters.${s.adapter}`) : t(`deliveries.${s.delivery}`)}</Chip>
+        {!s.enabled && <Chip>{t('sources.disabled')}</Chip>}
+      </ChipRow>
+      <Facts items={facts} />
+    </Card>
+  );
+}
+
+/** How a read went, in one line: when, and what it found or why it failed. */
+function RunLine({ run, adapter }: { run: SourceRun; adapter: string | null }) {
+  const { t, i18n } = useTranslation();
+  if (run.status === 'running') return <>{t('sources.running')}</>;
+  const at = ago(new Date(run.finished_at ?? run.started_at), new Date(), i18n.language);
+  if (run.status === 'failed') {
+    const reason =
+      run.error === 'auth' && adapter === 'yagra'
+        ? t('sources.errors.authYagra', { status: run.error_status })
+        : t(`sources.errors.${run.error ?? 'unknown'}`, {
+            status: run.error_status,
+            defaultValue: t('sources.errors.unknown'),
+          });
+    return (
+      <span className="field-error">
+        {at} · {reason}
+      </span>
+    );
+  }
+  return (
+    <>
+      {at} ·{' '}
+      {t('sources.found', {
+        seen: run.seen,
+        created: run.created_cis,
+        linked: run.linked,
+        review: run.candidates,
+        gone: run.gone,
+      })}
+    </>
+  );
+}
+
+type Draft = { adapter: Adapter; name: string; url: string; token: string; hours: string };
+type DraftErrors = Partial<Record<'name' | 'url' | 'token' | 'interval_hours', string>>;
+
+function SourceModal({ source, onClose, onSaved }: { source?: Source; onClose: () => void; onSaved: () => void }) {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState<Draft>({
+    adapter: (source?.adapter as Adapter | null) ?? 'yagra',
+    name: source?.name ?? '',
+    url: source?.url ?? '',
+    token: '',
+    hours: source?.interval_hours ? String(source.interval_hours) : '',
+  });
+  const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<DraftErrors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const set = (k: keyof Draft) => (e: { target: { value: string } }) =>
+    setDraft((d) => ({ ...d, [k]: e.target.value }));
+  const hours = draft.hours.trim() === '' ? null : Number(draft.hours);
+  const hoursOk = hours === null || (Number.isInteger(hours) && hours >= 1 && hours <= 168);
+  const ready =
+    draft.name.trim() !== '' &&
+    draft.url.trim() !== '' &&
+    (source !== undefined || draft.token.trim() !== '') &&
+    hoursOk;
+
+  const submit = async () => {
+    setBusy(true);
+    setErrors({});
+    setFormError(null);
+    try {
+      const fields = {
+        name: draft.name.trim(),
+        url: draft.url.trim(),
+        token: draft.token.trim(),
+        interval_hours: hours,
+      };
+      if (source) await updateSource(source.id, fields);
+      else await createSource({ ...fields, adapter: draft.adapter });
+      onSaved();
+    } catch (e) {
+      if (e instanceof ApiError && e.field && ['url', 'token', 'interval_hours'].includes(e.field)) {
+        setErrors({ [e.field]: t(`sources.bad.${e.field}`) });
+      } else {
+        const err = saveError(e, t);
+        if (err.field === 'name') setErrors({ name: err.message });
+        else setFormError(err.message);
+      }
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={source ? t('sources.edit') : t('sources.new')}
+      onClose={onClose}
+      footer={
+        <FormFooter
+          busy={busy}
+          canSubmit={ready}
+          onClose={onClose}
+          onSubmit={() => void submit()}
+          submitLabel={source ? t('actions.save') : t('actions.register')}
+        />
+      }
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ready && !busy) void submit();
+        }}
+      >
+        <Fields>
+          {!source && (
+            <Segmented
+              label={t('sources.tool')}
+              value={draft.adapter}
+              options={ADAPTERS.map((a) => ({ value: a, label: t(`adapters.${a}`) }))}
+              onChange={(adapter) => setDraft((d) => ({ ...d, adapter }))}
+            />
+          )}
+          <Field label={t('cis.columns.name')} error={errors.name}>
+            <input className="field" value={draft.name} maxLength={200} onChange={set('name')} />
+          </Field>
+          <Field label={t('sources.url')} error={errors.url}>
+            <input
+              className="field"
+              type="url"
+              placeholder={draft.adapter === 'netbox' ? 'https://netbox.example.com' : 'https://yagra.example.com'}
+              value={draft.url}
+              maxLength={500}
+              onChange={set('url')}
+            />
+          </Field>
+          <Field label={t('sources.token')} error={errors.token}>
+            <input
+              className="field"
+              type="password"
+              autoComplete="off"
+              placeholder={source?.has_token ? t('sources.tokenKept') : undefined}
+              value={draft.token}
+              maxLength={1000}
+              onChange={set('token')}
+            />
+          </Field>
+          <Field
+            label={t('sources.runEvery')}
+            unit={t('sources.hours')}
+            error={hoursOk ? errors.interval_hours : t('sources.bad.interval_hours')}
+          >
+            <input
+              className="field"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={168}
+              placeholder={t('sources.byHand')}
+              value={draft.hours}
+              onChange={set('hours')}
+            />
+          </Field>
+          <FormError error={formError} />
+        </Fields>
+      </form>
+    </Modal>
   );
 }

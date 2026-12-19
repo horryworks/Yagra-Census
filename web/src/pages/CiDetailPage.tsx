@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // One configuration item, split by a sub-menu (the mock): Overview, Ledger & observed, Services,
-// Sources and History. Observed values arrive with the observation intake; until then those parts
-// say no source sees the item.
+// Sources and History. Observed values come from the sources linked to the item (ADR-017), each
+// with its source's name and how long ago it was seen (ADR-010).
 
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,6 +16,7 @@ import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SubNav, WithSubNav } from '../components/ui/SubNav';
 import { editableFields, saveError } from '../lib/ciForm';
+import { ago } from '../lib/freshness';
 import { fieldChanges } from '../lib/history';
 import { pickName, useNameMode } from '../lib/nameMode';
 import { takesMembers } from '../lib/serviceTiers';
@@ -26,6 +27,7 @@ import {
   getCiHistory,
   getCiServices,
   getCiVocabulary,
+  listObservations,
   listPlaces,
   listServices,
   listTeams,
@@ -34,6 +36,7 @@ import {
   type CiService,
   type CiVocabulary,
   type HistoryEntry,
+  type Observation,
   type Place,
   type Service,
   type Team,
@@ -50,6 +53,7 @@ interface Data {
   services: Service[];
   places: Place[];
   teams: Team[];
+  observations: Observation[];
 }
 
 type Load = { state: 'loading' } | { state: 'missing' } | { state: 'failed' } | ({ state: 'ready' } & Data);
@@ -65,9 +69,17 @@ export function CiDetailPage() {
   useEffect(() => {
     let live = true;
     setLoad({ state: 'loading' });
-    Promise.all([getCi(id), getCiVocabulary(), getCiServices(id), listServices(), listPlaces(), listTeams()])
-      .then(([ci, vocab, memberOf, services, places, teams]) => {
-        if (live) setLoad({ state: 'ready', ci, vocab, memberOf, services, places, teams });
+    Promise.all([
+      getCi(id),
+      getCiVocabulary(),
+      getCiServices(id),
+      listServices(),
+      listPlaces(),
+      listTeams(),
+      listObservations(id),
+    ])
+      .then(([ci, vocab, memberOf, services, places, teams, observations]) => {
+        if (live) setLoad({ state: 'ready', ci, vocab, memberOf, services, places, teams, observations });
       })
       .catch((e: unknown) => {
         if (!live) return;
@@ -117,7 +129,7 @@ export function CiDetailPage() {
       label: t('nav.services'),
       count: memberOf.filter((s) => s.relation === 'member').length,
     },
-    { key: 'sources', label: t('nav.sources'), count: 0 },
+    { key: 'sources', label: t('nav.sources'), count: load.observations.length },
     { key: 'history', label: t('ci.parts.history') },
   ];
 
@@ -155,7 +167,7 @@ export function CiDetailPage() {
         {part === 'overview' && <OverviewPart data={load} onEdit={fields.length > 0 ? () => setEditing(true) : undefined} goTo={setPart} />}
         {part === 'ledger' && <LedgerPart data={load} />}
         {part === 'services' && <ServicesPart data={load} onChanged={reload} />}
-        {part === 'sources' && <NoSource />}
+        {part === 'sources' && <SourcesPart observations={load.observations} />}
         {part === 'history' && <HistoryPart ci={ci} places={load.places} teams={load.teams} />}
       </WithSubNav>
       {editing && (
@@ -228,7 +240,7 @@ function OverviewPart({
           </Button>
         }
       >
-        <p className="muted">{t('ci.noSource')}</p>
+        <ObservedSummary observations={data.observations} />
       </Card>
       <Card
         title={t('nav.services')}
@@ -263,15 +275,70 @@ function LedgerPart({ data }: { data: Data }) {
         <Facts items={facts} />
       </Card>
       <Card title={t('ci.observed')}>
-        <EmptyState text={t('ci.noSource')} action={<Link to="/sources">{t('nav.sources')}</Link>} />
+        <ObservedSummary observations={data.observations} />
       </Card>
     </>
   );
 }
 
-function NoSource() {
+/** Each source's one-line view of the item, tagged with the source and how fresh it is. */
+function ObservedSummary({ observations }: { observations: Observation[] }) {
   const { t } = useTranslation();
-  return <EmptyState text={t('ci.noSource')} action={<Link to="/sources">{t('nav.sources')}</Link>} />;
+  if (observations.length === 0) {
+    return <EmptyState text={t('ci.noSource')} action={<Link to="/sources">{t('nav.sources')}</Link>} />;
+  }
+  return (
+    <Facts
+      items={observations.map((o) => ({
+        key: o.source_id + o.external_id,
+        label: <SourceTag o={o} />,
+        value: [o.vendor, o.model, o.serials.join(', '), o.primary_ip].filter(Boolean).join(' · ') || '—',
+      }))}
+    />
+  );
+}
+
+/** "Yagra · 6 minutes ago": an observed value is never shown without where and when (ADR-010). */
+function SourceTag({ o }: { o: Observation }) {
+  const { t, i18n } = useTranslation();
+  const at = o.gone_at
+    ? t('ci.goneSince', { when: ago(new Date(o.gone_at), new Date(), i18n.language) })
+    : ago(new Date(o.last_seen), new Date(), i18n.language);
+  return (
+    <>
+      {o.source_name} · <span className="muted">{at}</span>
+    </>
+  );
+}
+
+function SourcesPart({ observations }: { observations: Observation[] }) {
+  const { t, i18n } = useTranslation();
+  if (observations.length === 0) {
+    return <EmptyState text={t('ci.noSource')} action={<Link to="/sources">{t('nav.sources')}</Link>} />;
+  }
+  const when = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' });
+  const or = (v: string | null) => v || '—';
+  return (
+    <div className="ci-cards">
+      {observations.map((o) => (
+        <Card key={o.source_id + o.external_id} title={<SourceTag o={o} />}>
+          <Facts
+            items={[
+              { key: 'host', label: t('observed.hostname'), value: or(o.hostname) },
+              { key: 'vendor', label: t('observed.vendor'), value: or(o.vendor) },
+              { key: 'model', label: t('observed.model'), value: or(o.model) },
+              { key: 'serials', label: t('observed.serials'), value: <span className="mono">{or(o.serials.join(', '))}</span> },
+              { key: 'os', label: t('observed.os'), value: or([o.os, o.os_version].filter(Boolean).join(' ')) },
+              { key: 'ip', label: t('observed.ip'), value: <span className="mono">{or(o.primary_ip)}</span> },
+              { key: 'site', label: t('observed.placeHint'), value: or(o.place_hint) },
+              { key: 'first', label: t('observed.firstSeen'), value: when.format(new Date(o.first_seen)) },
+              { key: 'link', label: t('observed.linked'), value: t(`observed.rules.${o.rule ?? o.linked_by}`) },
+            ]}
+          />
+        </Card>
+      ))}
+    </div>
+  );
 }
 
 function ServicesPart({ data, onChanged }: { data: Data; onChanged: () => void }) {

@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! The observation intake (ADR-005 §7, prototype ADR-017).
+//!
+//! A pull adapter (`yagra`, `netbox`) reads its tool's public API and turns what it finds into
+//! `Observation`s, the common format. It does nothing else: `ingest` is shared, and matching never
+//! asks which tool an observation came from.
+//!
+//! A run is started by a person (`POST /sources/{id}/runs`) or by the scheduler, which looks every
+//! minute for a source whose `next_run_at` has passed. One run at a time per source: a unique index
+//! on the running rows refuses a second.
+
+mod http;
+mod ingest;
+mod netbox;
+mod yagra;
+
+use std::net::IpAddr;
+use std::time::Duration;
+
+use serde_json::Value;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::domain::Kind;
+
+/// One thing a source sees, in the common format (v1). Only `external_id` and `kind` are needed;
+/// a tool sends the facts it has.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Observation {
+    /// The id inside the source. Never a Census key (ADR-004).
+    pub(crate) external_id: String,
+    /// What the source calls it (`device`, `wireless_ap`, `virtual_machine`).
+    pub(crate) object_kind: String,
+    /// The CI kind to create when nothing in the ledger matches.
+    pub(crate) kind: Kind,
+    pub(crate) hostname: Option<String>,
+    pub(crate) vendor: Option<String>,
+    pub(crate) model: Option<String>,
+    pub(crate) serials: Vec<String>,
+    pub(crate) os: Option<String>,
+    pub(crate) os_version: Option<String>,
+    pub(crate) primary_ip: Option<IpAddr>,
+    pub(crate) macs: Vec<String>,
+    /// A site-like value (a Yagra folder, a NetBox site), matched to a place by its aliases later.
+    pub(crate) place_hint: Option<String>,
+    /// The tool's own record, kept as is. Census does not read it.
+    pub(crate) raw: Value,
+}
+
+/// Why a read failed, as the code the run records. The remote's own text never leaves here: it
+/// could carry anything, and the screen shows a translated reason instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FetchError {
+    /// No answer: the name did not resolve, the connection or TLS failed, or it timed out.
+    Unreachable,
+    /// 401 or 403: the token is wrong, expired, or lacks the right to read.
+    Auth(u16),
+    /// Any other non-2xx answer, a redirect included.
+    Http(u16),
+    /// A 2xx answer that is not what the API returns.
+    BadResponse,
+}
+
+impl FetchError {
+    fn code(self) -> &'static str {
+        match self {
+            FetchError::Unreachable => "unreachable",
+            FetchError::Auth(_) => "auth",
+            FetchError::Http(_) => "http",
+            FetchError::BadResponse => "bad_response",
+        }
+    }
+
+    fn status(self) -> Option<i32> {
+        match self {
+            FetchError::Auth(s) | FetchError::Http(s) => Some(i32::from(s)),
+            FetchError::Unreachable | FetchError::BadResponse => None,
+        }
+    }
+}
+
+/// What a pull source needs to be read.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub(crate) struct PullTarget {
+    pub(crate) id: Uuid,
+    pub(crate) adapter: String,
+    pub(crate) url: String,
+    pub(crate) token: String,
+}
+
+/// The adapters, by the name `sources.adapter` holds. The one place that names them.
+pub(crate) const ADAPTERS: [&str; 2] = ["yagra", "netbox"];
+
+async fn fetch(target: &PullTarget) -> Result<Vec<Observation>, FetchError> {
+    let client = http::Client::new(&target.url, &target.token, &target.adapter)?;
+    match target.adapter.as_str() {
+        "yagra" => yagra::fetch(&client).await,
+        "netbox" => netbox::fetch(&client).await,
+        // The CHECK on `sources.adapter` holds the same list; a row outside it cannot exist.
+        _ => Err(FetchError::BadResponse),
+    }
+}
+
+/// Why a run could not start.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum StartError {
+    /// No pull source with that id.
+    NotFound,
+    /// The source is being read already.
+    Running,
+    Database,
+}
+
+impl From<sqlx::Error> for StartError {
+    fn from(_: sqlx::Error) -> Self {
+        StartError::Database
+    }
+}
+
+/// Records a run and reads the source in the background. Returns the run's id at once.
+pub(crate) async fn start_run(
+    pool: &PgPool,
+    source_id: Uuid,
+    trigger: &str,
+) -> Result<Uuid, StartError> {
+    let target: Option<PullTarget> = sqlx::query_as(
+        "SELECT id, adapter, url, token FROM sources \
+         WHERE id = $1 AND delivery = 'pull'",
+    )
+    .bind(source_id)
+    .fetch_optional(pool)
+    .await?;
+    let target = target.ok_or(StartError::NotFound)?;
+    let run_id = Uuid::now_v7();
+    let inserted = sqlx::query(
+        "INSERT INTO source_runs (id, source_id, trigger) VALUES ($1, $2, $3) \
+         ON CONFLICT (source_id) WHERE status = 'running' DO NOTHING",
+    )
+    .bind(run_id)
+    .bind(source_id)
+    .bind(trigger)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    if inserted == 0 {
+        return Err(StartError::Running);
+    }
+    // The next scheduled run counts from this one's start, whoever started it.
+    sqlx::query(
+        "UPDATE sources SET next_run_at = CASE WHEN interval_hours IS NULL THEN NULL \
+           ELSE now() + make_interval(hours => interval_hours) END WHERE id = $1",
+    )
+    .bind(source_id)
+    .execute(pool)
+    .await?;
+    let pool = pool.clone();
+    tokio::spawn(async move { execute(&pool, &target, run_id).await });
+    Ok(run_id)
+}
+
+/// Reads the source and records how it went. Never panics the task: every failure ends the run.
+async fn execute(pool: &PgPool, target: &PullTarget, run_id: Uuid) {
+    let outcome = match fetch(target).await {
+        Ok(observations) => ingest::ingest(pool, target.id, run_id, &observations)
+            .await
+            .map_err(|e| {
+                tracing::warn!(source = %target.id, error = %e, "intake: ingest failed");
+                ("ingest", None)
+            }),
+        Err(e) => Err((e.code(), e.status())),
+    };
+    let finished = match outcome {
+        Ok(c) => {
+            sqlx::query(
+                "UPDATE source_runs SET status = 'ok', finished_at = now(), seen = $2, \
+                   new_objects = $3, gone = $4, linked = $5, created_cis = $6, candidates = $7 \
+                 WHERE id = $1",
+            )
+            .bind(run_id)
+            .bind(c.seen)
+            .bind(c.new_objects)
+            .bind(c.gone)
+            .bind(c.linked)
+            .bind(c.created_cis)
+            .bind(c.candidates)
+            .execute(pool)
+            .await
+        }
+        Err((code, status)) => {
+            tracing::info!(source = %target.id, code, ?status, "intake: run failed");
+            sqlx::query(
+                "UPDATE source_runs SET status = 'failed', finished_at = now(), error = $2, \
+                   error_status = $3 WHERE id = $1",
+            )
+            .bind(run_id)
+            .bind(code)
+            .bind(status)
+            .execute(pool)
+            .await
+        }
+    };
+    if let Err(e) = finished {
+        tracing::error!(run = %run_id, error = %e, "intake: could not record the run's end");
+    }
+}
+
+/// How often the scheduler looks for a source that is due.
+const TICK: Duration = Duration::from_secs(60);
+
+/// Runs for as long as the process: ends the runs a restart cut short, then starts each source
+/// whose time has come.
+pub(crate) async fn schedule(pool: PgPool) {
+    if let Err(e) = sqlx::query(
+        "UPDATE source_runs SET status = 'failed', finished_at = now(), error = 'interrupted' \
+         WHERE status = 'running'",
+    )
+    .execute(&pool)
+    .await
+    {
+        tracing::warn!(error = %e, "intake: could not close interrupted runs");
+    }
+    let mut tick = tokio::time::interval(TICK);
+    loop {
+        tick.tick().await;
+        let due: Result<Vec<Uuid>, _> = sqlx::query_scalar(
+            "SELECT id FROM sources WHERE delivery = 'pull' AND enabled \
+               AND interval_hours IS NOT NULL AND (next_run_at IS NULL OR next_run_at <= now())",
+        )
+        .fetch_all(&pool)
+        .await;
+        match due {
+            Ok(ids) => {
+                for id in ids {
+                    // A source still running from its last turn is simply skipped this minute.
+                    if let Err(e) = start_run(&pool, id, "schedule").await {
+                        if e != StartError::Running {
+                            tracing::warn!(source = %id, error = ?e, "intake: scheduled run did not start");
+                        }
+                    }
+                }
+            }
+            Err(e) => tracing::warn!(error = %e, "intake: could not read the schedule"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_keeps_only_its_code_and_status() {
+        assert_eq!(FetchError::Auth(401).code(), "auth");
+        assert_eq!(FetchError::Auth(401).status(), Some(401));
+        assert_eq!(FetchError::Http(503).status(), Some(503));
+        assert_eq!(FetchError::Unreachable.status(), None);
+        assert_eq!(FetchError::BadResponse.code(), "bad_response");
+    }
+}

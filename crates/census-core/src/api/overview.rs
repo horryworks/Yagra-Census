@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Read-only views (ADR-011): the overview figures, the review queue and the sources. Nothing
-//! here writes; the review queue and the sources fill once the observation intake exists.
+//! Read-only views (ADR-011): the overview figures and the review queue. Nothing here writes; the
+//! review queue fills from the observation intake (ADR-017).
 //!
 //! - `GET /overview` counts by kind, open review items, sources, and how many device CIs have both
 //!   an owner and a service (the Suite strategy's coverage figure).
 //! - `GET /review-items?status=open|resolved`
-//! - `GET /sources`
 
 use axum::{
     extract::{rejection::QueryRejection, Query, State},
@@ -23,7 +22,6 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/overview", get(overview))
         .route("/review-items", get(review_items))
-        .route("/sources", get(sources))
 }
 
 /// The kinds the coverage figure counts: things that run, so that need an owner and a service.
@@ -120,36 +118,6 @@ async fn review_items(
          WHERE r.status = $1 ORDER BY r.created_at DESC LIMIT 500",
     )
     .bind(status)
-    .fetch_all(&st.pool)
-    .await?;
-    Ok(Json(rows))
-}
-
-#[derive(Debug, Serialize, sqlx::FromRow)]
-struct Source {
-    id: Uuid,
-    delivery: String,
-    adapter: Option<String>,
-    tool_label: Option<String>,
-    name: String,
-    precedence: i32,
-    enabled: bool,
-    objects: i64,
-    linked: i64,
-    #[serde(with = "time::serde::rfc3339::option")]
-    last_seen: Option<OffsetDateTime>,
-}
-
-async fn sources(State(st): State<AppState>) -> Result<Json<Vec<Source>>, ApiError> {
-    let rows: Vec<Source> = sqlx::query_as(
-        "SELECT s.id, s.delivery, s.adapter, s.tool_label, s.name, s.precedence, s.enabled, \
-           (SELECT count(*) FROM observed_objects o WHERE o.source_id = s.id) AS objects, \
-           (SELECT count(DISTINCT l.observed_object_id) FROM ci_links l \
-              JOIN observed_objects o ON o.id = l.observed_object_id \
-              WHERE o.source_id = s.id) AS linked, \
-           (SELECT max(o.last_seen) FROM observed_objects o WHERE o.source_id = s.id) AS last_seen \
-         FROM sources s ORDER BY s.precedence DESC, s.name",
-    )
     .fetch_all(&st.pool)
     .await?;
     Ok(Json(rows))

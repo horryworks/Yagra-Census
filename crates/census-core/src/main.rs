@@ -8,6 +8,7 @@ mod config;
 mod domain;
 mod geo;
 mod healthcheck;
+mod intake;
 
 use anyhow::Context;
 use sqlx::postgres::PgPoolOptions;
@@ -37,6 +38,7 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("applying migrations")?;
 
+    tokio::spawn(intake::schedule(pool.clone()));
     let app = api::router(api::AppState { pool });
     let listener = tokio::net::TcpListener::bind(cfg.api_addr)
         .await

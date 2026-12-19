@@ -109,7 +109,8 @@
     "kind_not_allowed": "This kind cannot be added here.",
     "wrong_tier": "Only the tier directly below can support a service.",
     "tier_takes_no_members": "A business service reaches its configuration items through the applications that support it.",
-    "place_is_observed": "This place comes from a source and cannot be changed here."
+    "place_is_observed": "This place comes from a source and cannot be changed here.",
+    "already_running": "This source is being read already."
   },
   "shell": {
     "breadcrumb": "Breadcrumb",
@@ -152,7 +153,8 @@
     "relations": {
       "member": "Direct",
       "through": "Indirect"
-    }
+    },
+    "goneSince": "gone {{when}}"
   },
   "criticality": {
     "1": "Critical",
@@ -295,7 +297,40 @@
     "objects": "Objects",
     "linked": "Linked",
     "lastSeen": "Last seen",
-    "precedence": "Precedence"
+    "precedence": "Precedence",
+    "add": "Add source",
+    "new": "New source",
+    "edit": "Edit source",
+    "tool": "Tool",
+    "url": "URL",
+    "token": "API token",
+    "tokenKept": "Unchanged",
+    "runEvery": "Run every",
+    "hours": "hours",
+    "byHand": "By hand",
+    "every_one": "Every hour",
+    "every_other": "Every {{count}} hours",
+    "schedule": "Schedule",
+    "lastRun": "Last run",
+    "nextRun": "Next run",
+    "runNow": "Run now",
+    "running": "Reading…",
+    "found": "{{seen}} seen, {{created}} new, {{linked}} linked, {{review}} to review, {{gone}} gone",
+    "errors": {
+      "unreachable": "Could not reach it.",
+      "auth": "The token was refused (HTTP {{status}}).",
+      "authYagra": "The token was refused (HTTP {{status}}). It needs the viewer role and the REST surface.",
+      "http": "It answered HTTP {{status}}.",
+      "bad_response": "The answer was not what its API returns.",
+      "ingest": "Census could not store what it read.",
+      "interrupted": "Census restarted during the read.",
+      "unknown": "The read failed."
+    },
+    "bad": {
+      "url": "Enter an http or https address, like https://yagra.example.com.",
+      "token": "Paste the token without spaces.",
+      "interval_hours": "Enter 1 to 168, or leave it blank to run by hand."
+    }
   },
   "deliveries": {
     "push": "Push",
@@ -343,5 +378,26 @@
     "label": "Show names in",
     "en": "English",
     "local": "Local"
+  },
+  "adapters": {
+    "yagra": "Yagra",
+    "netbox": "NetBox"
+  },
+  "observed": {
+    "hostname": "Host name",
+    "vendor": "Maker",
+    "model": "Model",
+    "serials": "Serial numbers",
+    "os": "OS",
+    "ip": "IP address",
+    "placeHint": "Site, as the source names it",
+    "firstSeen": "First seen",
+    "linked": "Linked by",
+    "rules": {
+      "serial": "Same serial number",
+      "created": "Created from this source",
+      "person": "A person",
+      "auto": "Automatically"
+    }
   }
 }
