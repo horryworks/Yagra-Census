@@ -22,7 +22,7 @@ export const NAV: readonly NavGroup[] = [
     items: [
       { path: '/cis', labelKey: 'nav.cis', descKey: 'nav.cisDesc' },
       { path: '/services', labelKey: 'nav.services', descKey: 'nav.servicesDesc' },
-      { path: '/places', labelKey: 'nav.places', descKey: 'nav.placesDesc' },
+      { path: '/sites', labelKey: 'nav.places', descKey: 'nav.placesDesc' },
     ],
   },
   {

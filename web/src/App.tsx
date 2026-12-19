@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/shell/AppShell';
 import { CiDetailPage } from './pages/CiDetailPage';
 import { CisPage } from './pages/CisPage';
@@ -34,7 +34,9 @@ export function App() {
           <Route path="cis" element={<CisPage />} />
           <Route path="cis/:id" element={<CiDetailPage />} />
           <Route path="services" element={<ServicesPage />} />
-          <Route path="places" element={<PlacesPage />} />
+          <Route path="sites" element={<PlacesPage />} />
+          {/* The screen was called Places until 2026-12-19; old links still land on it. */}
+          <Route path="places" element={<Navigate to="/sites" replace />} />
           <Route path="review" element={<ReviewPage />} />
           <Route path="sources" element={<SourcesPage />} />
           <Route path="settings" element={<SettingsPage />} />
