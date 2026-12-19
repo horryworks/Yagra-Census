@@ -101,6 +101,7 @@ export function ServicesPage() {
           <Card title={t(`services.tabs.${tier}`)}>
           <TreeList
             label={t(`services.tabs.${tier}`)}
+            storageKey="census.services.treeClosed"
             nodes={inTier.map((s) => ({ ...s, parent_id: null }))}
             selected={selectedId}
             onSelect={select}

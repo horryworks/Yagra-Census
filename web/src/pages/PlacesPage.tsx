@@ -93,6 +93,7 @@ export function PlacesPage() {
           <Card title={t('places.tree')}>
           <TreeList
             label={t('places.tree')}
+            storageKey="census.sites.treeClosed"
             nodes={places}
             selected={selectedId}
             onSelect={select}

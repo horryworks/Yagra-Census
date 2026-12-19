@@ -293,5 +293,9 @@
   },
   "split": {
     "resize": "Drag to resize (double-click to reset)"
+  },
+  "tree": {
+    "collapse": "Collapse",
+    "expand": "Expand"
   }
 }

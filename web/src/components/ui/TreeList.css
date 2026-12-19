@@ -39,3 +39,37 @@
   color: inherit;
   opacity: 0.8;
 }
+
+/* Focus is a colour change, not an outline (ui-conventions). */
+.tree-row:focus-visible {
+  outline: none;
+  background: var(--bg-tertiary);
+}
+
+/* The ▶ slot: a chevron for a node with children, an empty spacer for the rest, so every name
+   starts on the same column. Turned 90° when open, as in Yagra's Node tree. */
+.tree-twisty {
+  width: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-tertiary);
+  font-size: var(--font-2xs);
+  cursor: pointer;
+  transition: transform var(--transition);
+}
+
+.tree-twisty.open {
+  transform: rotate(90deg);
+}
+
+.tree-row[aria-selected='true'] .tree-twisty {
+  color: inherit;
+}
+
+span.tree-twisty {
+  cursor: inherit;
+}

@@ -31,6 +31,7 @@
 - **API:** `/api/v1/places`, `/places/{id}/aliases`, `/place-aliases/{id}`, `/racks`, `/teams`, `/parties`, `/services` (with `/dependencies/{other}` and `/members/{ci_id}`), `/cis/{id}/services`, `/cis/{id}/history`, `/overview`, `/review-items` and `/sources`. `GET /api/v1/cis` takes `q`, `place_id` and `owner_team_id` and returns `place_name` and `owner_team_name`. Every ledger write, removals included, is in the audit log.
 - **Site codes.** A site can carry a site code (letters, digits, `-`, `_`, `.`; up to 32). No two sites share one, whatever its case. Set it when adding or editing a site; it shows in the site tree and the site's details. The API takes it as `site_code` on `POST /places` and `PATCH /places/{id}`. In the site tree a site reads as its code, then its name, and the dialogs ask for the code first.
 - **Resizable tree pane.** On Sites and Services, drag the handle between the tree and the details (or focus it and use the arrow keys) to set the tree's width; double-click puts it back. Each screen remembers its width in this browser. A long name in the tree now stays on one line, cut short with an ellipsis; hover it for the whole name.
+- **Folding the site tree.** A place with places under it has a ▶ that folds them away and back (→ and ← do the same on the focused row). Everything starts open; the folded branches are remembered in this browser, and opening a place from a link unfolds the branches above it.
 
 ### Security
 
