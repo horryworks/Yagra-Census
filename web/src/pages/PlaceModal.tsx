@@ -11,7 +11,7 @@ import { Modal } from '../components/ui/Modal';
 import { subtree, treeRows } from '../components/ui/treeRows';
 import { saveError } from '../lib/ciForm';
 import { useNameMode } from '../lib/nameMode';
-import { choosable, countryOf, geoName, placeName, zonesFor } from '../lib/places';
+import { choosable, countryOf, geoName, placeName, zoneLabel, zonesFor } from '../lib/places';
 import {
   ApiError,
   createPlace,
@@ -306,13 +306,13 @@ export function PlaceModal({
                   <option value="">—</option>
                   {/* A zone saved before the list arrived stays shown. */}
                   {details.time_zone && !zones.some((z) => z.zone === details.time_zone) && (
-                    <option value={details.time_zone}>{details.time_zone}</option>
+                    <option value={details.time_zone}>{zoneLabel(details.time_zone)}</option>
                   )}
                   {near.length > 0 && (
                     <optgroup label={t('places.zonesHere')}>
                       {near.map((z) => (
                         <option key={z.zone} value={z.zone}>
-                          {z.zone}
+                          {zoneLabel(z.zone)}
                         </option>
                       ))}
                     </optgroup>
@@ -320,7 +320,7 @@ export function PlaceModal({
                   <optgroup label={t('places.zonesAll')}>
                     {rest.map((z) => (
                       <option key={z.zone} value={z.zone}>
-                        {z.zone}
+                        {zoneLabel(z.zone)}
                       </option>
                     ))}
                   </optgroup>

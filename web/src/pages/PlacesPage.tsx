@@ -19,7 +19,7 @@ import { TreeList } from '../components/ui/TreeList';
 import { subtree } from '../components/ui/treeRows';
 import { saveError } from '../lib/ciForm';
 import { setNameMode, useNameMode } from '../lib/nameMode';
-import { placeName } from '../lib/places';
+import { placeName, zoneLabel } from '../lib/places';
 import { Segmented } from '../components/ui/Segmented';
 import {
   addAlias,
@@ -383,7 +383,7 @@ function detailFacts(place: Place, t: TFunction, lang: string): Fact[] {
   }
   if (place.level !== 'site') return out;
   out.push(
-    { key: 'time_zone', label: t('places.timeZone'), value: or(place.time_zone && `${place.time_zone} · ${localTime(place.time_zone, lang)}`) },
+    { key: 'time_zone', label: t('places.timeZone'), value: or(place.time_zone && `${zoneLabel(place.time_zone)} · ${localTime(place.time_zone, lang)}`) },
     {
       key: 'position',
       label: t('places.position'),

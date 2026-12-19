@@ -43,6 +43,29 @@ export function zonesFor(zones: TimeZone[], country: string | null): { near: Tim
   };
 }
 
+/**
+ * The zone's offset from UTC at `at`, as "UTC+09:00". Daylight saving moves it, so it is the
+ * offset now, not a fixed property of the zone. Null for a name the browser does not know.
+ */
+export function utcOffset(zone: string, at: Date = new Date()): string | null {
+  try {
+    const part = new Intl.DateTimeFormat('en', { timeZone: zone, timeZoneName: 'longOffset' })
+      .formatToParts(at)
+      .find((p) => p.type === 'timeZoneName')?.value;
+    if (!part) return null;
+    // "GMT" alone is the zero offset; otherwise "GMT+09:00".
+    return part === 'GMT' ? 'UTC+00:00' : part.replace('GMT', 'UTC');
+  } catch {
+    return null;
+  }
+}
+
+/** A zone as a person reads it in a list: its name, then its offset now. */
+export function zoneLabel(zone: string, at: Date = new Date()): string {
+  const offset = utcOffset(zone, at);
+  return offset ? `${zone} (${offset})` : zone;
+}
+
 export function geoName(e: GeoEntry, lang: string): string {
   return base(lang) === 'ja' ? (e.ja ?? e.en) : e.en;
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
 import type { Place } from '../services/api';
-import { choosable, countryOf, geoName, placeName, zonesFor } from './places';
+import { choosable, countryOf, geoName, placeName, utcOffset, zoneLabel, zonesFor } from './places';
 
 const place = (over: Partial<Place>): Place => ({
   id: 'x',
@@ -64,5 +64,31 @@ describe('places', () => {
     const { near, rest } = zonesFor(zones, 'JP');
     expect(near.map((z) => z.zone)).toEqual(['Asia/Tokyo']);
     expect(rest.map((z) => z.zone)).toEqual(['America/New_York', 'UTC']);
+  });
+});
+
+describe('utcOffset', () => {
+  const winter = new Date('2026-01-15T12:00:00Z');
+  const summer = new Date('2026-07-15T12:00:00Z');
+
+  it('reads the offset from UTC, with minutes', () => {
+    expect(utcOffset('Asia/Tokyo', winter)).toBe('UTC+09:00');
+    expect(utcOffset('Asia/Kolkata', winter)).toBe('UTC+05:30');
+    expect(utcOffset('America/St_Johns', winter)).toBe('UTC-03:30');
+    expect(utcOffset('UTC', winter)).toBe('UTC+00:00');
+  });
+
+  it('follows daylight saving', () => {
+    expect(utcOffset('Europe/London', winter)).toBe('UTC+00:00');
+    expect(utcOffset('Europe/London', summer)).toBe('UTC+01:00');
+  });
+
+  it('gives nothing for a name it does not know', () => {
+    expect(utcOffset('Nowhere/Atlantis', winter)).toBeNull();
+    expect(zoneLabel('Nowhere/Atlantis', winter)).toBe('Nowhere/Atlantis');
+  });
+
+  it('labels a zone with its offset', () => {
+    expect(zoneLabel('Asia/Tokyo', winter)).toBe('Asia/Tokyo (UTC+09:00)');
   });
 });
