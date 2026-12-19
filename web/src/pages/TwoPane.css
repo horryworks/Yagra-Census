@@ -61,3 +61,8 @@
   gap: var(--space-0-5);
   width: 100%;
 }
+
+/* An address keeps the lines it was written in. */
+.pre-line {
+  white-space: pre-line;
+}

@@ -19,6 +19,7 @@ import { Tabs } from '../components/ui/Tabs';
 import { SplitPane } from '../components/ui/SplitPane';
 import { TreeList } from '../components/ui/TreeList';
 import { saveError } from '../lib/ciForm';
+import { pickName, useNameMode } from '../lib/nameMode';
 import { TIERS, isTier, takesMembers, tierAbove, tierBelow, type Tier } from '../lib/serviceTiers';
 import {
   addDependency,
@@ -309,6 +310,7 @@ function LinkCard({
 
 function Members({ service, onChanged }: { service: Service; onChanged: () => void }) {
   const { t } = useTranslation();
+  const mode = useNameMode();
   const [members, setMembers] = useState<ServiceMember[] | null>(null);
   const [cis, setCis] = useState<Ci[]>([]);
   const [pick, setPick] = useState('');
@@ -387,7 +389,7 @@ function Members({ service, onChanged }: { service: Service; onChanged: () => vo
             ),
           },
           { key: 'kind', header: t('cis.columns.kind'), width: 'minmax(120px, 1fr)', cell: (m) => t(`kinds.${m.kind}`) },
-          { key: 'site', header: t('cis.columns.site'), width: 'minmax(120px, 1fr)', cell: (m) => m.place_name ?? '—' },
+          { key: 'site', header: t('cis.columns.site'), width: 'minmax(120px, 1fr)', cell: (m) => pickName(m.place_name, m.place_name_local, mode) ?? '—' },
           {
             key: 'remove',
             header: '',

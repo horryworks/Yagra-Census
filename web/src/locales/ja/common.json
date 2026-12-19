@@ -234,9 +234,31 @@
       "racks": "まだラックがあります。",
       "cis": "まだ構成アイテムがあります。先に移してください："
     },
-    "siteCode": "拠点コード",
-    "siteCodeTaken": "このコードは別の拠点が使っています。",
-    "siteCodeFormat": "英数字と - _ . だけ、32 文字まで。"
+    "siteCode": "拠点 ID",
+    "siteCodeTaken": "この ID は別の拠点が使っています。",
+    "siteCodeFormat": "英数字と - _ . だけ、32 文字まで。",
+    "nameEn": "名前（英語）",
+    "nameLocal": "名前（現地語）",
+    "timeZone": "タイムゾーン",
+    "position": "緯度・経度",
+    "latitude": "緯度",
+    "longitude": "経度",
+    "postalCode": "郵便番号",
+    "address": "住所（英語）",
+    "addressLocal": "住所（現地語）",
+    "zonesHere": "この国",
+    "zonesAll": "すべてのタイムゾーン",
+    "notANumber": "度の数値で入力してください。",
+    "bothCoordinates": "緯度と経度は、両方入れるか、両方空にしてください。",
+    "bad": {
+      "name_local": "1 行で、200 文字まで。",
+      "time_zone": "一覧から選んでください。",
+      "latitude": "-90 から 90 まで。",
+      "longitude": "-180 から 180 まで。",
+      "postal_code": "1 行で、20 文字まで。",
+      "address": "500 文字まで。",
+      "address_local": "500 文字まで。"
+    }
   },
   "levels": {
     "region": "地域",
@@ -297,5 +319,10 @@
   "tree": {
     "collapse": "畳む",
     "expand": "開く"
+  },
+  "names": {
+    "label": "名前の表示",
+    "en": "英語",
+    "local": "現地語"
   }
 }

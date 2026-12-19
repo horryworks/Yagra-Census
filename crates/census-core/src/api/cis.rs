@@ -108,12 +108,14 @@ struct CiView {
     #[sqlx(flatten)]
     ci: Ci,
     place_name: Option<String>,
+    /// The place's name in the local language, when it has one (ADR-015).
+    place_name_local: Option<String>,
     owner_team_name: Option<String>,
 }
 
 const VIEW_SELECT: &str = "SELECT c.id, c.kind, c.name, c.lifecycle, c.review, c.place_id, \
      c.owner_team_id, c.created_at, c.updated_at, c.retired_at, \
-     p.name AS place_name, t.name AS owner_team_name \
+     p.name AS place_name, p.name_local AS place_name_local, t.name AS owner_team_name \
      FROM config_items c \
      LEFT JOIN places p ON p.id = c.place_id \
      LEFT JOIN teams t ON t.id = c.owner_team_id";

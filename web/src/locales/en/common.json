@@ -234,9 +234,31 @@
       "racks": "It still holds racks.",
       "cis": "Configuration items are still in it. Move them first:"
     },
-    "siteCode": "Site code",
-    "siteCodeTaken": "Another site has this code.",
-    "siteCodeFormat": "Letters, digits, - _ and . only, up to 32."
+    "siteCode": "Site ID",
+    "siteCodeTaken": "Another site has this ID.",
+    "siteCodeFormat": "Letters, digits, - _ and . only, up to 32.",
+    "nameEn": "Name (English)",
+    "nameLocal": "Name (local)",
+    "timeZone": "Time zone",
+    "position": "Latitude, longitude",
+    "latitude": "Latitude",
+    "longitude": "Longitude",
+    "postalCode": "Postal code",
+    "address": "Address (English)",
+    "addressLocal": "Address (local)",
+    "zonesHere": "In this country",
+    "zonesAll": "All time zones",
+    "notANumber": "Enter a number in degrees.",
+    "bothCoordinates": "Enter both latitude and longitude, or neither.",
+    "bad": {
+      "name_local": "Up to 200 characters, on one line.",
+      "time_zone": "Choose a time zone from the list.",
+      "latitude": "Between -90 and 90.",
+      "longitude": "Between -180 and 180.",
+      "postal_code": "Up to 20 characters, on one line.",
+      "address": "Up to 500 characters.",
+      "address_local": "Up to 500 characters."
+    }
   },
   "levels": {
     "region": "Region",
@@ -297,5 +319,10 @@
   "tree": {
     "collapse": "Collapse",
     "expand": "Expand"
+  },
+  "names": {
+    "label": "Show names in",
+    "en": "English",
+    "local": "Local"
   }
 }

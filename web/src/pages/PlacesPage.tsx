@@ -2,7 +2,8 @@
 // Places: the tree on the left, the selected place on the right with what sits there, the other
 // names it goes by, and its racks. The selection is in the URL (`?id=`).
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
@@ -10,14 +11,16 @@ import { Card } from '../components/ui/Card';
 import { Chip, ChipRow } from '../components/ui/Chip';
 import { DataTable } from '../components/ui/DataTable';
 import { EmptyState } from '../components/ui/EmptyState';
-import { Facts } from '../components/ui/Facts';
+import { Facts, type Fact } from '../components/ui/Facts';
 import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SplitPane } from '../components/ui/SplitPane';
 import { TreeList } from '../components/ui/TreeList';
 import { subtree } from '../components/ui/treeRows';
 import { saveError } from '../lib/ciForm';
+import { setNameMode, useNameMode } from '../lib/nameMode';
 import { placeName } from '../lib/places';
+import { Segmented } from '../components/ui/Segmented';
 import {
   addAlias,
   addRack,
@@ -35,6 +38,7 @@ import './TwoPane.css';
 
 export function PlacesPage() {
   const { t, i18n } = useTranslation();
+  const mode = useNameMode();
   const [params, setParams] = useSearchParams();
   const [places, setPlaces] = useState<Place[] | null>(null);
   const [racks, setRacks] = useState<Rack[]>([]);
@@ -90,7 +94,20 @@ export function PlacesPage() {
         storageKey="census.sites.treeWidth"
         handleLabel={t('split.resize')}
         left={
-          <Card title={t('places.tree')}>
+          <Card
+            title={t('places.tree')}
+            actions={
+              <Segmented
+                label={t('names.label')}
+                value={mode}
+                options={[
+                  { value: 'en', label: t('names.en') },
+                  { value: 'local', label: t('names.local') },
+                ]}
+                onChange={setNameMode}
+              />
+            }
+          >
           <TreeList
             label={t('places.tree')}
             storageKey="census.sites.treeClosed"
@@ -101,8 +118,8 @@ export function PlacesPage() {
               <>
                 <span className="muted">{t(`levels.${p.level}`)}</span>
                 {p.site_code && <span className="muted mono">{p.site_code}</span>}
-                <span className="two-pane-grow" title={placeName(p, i18n.language)}>
-                  {placeName(p, i18n.language)}
+                <span className="two-pane-grow" title={placeName(p, i18n.language, mode)}>
+                  {placeName(p, i18n.language, mode)}
                 </span>
                 {p.ci_count > 0 && <span className="muted">{p.ci_count}</span>}
               </>
@@ -134,7 +151,7 @@ export function PlacesPage() {
       {modal === 'delete' && selected && (
         <DeletePlaceModal
           place={selected}
-          name={placeName(selected, i18n.language)}
+          name={placeName(selected, i18n.language, mode)}
           onClose={() => setModal(null)}
           onDeleted={() => {
             setModal(null);
@@ -178,16 +195,17 @@ function PlaceDetail({
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
+  const mode = useNameMode();
   const parent = places.find((p) => p.id === place.parent_id);
   const under = useMemo(() => subtree(places, place.id), [places, place.id]);
-  const names = new Map(places.map((p) => [p.id, placeName(p, lang)]));
+  const names = new Map(places.map((p) => [p.id, placeName(p, lang, mode)]));
   const here = racks.filter((r) => under.has(r.place_id));
   const ciCount = places.filter((p) => under.has(p.id)).reduce((n, p) => n + p.ci_count, 0);
 
   return (
     <div className="two-pane-detail">
       <Card
-        title={placeName(place, lang)}
+        title={placeName(place, lang, mode)}
         actions={
           <>
             <Button type="button" variant="ghost" onClick={onEdit}>
@@ -202,17 +220,9 @@ function PlaceDetail({
         <Facts
           items={[
             { key: 'level', label: t('places.level'), value: t(`levels.${place.level}`) },
-            { key: 'parent', label: t('places.parent'), value: parent ? placeName(parent, lang) : '—' },
+            { key: 'parent', label: t('places.parent'), value: parent ? placeName(parent, lang, mode) : '—' },
             ...(place.code ? [{ key: 'code', label: t('places.code'), value: <span className="mono">{place.code}</span> }] : []),
-            ...(place.level === 'site'
-              ? [
-                  {
-                    key: 'site_code',
-                    label: t('places.siteCode'),
-                    value: place.site_code ? <span className="mono">{place.site_code}</span> : '—',
-                  },
-                ]
-              : []),
+            ...detailFacts(place, t, lang),
             {
               key: 'cis',
               label: t('nav.cis'),
@@ -357,4 +367,40 @@ export function AddByName({
       )}
     </form>
   );
+}
+
+/** The facts a person adds beyond the name (ADR-014, ADR-015), for the levels that carry them. */
+function detailFacts(place: Place, t: TFunction, lang: string): Fact[] {
+  const or = (v: ReactNode) => v || '—';
+  const named = ['site', 'building', 'room'].includes(place.level);
+  const out: Fact[] = [];
+  if (place.level === 'site') {
+    out.push({ key: 'site_code', label: t('places.siteCode'), value: or(place.site_code && <span className="mono">{place.site_code}</span>) });
+  }
+  if (named) {
+    out.push({ key: 'name', label: t('places.nameEn'), value: place.name });
+    out.push({ key: 'name_local', label: t('places.nameLocal'), value: or(place.name_local) });
+  }
+  if (place.level !== 'site') return out;
+  out.push(
+    { key: 'time_zone', label: t('places.timeZone'), value: or(place.time_zone && `${place.time_zone} · ${localTime(place.time_zone, lang)}`) },
+    {
+      key: 'position',
+      label: t('places.position'),
+      value: or(place.latitude !== null && place.longitude !== null && <span className="mono">{`${place.latitude}, ${place.longitude}`}</span>),
+    },
+    { key: 'postal_code', label: t('places.postalCode'), value: or(place.postal_code && <span className="mono">{place.postal_code}</span>) },
+    { key: 'address', label: t('places.address'), value: or(place.address && <span className="pre-line">{place.address}</span>) },
+    { key: 'address_local', label: t('places.addressLocal'), value: or(place.address_local && <span className="pre-line">{place.address_local}</span>) },
+  );
+  return out;
+}
+
+/** The time now at the site, so the zone reads as something a person can use. */
+function localTime(zone: string, lang: string): string {
+  try {
+    return new Intl.DateTimeFormat(lang, { timeZone: zone, hour: '2-digit', minute: '2-digit' }).format(new Date());
+  } catch {
+    return '';
+  }
 }

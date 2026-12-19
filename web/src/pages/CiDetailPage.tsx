@@ -17,6 +17,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { SubNav, WithSubNav } from '../components/ui/SubNav';
 import { editableFields, saveError } from '../lib/ciForm';
 import { fieldChanges } from '../lib/history';
+import { pickName, useNameMode } from '../lib/nameMode';
 import { takesMembers } from '../lib/serviceTiers';
 import {
   addMember,
@@ -177,12 +178,13 @@ export function CiDetailPage() {
 
 function useLedgerFacts(ci: Ci): Fact[] {
   const { t, i18n } = useTranslation();
+  const mode = useNameMode();
   const when = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' });
   const none = <span className="muted">—</span>;
   const facts: Fact[] = [
     { key: 'name', label: t('cis.columns.name'), value: ci.name },
     { key: 'lifecycle', label: t('cis.columns.lifecycle'), value: t(`lifecycles.${ci.lifecycle}`) },
-    { key: 'site', label: t('cis.columns.site'), value: ci.place_name ?? none },
+    { key: 'site', label: t('cis.columns.site'), value: pickName(ci.place_name, ci.place_name_local, mode) ?? none },
     { key: 'owner', label: t('cis.columns.owner'), value: ci.owner_team_name ?? none },
     { key: 'created', label: t('ci.created'), value: when.format(new Date(ci.created_at)) },
     { key: 'updated', label: t('cis.columns.updated'), value: when.format(new Date(ci.updated_at)) },

@@ -10,6 +10,9 @@ the repository root on Windows:
 Countries are ISO 3166-1 alpha-2; states are the top level of ISO 3166-2 (entries with no
 parent). Names are English and, where iso-codes has a translation, Japanese. Japanese prefecture
 names get their 都・道・府・県 suffix here, since iso-codes leaves it off.
+
+Time zones (ADR-015) come from the tzdata package's `zone.tab`: the IANA zones of each country,
+plus `UTC`. tzdata is in the public domain.
 """
 
 import gettext
@@ -19,6 +22,7 @@ import sys
 
 ROOT = "/usr/share/iso-codes/json"
 LOCALES = "/usr/share/locale"
+ZONE_TAB = "/usr/share/zoneinfo/zone.tab"
 OUT = os.path.join(os.path.dirname(__file__), "..", "crates", "census-core", "data", "geo.json")
 
 # Japanese country names iso-codes words in a way people do not use day to day; the plain,
@@ -67,15 +71,28 @@ def main():
         states.append({"code": s["code"], "en": s["name"], "ja": ja})
     states.sort(key=lambda s: s["code"])
 
+    tz_version = os.popen("dpkg-query -W -f='${Version}' tzdata").read().strip() or "unknown"
+    time_zones = {}
+    with open(ZONE_TAB, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("#") or not line.strip():
+                continue
+            cc, _coords, zone = line.split("\t")[:3]
+            time_zones.setdefault(cc, []).append(zone.strip())
+    time_zones = {cc: sorted(z) for cc, z in sorted(time_zones.items())}
+
     data = {
-        "source": f"Debian iso-codes {version} (LGPL-2.1-or-later)",
+        "source": f"Debian iso-codes {version} (LGPL-2.1-or-later); tzdata {tz_version} (public domain)",
         "countries": countries,
         "states": states,
+        "time_zones": time_zones,
     }
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
         f.write("\n")
-    print(f"{len(countries)} countries, {len(states)} states -> {os.path.normpath(OUT)}", file=sys.stderr)
+    zones = sum(len(z) for z in time_zones.values())
+    print(f"{len(countries)} countries, {len(states)} states, {zones} time zones -> {os.path.normpath(OUT)}",
+          file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -54,6 +54,14 @@ select.field {
   cursor: pointer;
 }
 
+/* Several lines (an address): grows with what is typed, not a fixed height. */
+textarea.field {
+  height: auto;
+  min-height: var(--control-h);
+  padding: var(--space-1) var(--space-2);
+  resize: vertical;
+}
+
 /* A select in a toolbar sizes to its text instead of filling the row. */
 .table-toolbar select.field {
   width: auto;

@@ -64,6 +64,8 @@ export interface Ci {
   place_id: string | null;
   owner_team_id: string | null;
   place_name: string | null;
+  /** The place's name in the local language, when it has one (ADR-015). */
+  place_name_local: string | null;
   owner_team_name: string | null;
   created_at: string;
   updated_at: string;
@@ -184,6 +186,15 @@ export interface Place {
   /** The code a person gives a site, unique among sites; null for every other level (ADR-014). */
   site_code: string | null;
   ci_count: number;
+  /** In the local language; sites, buildings and rooms only (ADR-015). */
+  name_local: string | null;
+  /** IANA zone (`Asia/Tokyo`); a site only, as are the fields below. */
+  time_zone: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  postal_code: string | null;
+  address: string | null;
+  address_local: string | null;
   names?: Record<string, string>;
 }
 
@@ -196,6 +207,16 @@ export interface GeoEntry {
 
 export function listCountries(): Promise<GeoEntry[]> {
   return call<GeoEntry[]>('/api/v1/geo/countries');
+}
+
+/** An IANA time zone and the country it belongs to (none for `UTC`). */
+export interface TimeZone {
+  zone: string;
+  country?: string;
+}
+
+export function listTimeZones(): Promise<TimeZone[]> {
+  return call<TimeZone[]>('/api/v1/geo/time-zones');
 }
 
 export function listStates(country: string): Promise<GeoEntry[]> {
@@ -218,19 +239,32 @@ export function listPlaces(): Promise<Place[]> {
   return call<Place[]>('/api/v1/places');
 }
 
-export function createPlace(p: {
-  level: string;
-  name?: string;
-  code?: string;
-  site_code?: string;
-  parent_id?: string | null;
-}): Promise<Place> {
+/** What a person adds to a place beyond its name (ADR-015). `null` or an empty string clears. */
+export interface PlaceDetails {
+  name_local?: string | null;
+  time_zone?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  postal_code?: string | null;
+  address?: string | null;
+  address_local?: string | null;
+}
+
+export function createPlace(
+  p: {
+    level: string;
+    name?: string;
+    code?: string;
+    site_code?: string;
+    parent_id?: string | null;
+  } & PlaceDetails,
+): Promise<Place> {
   return call<Place>('/api/v1/places', sendJson('POST', p));
 }
 
 export function updatePlace(
   id: string,
-  p: { name?: string; parent_id?: string | null; site_code?: string | null },
+  p: { name?: string; parent_id?: string | null; site_code?: string | null } & PlaceDetails,
 ): Promise<Place> {
   return call<Place>(`/api/v1/places/${encodeURIComponent(id)}`, sendJson('PATCH', p));
 }
@@ -331,6 +365,7 @@ export interface ServiceMember {
   name: string;
   lifecycle: string;
   place_name: string | null;
+  place_name_local: string | null;
 }
 
 export function listServices(): Promise<Service[]> {

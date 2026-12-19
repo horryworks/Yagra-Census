@@ -13,6 +13,7 @@ import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
 import { ResultCount, TableSpacer, TableToolbar } from '../components/ui/TableToolbar';
 import { treeRows } from '../components/ui/treeRows';
+import { pickName, useNameMode } from '../lib/nameMode';
 import { placeName } from '../lib/places';
 import { creatableKinds } from '../lib/ciForm';
 import {
@@ -36,6 +37,7 @@ type Load = { state: 'loading' } | { state: 'failed' } | { state: 'ready' };
 
 export function CisPage() {
   const { t, i18n } = useTranslation();
+  const mode = useNameMode();
   const [params, setParams] = useSearchParams();
   const query: CiQuery = useMemo(() => {
     const q: CiQuery = { limit: PAGE_SIZE };
@@ -139,7 +141,7 @@ export function CisPage() {
       key: 'site',
       header: t('cis.columns.site'),
       width: 'minmax(120px, 2fr)',
-      cell: (c) => c.place_name ?? none,
+      cell: (c) => pickName(c.place_name, c.place_name_local, mode) ?? none,
     },
     {
       key: 'owner',
@@ -211,7 +213,7 @@ export function CisPage() {
             {treeRows(places).map(({ node, depth }) => (
               <option key={node.id} value={node.id}>
                 {'\u00a0\u00a0'.repeat(depth)}
-                {placeName(node, i18n.language)}
+                {placeName(node, i18n.language, mode)}
               </option>
             ))}
           </select>

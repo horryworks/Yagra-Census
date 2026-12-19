@@ -10,20 +10,65 @@ import { Field, Fields, FormError, FormFooter } from '../components/ui/Form';
 import { Modal } from '../components/ui/Modal';
 import { subtree, treeRows } from '../components/ui/treeRows';
 import { saveError } from '../lib/ciForm';
-import { choosable, geoName, placeName } from '../lib/places';
+import { useNameMode } from '../lib/nameMode';
+import { choosable, countryOf, geoName, placeName, zonesFor } from '../lib/places';
 import {
   ApiError,
   createPlace,
   listCountries,
   listStates,
+  listTimeZones,
   updatePlace,
   type GeoEntry,
   type Place,
+  type PlaceDetails,
+  type TimeZone,
 } from '../services/api';
 
 /** The levels a person enters, top down. Cloud regions and zones come from observations. */
 const ENTERED_LEVELS = ['region', 'country', 'state', 'site', 'building', 'room'] as const;
 const CODED = new Set(['country', 'state']);
+/** The levels named by a person that also carry a local name (ADR-015). */
+const LOCAL_NAMED = new Set(['site', 'building', 'room']);
+
+/** The detail fields as the form holds them: text, as typed. */
+type DetailText = Record<'name_local' | 'time_zone' | 'latitude' | 'longitude' | 'postal_code' | 'address' | 'address_local', string>;
+
+function detailText(p: Place | undefined): DetailText {
+  const s = (v: string | number | null | undefined) => (v == null ? '' : String(v));
+  return {
+    name_local: s(p?.name_local),
+    time_zone: s(p?.time_zone),
+    latitude: s(p?.latitude),
+    longitude: s(p?.longitude),
+    postal_code: s(p?.postal_code),
+    address: s(p?.address),
+    address_local: s(p?.address_local),
+  };
+}
+
+/** What to send for the fields this level carries; a coordinate that is not a number is named. */
+function detailBody(d: DetailText, site: boolean, named: boolean): PlaceDetails | { bad: 'latitude' | 'longitude' } {
+  const text = (v: string) => v.trim() || null;
+  const num = (v: string) => (v.trim() === '' ? null : Number(v));
+  const out: PlaceDetails = {};
+  if (named) out.name_local = text(d.name_local);
+  if (site) {
+    const latitude = num(d.latitude);
+    const longitude = num(d.longitude);
+    if (latitude !== null && !Number.isFinite(latitude)) return { bad: 'latitude' };
+    if (longitude !== null && !Number.isFinite(longitude)) return { bad: 'longitude' };
+    Object.assign(out, {
+      time_zone: text(d.time_zone),
+      latitude,
+      longitude,
+      postal_code: text(d.postal_code),
+      address: text(d.address),
+      address_local: text(d.address_local),
+    });
+  }
+  return out;
+}
 
 export function PlaceModal({
   places,
@@ -42,6 +87,7 @@ export function PlaceModal({
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
+  const mode = useNameMode();
   const preset = places.find((p) => p.id === parentId);
   const [level, setLevel] = useState<string>(place?.level ?? nextLevel(preset?.level));
   const [name, setName] = useState(place?.name ?? '');
@@ -49,6 +95,9 @@ export function PlaceModal({
   const [siteCode, setSiteCode] = useState(place?.site_code ?? '');
   const [siteCodeError, setSiteCodeError] = useState<string | null>(null);
   const [parent, setParent] = useState(place?.parent_id ?? parentId ?? '');
+  const [details, setDetails] = useState<DetailText>(() => detailText(place));
+  const [detailErrors, setDetailErrors] = useState<Partial<Record<keyof DetailText, string>>>({});
+  const [zones, setZones] = useState<TimeZone[]>([]);
   const [list, setList] = useState<GeoEntry[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
@@ -58,6 +107,10 @@ export function PlaceModal({
   const blocked = place ? subtree(places, place.id) : new Set<string>();
   const coded = !place && CODED.has(level);
   const isSite = (place?.level ?? level) === 'site';
+  const isNamed = LOCAL_NAMED.has(place?.level ?? level);
+  const { near, rest } = zonesFor(zones, countryOf(places, parent || null));
+  const setDetail = (k: keyof DetailText) => (e: { target: { value: string } }) =>
+    setDetails((d) => ({ ...d, [k]: e.target.value }));
   // A state's list is its parent country's.
   const parentCountry = places.find((p) => p.id === parent && p.level === 'country')?.code ?? null;
 
@@ -79,6 +132,22 @@ export function PlaceModal({
     };
   }, [level, parentCountry, t]);
 
+  // The zones are a site's only; read them once one is in the form.
+  useEffect(() => {
+    if (!isSite || zones.length > 0) return;
+    let live = true;
+    listTimeZones()
+      .then((z) => {
+        if (live) setZones(z);
+      })
+      .catch(() => {
+        if (live) setFormError(t('errors.unreachable'));
+      });
+    return () => {
+      live = false;
+    };
+  }, [isSite, zones.length, t]);
+
   const ready = coded ? code !== '' : name.trim() !== '';
 
   const submit = async () => {
@@ -86,18 +155,27 @@ export function PlaceModal({
     setNameError(null);
     setParentError(null);
     setSiteCodeError(null);
+    setDetailErrors({});
     setFormError(null);
+    const body = detailBody(details, isSite, isNamed);
+    if ('bad' in body) {
+      setDetailErrors({ [body.bad]: t('places.notANumber') });
+      setBusy(false);
+      return;
+    }
     try {
       const saved = place
         ? await updatePlace(place.id, {
             ...(CODED.has(place.level) ? {} : { name: name.trim() }),
             ...(isSite ? { site_code: siteCode.trim() || null } : {}),
+            ...body,
             parent_id: parent || null,
           })
         : await createPlace({
             level,
             ...(coded ? { code } : { name: name.trim() }),
             ...(isSite && siteCode.trim() ? { site_code: siteCode.trim() } : {}),
+            ...body,
             parent_id: parent || null,
           });
       onSaved(saved);
@@ -105,6 +183,10 @@ export function PlaceModal({
       const err = saveError(e, t);
       if (e instanceof ApiError && e.field === 'site_code') {
         setSiteCodeError(t(e.code === 'duplicate' ? 'places.siteCodeTaken' : 'places.siteCodeFormat'));
+      } else if (e instanceof ApiError && e.field && e.field in details) {
+        const k = e.field as keyof DetailText;
+        // A missing coordinate is "required"; anything else is the value's shape.
+        setDetailErrors({ [k]: t(e.code === 'required' ? 'places.bothCoordinates' : `places.bad.${k}`) });
       } else if (err.field === 'name') setNameError(err.message);
       else if (e instanceof ApiError && e.field === 'parent_id') setParentError(t('places.badParent'));
       else setFormError(err.message);
@@ -152,7 +234,7 @@ export function PlaceModal({
                 .map(({ node, depth }) => (
                   <option key={node.id} value={node.id}>
                     {'\u00a0\u00a0'.repeat(depth)}
-                    {placeName(node, lang)}
+                    {placeName(node, lang, mode)}
                   </option>
                 ))}
             </select>
@@ -187,7 +269,7 @@ export function PlaceModal({
             </Field>
           ) : (
             !(place && CODED.has(place.level)) && (
-              <Field label={t('cis.columns.name')} error={nameError}>
+              <Field label={isNamed ? t('places.nameEn') : t('cis.columns.name')} error={nameError}>
                 <input
                   className="field"
                   value={name}
@@ -196,6 +278,61 @@ export function PlaceModal({
                 />
               </Field>
             )
+          )}
+          {isNamed && (
+            <Field label={t('places.nameLocal')} error={detailErrors.name_local}>
+              <input className="field" value={details.name_local} maxLength={200} onChange={setDetail('name_local')} />
+            </Field>
+          )}
+          {isSite && (
+            <>
+              <Field label={t('places.postalCode')} error={detailErrors.postal_code}>
+                <input className="field mono" value={details.postal_code} maxLength={20} onChange={setDetail('postal_code')} />
+              </Field>
+              <Field label={t('places.address')} error={detailErrors.address}>
+                <textarea className="field" rows={2} value={details.address} maxLength={500} onChange={setDetail('address')} />
+              </Field>
+              <Field label={t('places.addressLocal')} error={detailErrors.address_local}>
+                <textarea
+                  className="field"
+                  rows={2}
+                  value={details.address_local}
+                  maxLength={500}
+                  onChange={setDetail('address_local')}
+                />
+              </Field>
+              <Field label={t('places.timeZone')} error={detailErrors.time_zone}>
+                <select className="field" value={details.time_zone} onChange={setDetail('time_zone')}>
+                  <option value="">—</option>
+                  {/* A zone saved before the list arrived stays shown. */}
+                  {details.time_zone && !zones.some((z) => z.zone === details.time_zone) && (
+                    <option value={details.time_zone}>{details.time_zone}</option>
+                  )}
+                  {near.length > 0 && (
+                    <optgroup label={t('places.zonesHere')}>
+                      {near.map((z) => (
+                        <option key={z.zone} value={z.zone}>
+                          {z.zone}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  <optgroup label={t('places.zonesAll')}>
+                    {rest.map((z) => (
+                      <option key={z.zone} value={z.zone}>
+                        {z.zone}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              </Field>
+              <Field label={t('places.latitude')} error={detailErrors.latitude}>
+                <input className="field mono" inputMode="decimal" value={details.latitude} onChange={setDetail('latitude')} />
+              </Field>
+              <Field label={t('places.longitude')} error={detailErrors.longitude}>
+                <input className="field mono" inputMode="decimal" value={details.longitude} onChange={setDetail('longitude')} />
+              </Field>
+            </>
           )}
           <FormError error={formError} />
         </Fields>

@@ -276,6 +276,7 @@ struct Member {
     name: String,
     lifecycle: String,
     place_name: Option<String>,
+    place_name_local: Option<String>,
 }
 
 async fn members(
@@ -284,7 +285,8 @@ async fn members(
 ) -> Result<Json<Vec<Member>>, ApiError> {
     one(&st.pool, id, false).await?;
     let rows: Vec<Member> = sqlx::query_as(
-        "SELECT c.id, c.kind, c.name, c.lifecycle, p.name AS place_name \
+        "SELECT c.id, c.kind, c.name, c.lifecycle, p.name AS place_name, \
+           p.name_local AS place_name_local \
          FROM service_members m JOIN config_items c ON c.id = m.ci_id \
          LEFT JOIN places p ON p.id = c.place_id \
          WHERE m.service_id = $1 ORDER BY c.name",

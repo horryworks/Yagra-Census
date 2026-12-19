@@ -5,13 +5,15 @@
 //! list; its name comes from that list and a person does not change it.
 //!
 //! - `GET /places` the whole tree, flat, with how many CIs sit directly in each place.
-//! - `POST /places`, `PATCH /places/{id}` name, parent and a site's site code (ADR-014). Cloud regions and zones come from
+//! - `POST /places`, `PATCH /places/{id}` name, parent, a local name, and a site's site code
+//!   (ADR-014) and location: time zone, position, postal code, address (ADR-015). Cloud regions and zones come from
 //!   observations, so a person may not create those levels.
 //! - `DELETE /places/{id}` removes an empty place: nothing under it, no rack in it, no CI in it.
 //!   Its aliases go with it. An observed cloud place is not removed by a person.
 //! - `GET|POST /places/{id}/aliases`, `DELETE /place-aliases/{id}`.
 //! - `GET /racks`, `POST /racks`.
-//! - `GET /geo/countries`, `GET /geo/countries/{code}/states`: the lists to choose from.
+//! - `GET /geo/countries`, `GET /geo/countries/{code}/states`, `GET /geo/time-zones`: the lists
+//!   to choose from.
 
 use axum::{
     extract::{rejection::JsonRejection, Path, State},
@@ -39,10 +41,15 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/racks", get(racks).post(add_rack))
         .route("/geo/countries", get(countries))
         .route("/geo/countries/:code/states", get(states))
+        .route("/geo/time-zones", get(time_zones))
 }
 
 async fn countries() -> Json<&'static [Entry]> {
     Json(&geo().countries)
+}
+
+async fn time_zones() -> Json<&'static [crate::geo::TimeZone]> {
+    Json(&geo().time_zones)
 }
 
 async fn states(Path(code): Path<String>) -> Result<Json<&'static [Entry]>, ApiError> {
@@ -92,9 +99,180 @@ struct Place {
     /// The code a person gives a site, unique among sites whatever its case (ADR-014); absent
     /// for every other level.
     site_code: Option<String>,
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    details: Details,
 }
 
-const PLACE_COLUMNS: &str = "id, parent_id, level, name, code, site_code";
+/// What a person adds to a place beyond its name (ADR-015): a name in the local language (sites,
+/// buildings, rooms), and where a site is. Every field is optional.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, sqlx::FromRow)]
+struct Details {
+    name_local: Option<String>,
+    /// An IANA zone from the bundled list (`Asia/Tokyo`).
+    time_zone: Option<String>,
+    /// Degrees; both coordinates or neither.
+    latitude: Option<f64>,
+    longitude: Option<f64>,
+    postal_code: Option<String>,
+    /// Free text over several lines, in English and in the local language.
+    address: Option<String>,
+    address_local: Option<String>,
+}
+
+const PLACE_COLUMNS: &str = "id, parent_id, level, name, code, site_code, name_local, time_zone, \
+     latitude, longitude, postal_code, address, address_local";
+
+/// The detail keys a body may carry, for `typed`.
+const DETAIL_KEYS: [&str; 7] = [
+    "name_local",
+    "time_zone",
+    "latitude",
+    "longitude",
+    "postal_code",
+    "address",
+    "address_local",
+];
+
+/// A change to the details: each key absent (keep), `null` or empty (clear), or a value.
+#[derive(Debug, Default, Deserialize)]
+struct DetailsPatch {
+    #[serde(default, deserialize_with = "present")]
+    name_local: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    time_zone: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    latitude: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "present")]
+    longitude: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "present")]
+    postal_code: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    address: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    address_local: Option<Option<String>>,
+}
+
+const POSTAL_CODE_MAX_CHARS: usize = 20;
+const ADDRESS_MAX_CHARS: usize = 500;
+
+/// Text trimmed at both ends, `None` when empty; refused past `max` characters, or across lines
+/// where only one line belongs.
+fn clean_text(
+    raw: &Option<String>,
+    max: usize,
+    lines: bool,
+    field: &'static str,
+) -> Result<Option<String>, ApiError> {
+    let Some(text) = raw.as_deref().map(str::trim).filter(|t| !t.is_empty()) else {
+        return Ok(None);
+    };
+    if text.chars().count() > max || (!lines && text.contains(['\n', '\r'])) {
+        return Err(ApiError::invalid_field("invalid_value", field));
+    }
+    Ok(Some(text.to_owned()))
+}
+
+/// The levels that carry a local name: the ones people name themselves below the country.
+fn takes_local_name(level: &str) -> bool {
+    matches!(level, "site" | "building" | "room")
+}
+
+/// `before` with `patch` applied, checked for a place of `level`. A field that does not belong to
+/// the level is refused only when it would hold a value.
+fn apply_details(before: &Details, level: &str, patch: DetailsPatch) -> Result<Details, ApiError> {
+    let site = level == "site";
+    let text = |cur: &Option<String>,
+                new: Option<Option<String>>,
+                allowed: bool,
+                max: usize,
+                lines: bool,
+                field: &'static str|
+     -> Result<Option<String>, ApiError> {
+        match new {
+            None => Ok(cur.clone()),
+            Some(raw) => {
+                let v = clean_text(&raw, max, lines, field)?;
+                if v.is_some() && !allowed {
+                    return Err(ApiError::invalid_field("unknown_field", field));
+                }
+                Ok(v)
+            }
+        }
+    };
+    let name_local = text(
+        &before.name_local,
+        patch.name_local,
+        takes_local_name(level),
+        super::ledger::NAME_MAX_CHARS,
+        false,
+        "name_local",
+    )?;
+    let time_zone = text(
+        &before.time_zone,
+        patch.time_zone,
+        site,
+        64,
+        false,
+        "time_zone",
+    )?;
+    if let Some(z) = time_zone.as_deref() {
+        if !geo().time_zone_known(z) {
+            return Err(ApiError::invalid_field("invalid_value", "time_zone"));
+        }
+    }
+    let postal_code = text(
+        &before.postal_code,
+        patch.postal_code,
+        site,
+        POSTAL_CODE_MAX_CHARS,
+        false,
+        "postal_code",
+    )?;
+    let address = text(
+        &before.address,
+        patch.address,
+        site,
+        ADDRESS_MAX_CHARS,
+        true,
+        "address",
+    )?;
+    let address_local = text(
+        &before.address_local,
+        patch.address_local,
+        site,
+        ADDRESS_MAX_CHARS,
+        true,
+        "address_local",
+    )?;
+    let coord = |cur: Option<f64>, new: Option<Option<f64>>, limit: f64, field: &'static str| {
+        let v = new.unwrap_or(cur);
+        match v {
+            Some(x) if !x.is_finite() || x.abs() > limit => {
+                Err(ApiError::invalid_field("invalid_value", field))
+            }
+            Some(_) if !site => Err(ApiError::invalid_field("unknown_field", field)),
+            _ => Ok(v),
+        }
+    };
+    let latitude = coord(before.latitude, patch.latitude, 90.0, "latitude")?;
+    let longitude = coord(before.longitude, patch.longitude, 180.0, "longitude")?;
+    // A position is both coordinates; the one missing is named.
+    match (latitude, longitude) {
+        (Some(_), None) => return Err(ApiError::invalid_field("required", "longitude")),
+        (None, Some(_)) => return Err(ApiError::invalid_field("required", "latitude")),
+        _ => {}
+    }
+    Ok(Details {
+        name_local,
+        time_zone,
+        latitude,
+        longitude,
+        postal_code,
+        address,
+        address_local,
+    })
+}
 
 const SITE_CODE_MAX_CHARS: usize = 32;
 
@@ -127,11 +305,11 @@ struct PlaceRow {
 }
 
 async fn list(State(st): State<AppState>) -> Result<Json<Vec<PlaceRow>>, ApiError> {
-    let rows: Vec<PlaceRow> = sqlx::query_as(
-        "SELECT p.id, p.parent_id, p.level, p.name, p.code, p.site_code, \
-           (SELECT count(*) FROM config_items c WHERE c.place_id = p.id) AS ci_count \
-         FROM places p ORDER BY p.name",
-    )
+    let rows: Vec<PlaceRow> = sqlx::query_as(&format!(
+        "SELECT {PLACE_COLUMNS}, \
+               (SELECT count(*) FROM config_items c WHERE c.place_id = p.id) AS ci_count \
+             FROM places p ORDER BY p.name"
+    ))
     .fetch_all(&st.pool)
     .await?;
     let rows = rows
@@ -166,6 +344,8 @@ struct NewPlace {
     site_code: Option<String>,
     #[serde(default)]
     parent_id: Option<Uuid>,
+    #[serde(flatten)]
+    details: DetailsPatch,
 }
 
 /// The parent's level and code (`None` at the top level).
@@ -198,10 +378,12 @@ async fn create(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Place>), ApiError> {
-    let f: NewPlace = typed(
-        body_object(body)?,
-        &["level", "name", "code", "site_code", "parent_id"],
-    )?;
+    let keys = [
+        ["level", "name", "code", "site_code", "parent_id"].as_slice(),
+        &DETAIL_KEYS,
+    ]
+    .concat();
+    let f: NewPlace = typed(body_object(body)?, &keys)?;
     let mut tx = st.pool.begin().await?;
     let parent = parent_info(&mut tx, f.parent_id).await?;
     match parent_allowed(&f.level, parent.as_ref().map(|(l, _)| l.as_str())) {
@@ -240,11 +422,13 @@ async fn create(
         Some(raw) => clean_site_code(raw)?,
         None => None,
     };
+    let details = apply_details(&Details::default(), &f.level, f.details)?;
     // The one unique column this write can collide on.
     let unique_field = if code.is_some() { "code" } else { "site_code" };
     let place: Place = sqlx::query_as(&format!(
-        "INSERT INTO places (id, parent_id, level, name, code, site_code) \
-         VALUES ($1, $2, $3, $4, $5, $6) \
+        "INSERT INTO places (id, parent_id, level, name, code, site_code, name_local, time_zone, \
+           latitude, longitude, postal_code, address, address_local) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
          RETURNING {PLACE_COLUMNS}"
     ))
     .bind(Uuid::now_v7())
@@ -253,6 +437,13 @@ async fn create(
     .bind(&name)
     .bind(&code)
     .bind(&site_code)
+    .bind(&details.name_local)
+    .bind(&details.time_zone)
+    .bind(details.latitude)
+    .bind(details.longitude)
+    .bind(&details.postal_code)
+    .bind(&details.address)
+    .bind(&details.address_local)
     .fetch_one(&mut *tx)
     .await
     .map_err(|e| ApiError::from_write_unique(e, unique_field))?;
@@ -270,6 +461,8 @@ struct PlacePatch {
     /// A string sets the site code; `null` or an empty string clears it.
     #[serde(default, deserialize_with = "present")]
     site_code: Option<Option<String>>,
+    #[serde(flatten)]
+    details: DetailsPatch,
 }
 
 async fn update(
@@ -277,7 +470,8 @@ async fn update(
     Path(id): Path<Uuid>,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<Json<Place>, ApiError> {
-    let f: PlacePatch = typed(body_object(body)?, &["name", "parent_id", "site_code"])?;
+    let keys = [["name", "parent_id", "site_code"].as_slice(), &DETAIL_KEYS].concat();
+    let f: PlacePatch = typed(body_object(body)?, &keys)?;
     let mut tx = st.pool.begin().await?;
     lock_tree(&mut tx, "places").await?;
     let before: Place = sqlx::query_as(&format!(
@@ -310,6 +504,7 @@ async fn update(
             code
         }
     };
+    let details = apply_details(&before.details, &before.level, f.details)?;
     let parent = f.parent_id.unwrap_or(before.parent_id);
     if parent != before.parent_id {
         if parent == Some(id) {
@@ -336,11 +531,17 @@ async fn update(
             return Err(ApiError::invalid_field("invalid_value", "parent_id"));
         }
     }
-    if name == before.name && parent == before.parent_id && site_code == before.site_code {
+    if name == before.name
+        && parent == before.parent_id
+        && site_code == before.site_code
+        && details == before.details
+    {
         return Ok(Json(before));
     }
     let after: Place = sqlx::query_as(&format!(
-        "UPDATE places SET name = $2, parent_id = $3, site_code = $4, updated_at = now() \
+        "UPDATE places SET name = $2, parent_id = $3, site_code = $4, name_local = $5, \
+           time_zone = $6, latitude = $7, longitude = $8, postal_code = $9, address = $10, \
+           address_local = $11, updated_at = now() \
          WHERE id = $1 \
          RETURNING {PLACE_COLUMNS}"
     ))
@@ -348,6 +549,13 @@ async fn update(
     .bind(&name)
     .bind(parent)
     .bind(&site_code)
+    .bind(&details.name_local)
+    .bind(&details.time_zone)
+    .bind(details.latitude)
+    .bind(details.longitude)
+    .bind(&details.postal_code)
+    .bind(&details.address)
+    .bind(&details.address_local)
     .fetch_one(&mut *tx)
     .await
     .map_err(|e| ApiError::from_write_unique(e, "site_code"))?;
@@ -568,6 +776,70 @@ mod tests {
         assert!(clean_site_code("東京").is_err());
         assert!(clean_site_code(&"A".repeat(33)).is_err());
         assert!(clean_site_code(&"A".repeat(32)).is_ok());
+    }
+
+    #[test]
+    fn details_belong_to_their_level_and_hold_their_shape() {
+        let patch = |v: serde_json::Value| -> DetailsPatch { serde_json::from_value(v).unwrap() };
+        let site = apply_details(
+            &Details::default(),
+            "site",
+            patch(serde_json::json!({
+                "name_local": " 東京本社 ", "time_zone": "Asia/Tokyo",
+                "latitude": 35.68, "longitude": 139.76,
+                "address": "1-2-3 Example\nChiyoda-ku", "postal_code": "100-0001"
+            })),
+        )
+        .unwrap();
+        assert_eq!(site.name_local.as_deref(), Some("東京本社"));
+        assert_eq!(site.address.as_deref(), Some("1-2-3 Example\nChiyoda-ku"));
+        // Absent keeps, null or empty clears.
+        let kept = apply_details(&site, "site", patch(serde_json::json!({"address": ""}))).unwrap();
+        assert_eq!(kept.address, None);
+        assert_eq!(kept.time_zone.as_deref(), Some("Asia/Tokyo"));
+
+        let err = |level: &str, v: serde_json::Value| match apply_details(
+            &Details::default(),
+            level,
+            patch(v),
+        ) {
+            Err(ApiError::Invalid { field, .. }) => field.unwrap_or_default(),
+            other => panic!("expected a refusal, got {other:?}"),
+        };
+        assert_eq!(
+            err("site", serde_json::json!({"time_zone": "Mars/Olympus"})),
+            "time_zone"
+        );
+        assert_eq!(
+            err(
+                "site",
+                serde_json::json!({"latitude": 91.0, "longitude": 0.0})
+            ),
+            "latitude"
+        );
+        assert_eq!(
+            err("site", serde_json::json!({"latitude": 35.0})),
+            "longitude"
+        );
+        assert_eq!(
+            err("site", serde_json::json!({"postal_code": "100\n1"})),
+            "postal_code"
+        );
+        // A building has a local name but no address; a region has neither.
+        assert!(apply_details(
+            &Details::default(),
+            "building",
+            patch(serde_json::json!({"name_local": "本館"}))
+        )
+        .is_ok());
+        assert_eq!(
+            err("building", serde_json::json!({"address": "x"})),
+            "address"
+        );
+        assert_eq!(
+            err("region", serde_json::json!({"name_local": "x"})),
+            "name_local"
+        );
     }
 
     #[test]

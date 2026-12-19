@@ -746,3 +746,83 @@ async fn a_site_code_is_unique_among_sites(pool: sqlx::PgPool) {
         .iter()
         .any(|p| p["name"] == "Lab" && p["site_code"] == "TYO-01"));
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs DATABASE_URL"]
+async fn a_site_carries_its_location_and_local_names(pool: sqlx::PgPool) {
+    let post = |body: Value| {
+        let pool = pool.clone();
+        async move { call(&pool, "POST", "/api/v1/places", Some(body)).await }
+    };
+    let (_, apac) = post(json!({"level": "region", "name": "APAC"})).await;
+    let (_, jp) = post(json!({"level": "country", "code": "JP", "parent_id": id(&apac)})).await;
+    let (s, hq) = post(json!({
+        "level": "site", "name": "Tokyo HQ", "name_local": "東京本社", "parent_id": id(&jp),
+        "time_zone": "Asia/Tokyo", "latitude": 35.68, "longitude": 139.76,
+        "postal_code": "100-0001", "address": "1-2-3 Example, Chiyoda-ku",
+        "address_local": "千代田区例 1-2-3"
+    }))
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{hq}");
+    assert_eq!(hq["name_local"], "東京本社");
+    assert_eq!(hq["latitude"], 35.68);
+    assert_eq!(hq["time_zone"], "Asia/Tokyo");
+
+    // A building takes a local name, never an address; the database agrees with the API.
+    let (s, b) = post(json!({
+        "level": "building", "name": "Main", "name_local": "本館", "parent_id": id(&hq)
+    }))
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let (_, v) = post(json!({
+        "level": "building", "name": "Annex", "address": "x", "parent_id": id(&hq)
+    }))
+    .await;
+    assert_eq!(v, json!({"error": "unknown_field", "field": "address"}));
+    let refused = sqlx::query("UPDATE places SET address = 'x' WHERE id = $1::uuid")
+        .bind(id(&b))
+        .execute(&pool)
+        .await;
+    assert!(refused.is_err());
+
+    // Changing one field keeps the others; clearing the position takes both coordinates.
+    let uri = format!("/api/v1/places/{}", id(&hq));
+    let (_, v) = call(
+        &pool,
+        "PATCH",
+        &uri,
+        Some(json!({"postal_code": "100-0002"})),
+    )
+    .await;
+    assert_eq!(v["postal_code"], "100-0002");
+    assert_eq!(v["address_local"], "千代田区例 1-2-3");
+    let (_, v) = call(&pool, "PATCH", &uri, Some(json!({"latitude": null}))).await;
+    assert_eq!(v, json!({"error": "required", "field": "latitude"}));
+    let (s, v) = call(
+        &pool,
+        "PATCH",
+        &uri,
+        Some(json!({"latitude": null, "longitude": null})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["longitude"], Value::Null);
+
+    // The CI list carries the local name beside the English one; the zones are listed.
+    call(
+        &pool,
+        "POST",
+        "/api/v1/cis",
+        Some(json!({"kind": "circuit", "name": "wan-a", "place_id": id(&hq)})),
+    )
+    .await;
+    let (_, page) = call(&pool, "GET", "/api/v1/cis", None).await;
+    assert_eq!(page["items"][0]["place_name"], "Tokyo HQ");
+    assert_eq!(page["items"][0]["place_name_local"], "東京本社");
+    let (_, zones) = call(&pool, "GET", "/api/v1/geo/time-zones", None).await;
+    assert!(zones
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|z| z["zone"] == "Asia/Tokyo" && z["country"] == "JP"));
+}

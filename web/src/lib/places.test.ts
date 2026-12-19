@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
 import type { Place } from '../services/api';
-import { choosable, geoName, placeName } from './places';
+import { choosable, countryOf, geoName, placeName, zonesFor } from './places';
 
 const place = (over: Partial<Place>): Place => ({
   id: 'x',
@@ -11,6 +11,13 @@ const place = (over: Partial<Place>): Place => ({
   code: 'JP-13',
   site_code: null,
   ci_count: 0,
+  name_local: null,
+  time_zone: null,
+  latitude: null,
+  longitude: null,
+  postal_code: null,
+  address: null,
+  address_local: null,
   ...over,
 });
 
@@ -34,5 +41,28 @@ describe('places', () => {
     ];
     const tree = [place({ level: 'country', code: 'JP', name: 'Japan' })];
     expect(choosable(list, tree, 'en').map((e) => e.code)).toEqual(['DE', 'US']);
+  });
+
+  it('reads a named place in the local language only when chosen and present', () => {
+    const hq = place({ level: 'site', name: 'Tokyo HQ', code: null, name_local: '東京本社' });
+    expect(placeName(hq, 'en', 'local')).toBe('東京本社');
+    expect(placeName(hq, 'ja', 'en')).toBe('Tokyo HQ');
+    expect(placeName({ ...hq, name_local: null }, 'en', 'local')).toBe('Tokyo HQ');
+    // A country follows the screen language, whatever the choice.
+    expect(placeName(place({ names: { ja: '東京都' } }), 'ja', 'en')).toBe('東京都');
+  });
+
+  it('finds the country above a place and offers its zones first', () => {
+    const tree = [
+      place({ id: 'jp', level: 'country', code: 'JP', name: 'Japan' }),
+      place({ id: 'tk', level: 'state', code: 'JP-13', parent_id: 'jp' }),
+      place({ id: 'hq', level: 'site', code: null, parent_id: 'tk' }),
+    ];
+    expect(countryOf(tree, 'hq')).toBe('JP');
+    expect(countryOf(tree, null)).toBeNull();
+    const zones = [{ zone: 'UTC' }, { zone: 'Asia/Tokyo', country: 'JP' }, { zone: 'America/New_York', country: 'US' }];
+    const { near, rest } = zonesFor(zones, 'JP');
+    expect(near.map((z) => z.zone)).toEqual(['Asia/Tokyo']);
+    expect(rest.map((z) => z.zone)).toEqual(['America/New_York', 'UTC']);
   });
 });
