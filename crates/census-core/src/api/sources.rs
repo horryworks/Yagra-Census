@@ -54,10 +54,14 @@ struct Run {
     linked: i32,
     created_cis: i32,
     candidates: i32,
+    sites: i32,
+    prefixes: i32,
+    addresses: i32,
+    skipped: i32,
 }
 
 const RUN_COLUMNS: &str = "id, trigger, status, error, error_status, started_at, finished_at, \
-    seen, new_objects, gone, linked, created_cis, candidates";
+    seen, new_objects, gone, linked, created_cis, candidates, sites, prefixes, addresses, skipped";
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
 struct Source {

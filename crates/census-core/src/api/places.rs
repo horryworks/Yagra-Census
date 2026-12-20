@@ -26,7 +26,9 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::ledger::{audit, body_object, clean_name, lock_tree, present, typed};
+use super::owned::{self, SourceRef};
 use super::{ApiError, AppState};
+use crate::domain::PlaceStatus;
 use crate::geo::{country_of_state, geo, Entry};
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -99,6 +101,8 @@ struct Place {
     /// The code a person gives a site, unique among sites whatever its case (ADR-014); absent
     /// for every other level.
     site_code: Option<String>,
+    /// Whether the place is in use (ADR-019).
+    status: String,
     #[serde(flatten)]
     #[sqlx(flatten)]
     details: Details,
@@ -120,8 +124,8 @@ struct Details {
     address_local: Option<String>,
 }
 
-const PLACE_COLUMNS: &str = "id, parent_id, level, name, code, site_code, name_local, time_zone, \
-     latitude, longitude, postal_code, address, address_local";
+const PLACE_COLUMNS: &str = "id, parent_id, level, name, code, site_code, status, name_local, \
+     time_zone, latitude, longitude, postal_code, address, address_local";
 
 /// The detail keys a body may carry, for `typed`.
 const DETAIL_KEYS: [&str; 7] = [
@@ -277,7 +281,7 @@ fn apply_details(before: &Details, level: &str, patch: DetailsPatch) -> Result<D
 const SITE_CODE_MAX_CHARS: usize = 32;
 
 /// A trimmed site code of letters, digits, `-`, `_` and `.`; `None` for an empty one (no code).
-fn clean_site_code(raw: &str) -> Result<Option<String>, ApiError> {
+pub(crate) fn clean_site_code(raw: &str) -> Result<Option<String>, ApiError> {
     let code = raw.trim();
     if code.is_empty() {
         return Ok(None);
@@ -298,6 +302,9 @@ struct PlaceRow {
     #[sqlx(flatten)]
     place: Place,
     ci_count: i64,
+    /// The source that fills the place, if one does (ADR-019).
+    #[sqlx(skip)]
+    source: Option<SourceRef>,
     /// A coded place's name in other languages, from the bundled list (`{"ja": "東京都"}`).
     #[sqlx(skip)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -312,9 +319,11 @@ async fn list(State(st): State<AppState>) -> Result<Json<Vec<PlaceRow>>, ApiErro
     ))
     .fetch_all(&st.pool)
     .await?;
+    let mut sources = owned::sources_of(&st.pool, owned::PLACE).await?;
     let rows = rows
         .into_iter()
         .map(|mut r| {
+            r.source = sources.remove(&r.place.id);
             r.names = r
                 .place
                 .code
@@ -344,8 +353,17 @@ struct NewPlace {
     site_code: Option<String>,
     #[serde(default)]
     parent_id: Option<Uuid>,
+    #[serde(default)]
+    status: Option<String>,
     #[serde(flatten)]
     details: DetailsPatch,
+}
+
+/// A status from the list, or `invalid_value` on `status`.
+fn clean_status(raw: &str) -> Result<String, ApiError> {
+    PlaceStatus::parse(raw)
+        .map(|s| s.as_str().to_owned())
+        .ok_or_else(|| ApiError::invalid_field("invalid_value", "status"))
 }
 
 /// The parent's level and code (`None` at the top level).
@@ -379,7 +397,7 @@ async fn create(
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Place>), ApiError> {
     let keys = [
-        ["level", "name", "code", "site_code", "parent_id"].as_slice(),
+        ["level", "name", "code", "site_code", "parent_id", "status"].as_slice(),
         &DETAIL_KEYS,
     ]
     .concat();
@@ -423,12 +441,16 @@ async fn create(
         None => None,
     };
     let details = apply_details(&Details::default(), &f.level, f.details)?;
+    let status = match f.status.as_deref() {
+        Some(raw) => clean_status(raw)?,
+        None => PlaceStatus::Active.as_str().to_owned(),
+    };
     // The one unique column this write can collide on.
     let unique_field = if code.is_some() { "code" } else { "site_code" };
     let place: Place = sqlx::query_as(&format!(
         "INSERT INTO places (id, parent_id, level, name, code, site_code, name_local, time_zone, \
-           latitude, longitude, postal_code, address, address_local) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
+           latitude, longitude, postal_code, address, address_local, status) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) \
          RETURNING {PLACE_COLUMNS}"
     ))
     .bind(Uuid::now_v7())
@@ -444,6 +466,7 @@ async fn create(
     .bind(&details.postal_code)
     .bind(&details.address)
     .bind(&details.address_local)
+    .bind(&status)
     .fetch_one(&mut *tx)
     .await
     .map_err(|e| ApiError::from_write_unique(e, unique_field))?;
@@ -461,6 +484,8 @@ struct PlacePatch {
     /// A string sets the site code; `null` or an empty string clears it.
     #[serde(default, deserialize_with = "present")]
     site_code: Option<Option<String>>,
+    #[serde(default)]
+    status: Option<String>,
     #[serde(flatten)]
     details: DetailsPatch,
 }
@@ -470,7 +495,11 @@ async fn update(
     Path(id): Path<Uuid>,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<Json<Place>, ApiError> {
-    let keys = [["name", "parent_id", "site_code"].as_slice(), &DETAIL_KEYS].concat();
+    let keys = [
+        ["name", "parent_id", "site_code", "status"].as_slice(),
+        &DETAIL_KEYS,
+    ]
+    .concat();
     let f: PlacePatch = typed(body_object(body)?, &keys)?;
     let mut tx = st.pool.begin().await?;
     lock_tree(&mut tx, "places").await?;
@@ -505,6 +534,24 @@ async fn update(
         }
     };
     let details = apply_details(&before.details, &before.level, f.details)?;
+    let status = match f.status.as_deref() {
+        Some(raw) => clean_status(raw)?,
+        None => before.status.clone(),
+    };
+    // A source that fills the place owns these; the rest stay the ledger's (ADR-019).
+    if owned::is_owned(&mut *tx, owned::PLACE, id).await? {
+        let changed = [
+            ("name", name != before.name),
+            ("time_zone", details.time_zone != before.details.time_zone),
+            ("latitude", details.latitude != before.details.latitude),
+            ("longitude", details.longitude != before.details.longitude),
+            ("address", details.address != before.details.address),
+            ("status", status != before.status),
+        ];
+        if let Some((field, _)) = changed.into_iter().find(|(_, c)| *c) {
+            return Err(owned::refused(field));
+        }
+    }
     let parent = f.parent_id.unwrap_or(before.parent_id);
     if parent != before.parent_id {
         if parent == Some(id) {
@@ -534,6 +581,7 @@ async fn update(
     if name == before.name
         && parent == before.parent_id
         && site_code == before.site_code
+        && status == before.status
         && details == before.details
     {
         return Ok(Json(before));
@@ -541,7 +589,7 @@ async fn update(
     let after: Place = sqlx::query_as(&format!(
         "UPDATE places SET name = $2, parent_id = $3, site_code = $4, name_local = $5, \
            time_zone = $6, latitude = $7, longitude = $8, postal_code = $9, address = $10, \
-           address_local = $11, updated_at = now() \
+           address_local = $11, status = $12, updated_at = now() \
          WHERE id = $1 \
          RETURNING {PLACE_COLUMNS}"
     ))
@@ -556,6 +604,7 @@ async fn update(
     .bind(&details.postal_code)
     .bind(&details.address)
     .bind(&details.address_local)
+    .bind(&status)
     .fetch_one(&mut *tx)
     .await
     .map_err(|e| ApiError::from_write_unique(e, "site_code"))?;
@@ -582,6 +631,9 @@ async fn remove_place(
     if !is_entered(&before.level) {
         return Err(ApiError::invalid_field("place_is_observed", "id"));
     }
+    if owned::is_owned(&mut *tx, owned::PLACE, id).await? {
+        return Err(owned::refused("id"));
+    }
     let (children, racks, cis): (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM places WHERE parent_id = $1), \
                 (SELECT count(*) FROM racks WHERE place_id = $1), \
@@ -600,6 +652,12 @@ async fn remove_place(
             .bind(id)
             .fetch_all(&mut *tx)
             .await?;
+    // A link its source no longer sends goes with it.
+    sqlx::query("DELETE FROM record_links WHERE entity = $1 AND entity_id = $2")
+        .bind(owned::PLACE)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     // The aliases go with the place (ON DELETE CASCADE); the audit entry keeps them.
     sqlx::query("DELETE FROM places WHERE id = $1")
         .bind(id)
@@ -613,7 +671,7 @@ async fn remove_place(
 }
 
 /// The folded form an alias is compared on: case and runs of whitespace do not matter.
-fn match_key(alias: &str) -> String {
+pub(crate) fn match_key(alias: &str) -> String {
     alias
         .split_whitespace()
         .collect::<Vec<_>>()

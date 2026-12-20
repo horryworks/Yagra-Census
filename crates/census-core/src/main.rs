@@ -9,6 +9,7 @@ mod domain;
 mod geo;
 mod healthcheck;
 mod intake;
+mod net;
 
 use anyhow::Context;
 use sqlx::postgres::PgPoolOptions;

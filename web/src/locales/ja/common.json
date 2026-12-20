@@ -38,7 +38,9 @@
       "ledger": "台帳",
       "operations": "運用",
       "intake": "取り込み"
-    }
+    },
+    "network": "ネットワーク",
+    "networkDesc": "プレフィックスと IP アドレス"
   },
   "actions": {
     "add": "+ 登録",
@@ -110,7 +112,8 @@
     "wrong_tier": "サービスを支えられるのは、1 つ下の段だけです。",
     "tier_takes_no_members": "業務サービスには構成アイテムを直接付けません。支えているアプリを通してつながります。",
     "place_is_observed": "この場所は観測元から入るので、ここでは変えられません。",
-    "already_running": "この観測元はいま読み込み中です。"
+    "already_running": "この観測元はいま読み込み中です。",
+    "owned_by_source": "取り込み元が入れている値です。取り込み元の側で直してください。"
   },
   "shell": {
     "breadcrumb": "パンくずリスト",
@@ -265,7 +268,15 @@
       "postal_code": "1 行で、20 文字まで。",
       "address": "500 文字まで。",
       "address_local": "500 文字まで。"
-    }
+    },
+    "status": "状態",
+    "statuses": {
+      "planned": "計画中",
+      "active": "使用中",
+      "retired": "廃止"
+    },
+    "unplaced": "未配置",
+    "placeIt": "木に置く…"
   },
   "levels": {
     "region": "地域",
@@ -343,7 +354,10 @@
     },
     "tokenForUrl": "URL を変えたときは、トークンも入れ直してください。",
     "caCert": "信頼する証明書",
-    "caCertSet": "固定済み"
+    "caCertSet": "固定済み",
+    "foundRecords": "拠点 {{sites}}、プレフィックス {{prefixes}}、アドレス {{addresses}}",
+    "skipped_one": "取り込まず {{count}}",
+    "skipped_other": "取り込まず {{count}}"
   },
   "deliveries": {
     "push": "送られてくる",
@@ -412,5 +426,56 @@
       "person": "人が手で",
       "auto": "自動"
     }
+  },
+  "ipam": {
+    "prefixes": "プレフィックス",
+    "addPrefix": "+ プレフィックス",
+    "addChild": "+ 下のプレフィックス",
+    "addAddress": "+ IP アドレス",
+    "failed": "プレフィックスを読み込めませんでした。",
+    "empty": "プレフィックスはまだありません。",
+    "addressesFailed": "アドレスを読み込めませんでした。",
+    "noAddresses": "このプレフィックスにアドレスはまだありません。",
+    "loading": "読み込み中…",
+    "source": "取り込み元",
+    "enteredHere": "ここで入力",
+    "site": "拠点",
+    "vrf": "VRF",
+    "description": "説明",
+    "parent": "親",
+    "used": "使用",
+    "usedOf": "{{of}} 個中 {{used}} 個",
+    "usedCount_one": "{{n}} 個",
+    "usedCount_other": "{{n}} 個",
+    "addresses": "IP アドレス",
+    "address": "アドレス",
+    "dnsName": "DNS 名",
+    "assignedTo": "割り当て先",
+    "status": "状態",
+    "cidr": "プレフィックス",
+    "prefixStatus": {
+      "container": "コンテナ",
+      "active": "使用中",
+      "reserved": "予約",
+      "deprecated": "廃止予定"
+    },
+    "addressStatus": {
+      "active": "使用中",
+      "reserved": "予約",
+      "deprecated": "廃止予定",
+      "dhcp": "DHCP",
+      "slaac": "SLAAC"
+    },
+    "newPrefix": "プレフィックスの追加",
+    "editPrefix": "プレフィックスの編集",
+    "newAddress": "IP アドレスの追加",
+    "editAddress": "IP アドレスの編集",
+    "cidrFormat": "192.0.2.0/24 のように、ネットワークと長さを書いてください。",
+    "cidrTaken": "このプレフィックスはもう登録されています。",
+    "addressFormat": "192.0.2.10/24 のように書いてください。",
+    "addressTaken": "このアドレスはもう登録されています。",
+    "deleteTitle": "{{name}} を削除しますか？",
+    "deletePrefixConsequence": "プレフィックスを消します。中のアドレスは残ります。",
+    "deleteAddressConsequence": "アドレスを消します。元に戻せません。"
   }
 }

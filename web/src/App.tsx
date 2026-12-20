@@ -5,6 +5,7 @@ import { AppShell } from './components/shell/AppShell';
 import { CiDetailPage } from './pages/CiDetailPage';
 import { CisPage } from './pages/CisPage';
 import { HomePage } from './pages/HomePage';
+import { NetworkPage } from './pages/NetworkPage';
 import { PeoplePage } from './pages/PeoplePage';
 import { PlacesPage } from './pages/PlacesPage';
 import { ReviewPage } from './pages/ReviewPage';
@@ -45,6 +46,7 @@ export function App() {
           <Route path="sites" element={<PlacesPage />} />
           {/* The screen was called Places until 2026-12-19; old links still land on it. */}
           <Route path="places" element={<Navigate to="/sites" replace />} />
+          <Route path="network" element={<NetworkPage />} />
           <Route path="review" element={<ReviewPage />} />
           <Route path="sources" element={<SourcesPage />} />
           <Route path="teams" element={<TeamsPage />} />

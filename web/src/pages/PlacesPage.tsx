@@ -24,6 +24,7 @@ import { Segmented } from '../components/ui/Segmented';
 import {
   addAlias,
   addRack,
+  isOwned,
   listAliases,
   listPlaces,
   listRacks,
@@ -34,7 +35,12 @@ import {
 } from '../services/api';
 import { DeletePlaceModal } from './DeletePlaceModal';
 import { PlaceModal } from './PlaceModal';
+import { RecordSourceTag } from './RecordSource';
 import './TwoPane.css';
+
+/** The tree's row that holds the sites not placed yet; not a place. */
+const UNPLACED = 'unplaced';
+type TreeRow = Place | { id: string; parent_id: null; unplaced: number };
 
 export function PlacesPage() {
   const { t, i18n } = useTranslation();
@@ -63,9 +69,20 @@ export function PlacesPage() {
     };
   }, [attempt]);
 
+  // A site a source sent that matched none here has no parent until a person files it (ADR-019):
+  // the tree shows those under one "Not placed yet" row.
+  const unplaced = places?.filter((p) => p.parent_id === null && p.level === 'site') ?? [];
+  const nodes: TreeRow[] = places
+    ? [
+        ...places.map((p) => ({ ...p, parent_id: p.parent_id ?? (p.level === 'site' ? UNPLACED : null) })),
+        ...(unplaced.length > 0 ? [{ id: UNPLACED, parent_id: null, unplaced: unplaced.length }] : []),
+      ]
+    : [];
   const selectedId = params.get('id') ?? places?.[0]?.id ?? null;
   const selected = places?.find((p) => p.id === selectedId) ?? null;
-  const select = (id: string) => setParams({ id }, { replace: true });
+  const select = (id: string) => {
+    if (id !== UNPLACED) setParams({ id }, { replace: true });
+  };
   const reload = () => setAttempt((a) => a + 1);
 
   const addButton = (
@@ -108,22 +125,34 @@ export function PlacesPage() {
               />
             }
           >
-          <TreeList
+          <TreeList<TreeRow>
             label={t('places.tree')}
             storageKey="census.sites.treeClosed"
-            nodes={places}
+            nodes={nodes}
             selected={selectedId}
             onSelect={select}
-            render={(p) => (
+            render={(p) =>
+              'unplaced' in p ? (
+                <>
+                  <span className="two-pane-grow places-unplaced">{t('places.unplaced')}</span>
+                  <span className="muted">{p.unplaced}</span>
+                </>
+              ) : (
               <>
                 <span className="muted">{t(`levels.${p.level}`)}</span>
                 {p.site_code && <span className="muted mono">{p.site_code}</span>}
                 <span className="two-pane-grow" title={placeName(p, i18n.language, mode)}>
                   {placeName(p, i18n.language, mode)}
                 </span>
+                {isOwned(p) && (
+                  <span className="observed-mark" aria-hidden="true">
+                    ◉
+                  </span>
+                )}
                 {p.ci_count > 0 && <span className="muted">{p.ci_count}</span>}
               </>
-            )}
+              )
+            }
           />
           </Card>
         }
@@ -201,6 +230,31 @@ function PlaceDetail({
   const names = new Map(places.map((p) => [p.id, placeName(p, lang, mode)]));
   const here = racks.filter((r) => under.has(r.place_id));
   const ciCount = places.filter((p) => under.has(p.id)).reduce((n, p) => n + p.ci_count, 0);
+  const owned = isOwned(place);
+  const facts: Fact[] = [
+    { key: 'level', label: t('places.level'), value: t(`levels.${place.level}`) },
+    {
+      key: 'parent',
+      label: t('places.parent'),
+      value: parent ? (
+        placeName(parent, lang, mode)
+      ) : place.level === 'site' ? (
+        <span className="places-unplaced">{t('places.unplaced')}</span>
+      ) : (
+        '—'
+      ),
+    },
+    ...(place.code ? [{ key: 'code', label: t('places.code'), value: <span className="mono">{place.code}</span> }] : []),
+    ...detailFacts(place, t, lang),
+    {
+      key: 'cis',
+      label: t('nav.cis'),
+      value: <Link to={`/cis?place_id=${place.id}`}>{t('places.ciCount', { count: ciCount })}</Link>,
+    },
+  ];
+  // What a source fills sits on a card of its own, under the source's tag (ADR-010, ADR-019).
+  const fromSource = owned ? facts.filter((f) => SOURCE_FIELDS.has(f.key)) : [];
+  const recorded = owned ? facts.filter((f) => !SOURCE_FIELDS.has(f.key)) : facts;
 
   return (
     <div className="two-pane-detail">
@@ -208,29 +262,24 @@ function PlaceDetail({
         title={placeName(place, lang, mode)}
         actions={
           <>
-            <Button type="button" variant="ghost" onClick={onEdit}>
-              {t('actions.edit')}
+            <Button type="button" variant={!parent && place.level === 'site' ? 'primary' : 'ghost'} onClick={onEdit}>
+              {!parent && place.level === 'site' ? t('places.placeIt') : t('actions.edit')}
             </Button>
-            <Button type="button" variant="ghost" onClick={onDelete}>
-              {t('actions.delete')}
-            </Button>
+            {!owned && (
+              <Button type="button" variant="ghost" onClick={onDelete}>
+                {t('actions.delete')}
+              </Button>
+            )}
           </>
         }
       >
-        <Facts
-          items={[
-            { key: 'level', label: t('places.level'), value: t(`levels.${place.level}`) },
-            { key: 'parent', label: t('places.parent'), value: parent ? placeName(parent, lang, mode) : '—' },
-            ...(place.code ? [{ key: 'code', label: t('places.code'), value: <span className="mono">{place.code}</span> }] : []),
-            ...detailFacts(place, t, lang),
-            {
-              key: 'cis',
-              label: t('nav.cis'),
-              value: <Link to={`/cis?place_id=${place.id}`}>{t('places.ciCount', { count: ciCount })}</Link>,
-            },
-          ]}
-        />
+        <Facts items={recorded} />
       </Card>
+      {owned && (
+        <Card title={<RecordSourceTag source={place.source} />}>
+          <Facts items={fromSource} />
+        </Card>
+      )}
       <Aliases place={place} />
       <Card title={t('places.racks')}>
         <AddByName
@@ -369,6 +418,9 @@ export function AddByName({
   );
 }
 
+/** The facts a source fills when one fills the site (ADR-019). */
+const SOURCE_FIELDS = new Set(['name', 'status', 'time_zone', 'address', 'position']);
+
 /** The facts a person adds beyond the name (ADR-014, ADR-015), for the levels that carry them. */
 function detailFacts(place: Place, t: TFunction, lang: string): Fact[] {
   const or = (v: ReactNode) => v || '—';
@@ -383,6 +435,7 @@ function detailFacts(place: Place, t: TFunction, lang: string): Fact[] {
   }
   if (place.level !== 'site') return out;
   out.push(
+    { key: 'status', label: t('places.status'), value: t(`places.statuses.${place.status}`) },
     { key: 'time_zone', label: t('places.timeZone'), value: or(place.time_zone && `${zoneLabel(place.time_zone)} · ${localTime(place.time_zone, lang)}`) },
     { key: 'postal_code', label: t('places.postalCode'), value: or(place.postal_code && <span className="mono">{place.postal_code}</span>) },
     { key: 'address', label: t('places.address'), value: or(place.address && <span className="pre-line">{place.address}</span>) },

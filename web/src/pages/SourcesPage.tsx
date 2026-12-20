@@ -203,6 +203,17 @@ function RunLine({ run, adapter }: { run: SourceRun; adapter: string | null }) {
         review: run.candidates,
         gone: run.gone,
       })}
+      {run.sites + run.prefixes + run.addresses + run.skipped > 0 && (
+        <>
+          {' · '}
+          {t('sources.foundRecords', {
+            sites: run.sites,
+            prefixes: run.prefixes,
+            addresses: run.addresses,
+          })}
+          {run.skipped > 0 && <> · {t('sources.skipped', { count: run.skipped })}</>}
+        </>
+      )}
     </>
   );
 }

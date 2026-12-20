@@ -75,6 +75,7 @@ const KNOWN_CODES = [
   'tier_takes_no_members',
   'place_is_observed',
   'already_running',
+  'owned_by_source',
 ] as const;
 
 /** Where a refused save's message goes: under one field, or on the form's error line. */

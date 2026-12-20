@@ -18,6 +18,9 @@
 
 ### 新機能
 
+- **ネットワーク：プレフィックスと IP アドレス（IPAM の最初の版）。** 台帳のメニューに「ネットワーク」の画面を足しました。左にプレフィックスの木（IPv4 と IPv6。VRF を使っていれば VRF ごと）、右に選んだプレフィックスとその中のアドレスが出ます。プレフィックスの親と、アドレスが入るプレフィックスは、範囲から計算し、保存しません。`GET|POST /api/v1/prefixes`、`PATCH|DELETE /api/v1/prefixes/{id}`（`?status=` で状態を絞る）、`GET|POST /api/v1/ip-addresses`（`?within=<cidr>&vrf=`、`?ci_id=`）、`PATCH|DELETE /api/v1/ip-addresses/{id}`。範囲とアドレスは VRF の中で一意です（`422 duplicate`）。ホスト部が 0 でないプレフィックスは断ります（`cidr` に `422 invalid_value`）。
+- **NetBox から拠点・プレフィックス・IP アドレスを取り込みます。** NetBox の観測元は `dcim/sites`・`ipam/prefixes`・`ipam/ip-addresses` も読みます。NetBox の拠点は、ここで入れた拠点に別名・拠点 ID・名前の順で当てます。当たらない拠点は「未配置」に作り、人が国の下へ置きます。機器のインターフェースに付いたアドレスは、その機器の CI に割り当てます。取り込み元がまだ送ってくるレコードは、取り込み元が入れる欄を変えられません（`422 owned_by_source`）。拠点では名前・状態・タイムゾーン・緯度経度・住所、プレフィックスとアドレスでは全部の欄です。送られなくなったレコードは、また編集できるようになります。取り込みの結果に `sites`・`prefixes`・`addresses`・`skipped` が加わりました。
+- **拠点に状態**（`planned`・`active`・`retired`）が付き、`GET /api/v1/places` は各場所を入れている取り込み元を `source` で返します。
 - **場所を削除できるようにしました。** `DELETE /api/v1/places/{id}`（拠点の画面の「削除」。確認のあと）で、中に何も無い場所を消せます。別名も一緒に消え、元の内容は監査ログに残ります。下に場所・ラック・構成アイテムが残っている場所は `422 place_not_empty` で断り、何が残っているかを `field` で返します。観測で入るクラウドの場所は `422 place_is_observed` です。
 
 - **最初の動く骨組みです。** census-core が `GET /healthz`・`GET /readyz`・`GET /api/v1/about` に答えます。画面には、サーバーとデータベースが応答しているかが出ます。

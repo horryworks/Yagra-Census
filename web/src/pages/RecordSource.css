@@ -1,0 +1,10 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The source tag on a record a source fills (ADR-019). */
+.record-source {
+  white-space: nowrap;
+}
+
+.record-source .observed-mark {
+  font-size: var(--font-xs);
+  color: var(--text-secondary);
+}

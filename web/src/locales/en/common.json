@@ -38,7 +38,9 @@
       "ledger": "Ledger",
       "operations": "Operations",
       "intake": "Intake"
-    }
+    },
+    "network": "Network",
+    "networkDesc": "Prefixes and IP addresses"
   },
   "actions": {
     "add": "+ Add",
@@ -110,7 +112,8 @@
     "wrong_tier": "Only the tier directly below can support a service.",
     "tier_takes_no_members": "A business service reaches its configuration items through the applications that support it.",
     "place_is_observed": "This place comes from a source and cannot be changed here.",
-    "already_running": "This source is being read already."
+    "already_running": "This source is being read already.",
+    "owned_by_source": "A source fills this. Change it there."
   },
   "shell": {
     "breadcrumb": "Breadcrumb",
@@ -265,7 +268,15 @@
       "postal_code": "Up to 20 characters, on one line.",
       "address": "Up to 500 characters.",
       "address_local": "Up to 500 characters."
-    }
+    },
+    "status": "Status",
+    "statuses": {
+      "planned": "Planned",
+      "active": "Active",
+      "retired": "Retired"
+    },
+    "unplaced": "Not placed yet",
+    "placeIt": "Place in tree…"
   },
   "levels": {
     "region": "Region",
@@ -343,7 +354,10 @@
     },
     "tokenForUrl": "Enter the token again for the new URL.",
     "caCert": "Trusted certificate",
-    "caCertSet": "Pinned"
+    "caCertSet": "Pinned",
+    "foundRecords": "{{sites}} sites, {{prefixes}} prefixes, {{addresses}} addresses",
+    "skipped_one": "{{count}} skipped",
+    "skipped_other": "{{count}} skipped"
   },
   "deliveries": {
     "push": "Push",
@@ -412,5 +426,56 @@
       "person": "A person",
       "auto": "Automatically"
     }
+  },
+  "ipam": {
+    "prefixes": "Prefixes",
+    "addPrefix": "+ Prefix",
+    "addChild": "+ Child prefix",
+    "addAddress": "+ IP address",
+    "failed": "Could not load the prefixes.",
+    "empty": "No prefixes yet.",
+    "addressesFailed": "Could not load the addresses.",
+    "noAddresses": "No addresses in this prefix yet.",
+    "loading": "Loading…",
+    "source": "Source",
+    "enteredHere": "Entered here",
+    "site": "Site",
+    "vrf": "VRF",
+    "description": "Description",
+    "parent": "Parent",
+    "used": "Used",
+    "usedOf": "{{used}} of {{of}} addresses",
+    "usedCount_one": "{{n}} address",
+    "usedCount_other": "{{n}} addresses",
+    "addresses": "IP addresses",
+    "address": "Address",
+    "dnsName": "DNS name",
+    "assignedTo": "Assigned to",
+    "status": "Status",
+    "cidr": "Prefix",
+    "prefixStatus": {
+      "container": "Container",
+      "active": "Active",
+      "reserved": "Reserved",
+      "deprecated": "Deprecated"
+    },
+    "addressStatus": {
+      "active": "Active",
+      "reserved": "Reserved",
+      "deprecated": "Deprecated",
+      "dhcp": "DHCP",
+      "slaac": "SLAAC"
+    },
+    "newPrefix": "New prefix",
+    "editPrefix": "Edit prefix",
+    "newAddress": "New IP address",
+    "editAddress": "Edit IP address",
+    "cidrFormat": "Write a network and its length, such as 192.0.2.0/24.",
+    "cidrTaken": "This prefix is already recorded.",
+    "addressFormat": "Write an address, such as 192.0.2.10/24.",
+    "addressTaken": "This address is already recorded.",
+    "deleteTitle": "Delete {{name}}?",
+    "deletePrefixConsequence": "The prefix is removed. The addresses in it stay.",
+    "deleteAddressConsequence": "The address is removed. This cannot be undone."
   }
 }

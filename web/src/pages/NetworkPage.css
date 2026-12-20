@@ -1,0 +1,34 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Network (ADR-019): the prefix tree's rows and the address table's row actions. */
+
+/* How full a prefix is: a short bar at the end of its row. */
+.network-bar {
+  flex: 0 0 40px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: var(--border-color);
+}
+
+.network-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent-color);
+}
+
+.network-bar > span.is-high {
+  background: var(--status-warning);
+}
+
+.network-bar > span.is-full {
+  background: var(--status-critical);
+}
+
+.network-strong {
+  font-weight: 600;
+}
+
+.network-row-actions {
+  display: inline-flex;
+  gap: var(--space-1);
+}

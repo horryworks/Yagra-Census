@@ -200,7 +200,27 @@ export interface Place {
   postal_code: string | null;
   address: string | null;
   address_local: string | null;
+  /** planned, active or retired (ADR-019). */
+  status: PlaceStatus;
+  /** The source that fills it, when one does; its fields are then the source's. */
+  source: RecordSource | null;
   names?: Record<string, string>;
+}
+
+export type PlaceStatus = 'planned' | 'active' | 'retired';
+export const PLACE_STATUSES: readonly PlaceStatus[] = ['planned', 'active', 'retired'];
+
+/** The source behind a record (ADR-019). `gone_at` set: it no longer sends it. */
+export interface RecordSource {
+  id: string;
+  name: string;
+  last_seen: string;
+  gone_at: string | null;
+}
+
+/** Whether a source still fills the record, so that its fields are not a person's to write. */
+export function isOwned(r: { source: RecordSource | null }): boolean {
+  return r.source !== null && r.source.gone_at === null;
 }
 
 /** A country or state in the bundled ISO 3166 list. */
@@ -262,6 +282,7 @@ export function createPlace(
     code?: string;
     site_code?: string;
     parent_id?: string | null;
+    status?: PlaceStatus;
   } & PlaceDetails,
 ): Promise<Place> {
   return call<Place>('/api/v1/places', sendJson('POST', p));
@@ -269,7 +290,7 @@ export function createPlace(
 
 export function updatePlace(
   id: string,
-  p: { name?: string; parent_id?: string | null; site_code?: string | null } & PlaceDetails,
+  p: { name?: string; parent_id?: string | null; site_code?: string | null; status?: PlaceStatus } & PlaceDetails,
 ): Promise<Place> {
   return call<Place>(`/api/v1/places/${encodeURIComponent(id)}`, sendJson('PATCH', p));
 }
@@ -489,6 +510,11 @@ export interface SourceRun {
   linked: number;
   created_cis: number;
   candidates: number;
+  sites: number;
+  prefixes: number;
+  addresses: number;
+  /** Sent but not taken: Census has the record from elsewhere, or it came twice. */
+  skipped: number;
 }
 
 export interface Source {
@@ -570,4 +596,91 @@ export function runSource(id: string): Promise<SourceRun> {
 
 export function listObservations(ciId: string): Promise<Observation[]> {
   return call<Observation[]>(`/api/v1/cis/${encodeURIComponent(ciId)}/observations`);
+}
+
+// --- IPAM (ADR-019) ---
+
+export type PrefixStatus = 'container' | 'active' | 'reserved' | 'deprecated';
+export const PREFIX_STATUSES: readonly PrefixStatus[] = ['container', 'active', 'reserved', 'deprecated'];
+export type AddressStatus = 'active' | 'reserved' | 'deprecated' | 'dhcp' | 'slaac';
+export const ADDRESS_STATUSES: readonly AddressStatus[] = ['active', 'reserved', 'deprecated', 'dhcp', 'slaac'];
+
+export interface Prefix {
+  id: string;
+  /** `192.0.2.0/24`, `2001:db8::/32`. */
+  cidr: string;
+  vrf: string | null;
+  site_id: string | null;
+  site_name: string | null;
+  status: PrefixStatus;
+  description: string | null;
+  /** Addresses in the same VRF it holds, its children's included. */
+  address_count: number;
+  source: RecordSource | null;
+}
+
+export interface PrefixFields {
+  cidr?: string;
+  vrf?: string | null;
+  site_id?: string | null;
+  status?: PrefixStatus;
+  description?: string | null;
+}
+
+export function listPrefixes(): Promise<Prefix[]> {
+  return call<Prefix[]>('/api/v1/prefixes');
+}
+
+export function createPrefix(p: PrefixFields & { cidr: string }): Promise<Prefix> {
+  return call<Prefix>('/api/v1/prefixes', sendJson('POST', p));
+}
+
+export function updatePrefix(id: string, p: PrefixFields): Promise<Prefix> {
+  return call<Prefix>(`/api/v1/prefixes/${encodeURIComponent(id)}`, sendJson('PATCH', p));
+}
+
+export function deletePrefix(id: string): Promise<void> {
+  return send(`/api/v1/prefixes/${encodeURIComponent(id)}`, 'DELETE');
+}
+
+export interface IpAddress {
+  id: string;
+  /** The host alone (`192.0.2.10`); `prefix_length` is its mask. */
+  address: string;
+  prefix_length: number;
+  vrf: string | null;
+  status: AddressStatus;
+  dns_name: string | null;
+  description: string | null;
+  ci_id: string | null;
+  ci_name: string | null;
+  source: RecordSource | null;
+}
+
+export interface AddressFields {
+  /** `192.0.2.10/24`, or the host alone for a whole-address length. */
+  address?: string;
+  vrf?: string | null;
+  status?: AddressStatus;
+  dns_name?: string | null;
+  description?: string | null;
+  ci_id?: string | null;
+}
+
+/** The addresses a prefix holds, in its VRF (`''` for the table without a name). */
+export function listAddressesWithin(cidr: string, vrf: string | null): Promise<IpAddress[]> {
+  const q = new URLSearchParams({ within: cidr, vrf: vrf ?? '' });
+  return call<IpAddress[]>(`/api/v1/ip-addresses?${q}`);
+}
+
+export function createAddress(a: AddressFields & { address: string }): Promise<IpAddress> {
+  return call<IpAddress>('/api/v1/ip-addresses', sendJson('POST', a));
+}
+
+export function updateAddress(id: string, a: AddressFields): Promise<IpAddress> {
+  return call<IpAddress>(`/api/v1/ip-addresses/${encodeURIComponent(id)}`, sendJson('PATCH', a));
+}
+
+export function deleteAddress(id: string): Promise<void> {
+  return send(`/api/v1/ip-addresses/${encodeURIComponent(id)}`, 'DELETE');
 }

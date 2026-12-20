@@ -18,6 +18,8 @@ const place = (over: Partial<Place>): Place => ({
   postal_code: null,
   address: null,
   address_local: null,
+  status: 'active',
+  source: null,
   ...over,
 });
 

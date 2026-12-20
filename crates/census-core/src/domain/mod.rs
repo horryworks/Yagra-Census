@@ -120,6 +120,58 @@ impl Review {
     }
 }
 
+/// A status: a closed list of words the database's CHECK copies (migration 0011, ADR-019).
+macro_rules! status_enum {
+    ($(#[$doc:meta])* $name:ident { $($variant:ident => $text:literal),+ $(,)? }) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        pub(crate) enum $name {
+            $($variant),+
+        }
+
+        impl $name {
+            pub(crate) const ALL: &'static [$name] = &[$($name::$variant),+];
+
+            pub(crate) const fn as_str(self) -> &'static str {
+                match self {
+                    $($name::$variant => $text),+
+                }
+            }
+
+            pub(crate) fn parse(s: &str) -> Option<$name> {
+                $name::ALL.iter().copied().find(|v| v.as_str() == s)
+            }
+        }
+    };
+}
+
+status_enum! {
+    /// Whether a site is in use.
+    PlaceStatus { Planned => "planned", Active => "active", Retired => "retired" }
+}
+
+status_enum! {
+    /// What a prefix is for: a container holds other prefixes; the rest hold addresses.
+    PrefixStatus {
+        Container => "container",
+        Active => "active",
+        Reserved => "reserved",
+        Deprecated => "deprecated",
+    }
+}
+
+status_enum! {
+    /// How an address is used. `dhcp` and `slaac` are handed out by the network itself.
+    AddressStatus {
+        Active => "active",
+        Reserved => "reserved",
+        Deprecated => "deprecated",
+        Dhcp => "dhcp",
+        Slaac => "slaac",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,6 +189,18 @@ mod tests {
         }
         for r in Review::ALL {
             assert_eq!(serde_json::to_value(r).unwrap(), r.as_str());
+        }
+        for s in PlaceStatus::ALL {
+            assert_eq!(PlaceStatus::parse(s.as_str()), Some(*s));
+            assert_eq!(serde_json::to_value(s).unwrap(), s.as_str());
+        }
+        for s in PrefixStatus::ALL {
+            assert_eq!(PrefixStatus::parse(s.as_str()), Some(*s));
+            assert_eq!(serde_json::to_value(s).unwrap(), s.as_str());
+        }
+        for s in AddressStatus::ALL {
+            assert_eq!(AddressStatus::parse(s.as_str()), Some(*s));
+            assert_eq!(serde_json::to_value(s).unwrap(), s.as_str());
         }
         assert_eq!(Kind::parse("interface"), None);
         assert_eq!(Lifecycle::parse("Active"), None);

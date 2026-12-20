@@ -66,3 +66,8 @@
 .pre-line {
   white-space: pre-line;
 }
+
+/* A site a source sent that no one has filed in the tree yet (ADR-019). */
+.places-unplaced {
+  font-weight: 600;
+}

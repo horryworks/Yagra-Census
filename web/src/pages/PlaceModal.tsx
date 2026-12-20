@@ -12,8 +12,11 @@ import { subtree, treeRows } from '../components/ui/treeRows';
 import { saveError } from '../lib/ciForm';
 import { useNameMode } from '../lib/nameMode';
 import { choosable, countryOf, geoName, placeName, zoneLabel, zonesFor } from '../lib/places';
+import { RecordSourceTag } from './RecordSource';
 import {
   ApiError,
+  PLACE_STATUSES,
+  isOwned,
   createPlace,
   listCountries,
   listStates,
@@ -22,6 +25,7 @@ import {
   type GeoEntry,
   type Place,
   type PlaceDetails,
+  type PlaceStatus,
   type TimeZone,
 } from '../services/api';
 
@@ -95,6 +99,10 @@ export function PlaceModal({
   const [siteCode, setSiteCode] = useState(place?.site_code ?? '');
   const [siteCodeError, setSiteCodeError] = useState<string | null>(null);
   const [parent, setParent] = useState(place?.parent_id ?? parentId ?? '');
+  const [status, setStatus] = useState<PlaceStatus>(place?.status ?? 'active');
+  // What a source fills is shown but not a person's to change (ADR-019).
+  const owned = place ? isOwned(place) : false;
+  const bySource = owned && place ? <RecordSourceTag source={place.source} when={false} /> : undefined;
   const [details, setDetails] = useState<DetailText>(() => detailText(place));
   const [detailErrors, setDetailErrors] = useState<Partial<Record<keyof DetailText, string>>>({});
   const [zones, setZones] = useState<TimeZone[]>([]);
@@ -167,7 +175,7 @@ export function PlaceModal({
       const saved = place
         ? await updatePlace(place.id, {
             ...(CODED.has(place.level) ? {} : { name: name.trim() }),
-            ...(isSite ? { site_code: siteCode.trim() || null } : {}),
+            ...(isSite ? { site_code: siteCode.trim() || null, status } : {}),
             ...body,
             parent_id: parent || null,
           })
@@ -175,6 +183,7 @@ export function PlaceModal({
             level,
             ...(coded ? { code } : { name: name.trim() }),
             ...(isSite && siteCode.trim() ? { site_code: siteCode.trim() } : {}),
+            ...(isSite ? { status } : {}),
             ...body,
             parent_id: parent || null,
           });
@@ -269,11 +278,12 @@ export function PlaceModal({
             </Field>
           ) : (
             !(place && CODED.has(place.level)) && (
-              <Field label={isNamed ? t('places.nameEn') : t('cis.columns.name')} error={nameError}>
+              <Field label={isNamed ? t('places.nameEn') : t('cis.columns.name')} error={nameError} action={bySource}>
                 <input
                   className="field"
                   value={name}
                   maxLength={200}
+                  disabled={owned}
                   onChange={(e) => setName(e.target.value)}
                 />
               </Field>
@@ -289,8 +299,29 @@ export function PlaceModal({
               <Field label={t('places.postalCode')} error={detailErrors.postal_code}>
                 <input className="field mono" value={details.postal_code} maxLength={20} onChange={setDetail('postal_code')} />
               </Field>
-              <Field label={t('places.address')} error={detailErrors.address}>
-                <textarea className="field" rows={2} value={details.address} maxLength={500} onChange={setDetail('address')} />
+              <Field label={t('places.status')} action={bySource}>
+                <select
+                  className="field"
+                  value={status}
+                  disabled={owned}
+                  onChange={(e) => setStatus(e.target.value as PlaceStatus)}
+                >
+                  {PLACE_STATUSES.map((s) => (
+                    <option key={s} value={s}>
+                      {t(`places.statuses.${s}`)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label={t('places.address')} error={detailErrors.address} action={bySource}>
+                <textarea
+                  className="field"
+                  rows={2}
+                  value={details.address}
+                  maxLength={500}
+                  disabled={owned}
+                  onChange={setDetail('address')}
+                />
               </Field>
               <Field label={t('places.addressLocal')} error={detailErrors.address_local}>
                 <textarea
@@ -301,8 +332,8 @@ export function PlaceModal({
                   onChange={setDetail('address_local')}
                 />
               </Field>
-              <Field label={t('places.timeZone')} error={detailErrors.time_zone}>
-                <select className="field" value={details.time_zone} onChange={setDetail('time_zone')}>
+              <Field label={t('places.timeZone')} error={detailErrors.time_zone} action={bySource}>
+                <select className="field" value={details.time_zone} disabled={owned} onChange={setDetail('time_zone')}>
                   <option value="">—</option>
                   {/* A zone saved before the list arrived stays shown. */}
                   {details.time_zone && !zones.some((z) => z.zone === details.time_zone) && (
@@ -326,11 +357,23 @@ export function PlaceModal({
                   </optgroup>
                 </select>
               </Field>
-              <Field label={t('places.latitude')} error={detailErrors.latitude}>
-                <input className="field mono" inputMode="decimal" value={details.latitude} onChange={setDetail('latitude')} />
+              <Field label={t('places.latitude')} error={detailErrors.latitude} action={bySource}>
+                <input
+                  className="field mono"
+                  inputMode="decimal"
+                  value={details.latitude}
+                  disabled={owned}
+                  onChange={setDetail('latitude')}
+                />
               </Field>
-              <Field label={t('places.longitude')} error={detailErrors.longitude}>
-                <input className="field mono" inputMode="decimal" value={details.longitude} onChange={setDetail('longitude')} />
+              <Field label={t('places.longitude')} error={detailErrors.longitude} action={bySource}>
+                <input
+                  className="field mono"
+                  inputMode="decimal"
+                  value={details.longitude}
+                  disabled={owned}
+                  onChange={setDetail('longitude')}
+                />
               </Field>
             </>
           )}

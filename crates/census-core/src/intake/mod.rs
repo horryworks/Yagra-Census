@@ -12,6 +12,7 @@
 mod http;
 mod ingest;
 mod netbox;
+mod records;
 pub(crate) mod tls;
 mod yagra;
 
@@ -22,7 +23,7 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::domain::Kind;
+use crate::domain::{AddressStatus, Kind, PlaceStatus, PrefixStatus};
 
 /// One thing a source sees, in the common format (v1). Only `external_id` and `kind` are needed;
 /// a tool sends the facts it has.
@@ -46,6 +47,59 @@ pub(crate) struct Observation {
     pub(crate) place_hint: Option<String>,
     /// The tool's own record, kept as is. Census does not read it.
     pub(crate) raw: Value,
+}
+
+/// A site a source knows (ADR-019), in the common format.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SiteObservation {
+    /// The source's id for it. Never a Census key (ADR-004).
+    pub(crate) external_id: String,
+    pub(crate) name: String,
+    /// Short codes the source gives it, matched against Site IDs.
+    pub(crate) slug: Option<String>,
+    pub(crate) facility: Option<String>,
+    pub(crate) status: PlaceStatus,
+    pub(crate) time_zone: Option<String>,
+    pub(crate) latitude: Option<f64>,
+    pub(crate) longitude: Option<f64>,
+    pub(crate) address: Option<String>,
+}
+
+/// A prefix a source knows, in the common format.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PrefixObservation {
+    pub(crate) external_id: String,
+    /// In the form `net::parse_cidr` gives.
+    pub(crate) cidr: String,
+    pub(crate) vrf: Option<String>,
+    /// The source's id for the site it belongs to (a `SiteObservation::external_id`).
+    pub(crate) site: Option<String>,
+    pub(crate) status: PrefixStatus,
+    pub(crate) description: Option<String>,
+}
+
+/// An IP address a source knows, in the common format.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct AddressObservation {
+    pub(crate) external_id: String,
+    pub(crate) address: IpAddr,
+    pub(crate) prefix_length: u8,
+    pub(crate) vrf: Option<String>,
+    pub(crate) status: AddressStatus,
+    pub(crate) dns_name: Option<String>,
+    pub(crate) description: Option<String>,
+    /// The source's id for the device it is on (an `Observation::external_id`).
+    pub(crate) device: Option<String>,
+}
+
+/// Everything one read of a source found. A kind the adapter does not read is `None`, and
+/// nothing of that kind is marked gone.
+#[derive(Debug, Default)]
+pub(crate) struct Fetched {
+    pub(crate) devices: Vec<Observation>,
+    pub(crate) sites: Option<Vec<SiteObservation>>,
+    pub(crate) prefixes: Option<Vec<PrefixObservation>>,
+    pub(crate) addresses: Option<Vec<AddressObservation>>,
 }
 
 /// Why a read failed, as the code the run records. The remote's own text never leaves here: it
@@ -126,7 +180,7 @@ pub(crate) struct PullTarget {
 /// The adapters, by the name `sources.adapter` holds. The one place that names them.
 pub(crate) const ADAPTERS: [&str; 2] = ["yagra", "netbox"];
 
-async fn fetch(target: &PullTarget) -> Result<Vec<Observation>, FetchError> {
+async fn fetch(target: &PullTarget) -> Result<Fetched, FetchError> {
     let client = http::Client::new(
         &target.url,
         &target.token,
@@ -134,7 +188,10 @@ async fn fetch(target: &PullTarget) -> Result<Vec<Observation>, FetchError> {
         target.ca_cert.as_deref(),
     )?;
     match target.adapter.as_str() {
-        "yagra" => yagra::fetch(&client).await,
+        "yagra" => Ok(Fetched {
+            devices: yagra::fetch(&client).await?,
+            ..Fetched::default()
+        }),
         "netbox" => netbox::fetch(&client).await,
         // The CHECK on `sources.adapter` holds the same list; a row outside it cannot exist.
         _ => Err(FetchError::BadResponse),
@@ -201,19 +258,18 @@ pub(crate) async fn start_run(
 /// Reads the source and records how it went. Never panics the task: every failure ends the run.
 async fn execute(pool: &PgPool, target: &PullTarget, run_id: Uuid) {
     let outcome = match fetch(target).await {
-        Ok(observations) => ingest::ingest(pool, target.id, run_id, &observations)
-            .await
-            .map_err(|e| {
-                tracing::warn!(source = %target.id, error = %e, "intake: ingest failed");
-                ("ingest", None)
-            }),
+        Ok(found) => take_in(pool, target.id, run_id, &found).await.map_err(|e| {
+            tracing::warn!(source = %target.id, error = %e, "intake: ingest failed");
+            ("ingest", None)
+        }),
         Err(e) => Err((e.code(), e.status())),
     };
     let finished = match outcome {
-        Ok(c) => {
+        Ok((c, r)) => {
             sqlx::query(
                 "UPDATE source_runs SET status = 'ok', finished_at = now(), seen = $2, \
-                   new_objects = $3, gone = $4, linked = $5, created_cis = $6, candidates = $7 \
+                   new_objects = $3, gone = $4, linked = $5, created_cis = $6, candidates = $7, \
+                   sites = $8, prefixes = $9, addresses = $10, skipped = $11 \
                  WHERE id = $1",
             )
             .bind(run_id)
@@ -223,6 +279,10 @@ async fn execute(pool: &PgPool, target: &PullTarget, run_id: Uuid) {
             .bind(c.linked)
             .bind(c.created_cis)
             .bind(c.candidates)
+            .bind(r.sites)
+            .bind(r.prefixes)
+            .bind(r.addresses)
+            .bind(r.skipped)
             .execute(pool)
             .await
         }
@@ -242,6 +302,28 @@ async fn execute(pool: &PgPool, target: &PullTarget, run_id: Uuid) {
     if let Err(e) = finished {
         tracing::error!(run = %run_id, error = %e, "intake: could not record the run's end");
     }
+}
+
+/// Takes in one read: sites first (prefixes name them), then prefixes, then devices, then the
+/// addresses (which name the devices' CIs).
+async fn take_in(
+    pool: &PgPool,
+    source_id: Uuid,
+    run_id: Uuid,
+    found: &Fetched,
+) -> Result<(ingest::Counts, records::RecordCounts), crate::api::ApiError> {
+    let mut r = records::RecordCounts::default();
+    if let Some(sites) = &found.sites {
+        records::sites(pool, source_id, sites, &mut r).await?;
+    }
+    if let Some(prefixes) = &found.prefixes {
+        records::prefixes(pool, source_id, prefixes, &mut r).await?;
+    }
+    let c = ingest::ingest(pool, source_id, run_id, &found.devices).await?;
+    if let Some(addresses) = &found.addresses {
+        records::addresses(pool, source_id, addresses, &mut r).await?;
+    }
+    Ok((c, r))
 }
 
 /// How often the scheduler looks for a source that is due.

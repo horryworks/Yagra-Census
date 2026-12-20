@@ -7,11 +7,13 @@ mod cis;
 mod error;
 #[cfg(test)]
 mod intake_flows_test;
+mod ipam;
 mod ledger;
 #[cfg(test)]
 mod ledger_flows_test;
 mod org;
 mod overview;
+mod owned;
 mod places;
 mod services;
 mod sources;
@@ -22,6 +24,7 @@ use tower_http::trace::TraceLayer;
 
 pub(crate) use error::ApiError;
 pub(crate) use ledger::audit_by;
+pub(crate) use places::{clean_site_code, match_key};
 
 #[derive(Clone)]
 pub(crate) struct AppState {
@@ -40,7 +43,8 @@ pub(crate) fn router(state: AppState) -> Router {
                 .merge(org::routes())
                 .merge(services::routes())
                 .merge(overview::routes())
-                .merge(sources::routes()),
+                .merge(sources::routes())
+                .merge(ipam::routes()),
         )
         .layer(TraceLayer::new_for_http())
         .with_state(state)
