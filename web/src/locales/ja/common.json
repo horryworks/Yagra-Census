@@ -43,7 +43,7 @@
     "networkDesc": "プレフィックスと IP アドレス",
     "contracts": "契約とライセンス",
     "contractsDesc": "契約と、それで使えるもの",
-    "renewals": "更新予定",
+    "renewals": "契約の更新",
     "renewalsDesc": "近く終わるものと、その判断"
   },
   "actions": {
