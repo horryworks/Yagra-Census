@@ -891,3 +891,266 @@ async fn netbox_fills_sites_prefixes_and_addresses(pool: sqlx::PgPool) {
     .unwrap();
     assert!(audited >= 7, "{audited}");
 }
+
+/// A Meraki with four organisations: one on co-term, one on per-device licences over two pages,
+/// one on subscriptions, and one whose API is off. Its first call answers 429 once. When `later`
+/// is set, the co-term organisation drops a licence name and moves its end date.
+fn fake_meraki(later: Arc<AtomicBool>, busy_once: Arc<AtomicBool>) -> Router {
+    #[derive(Clone)]
+    struct S {
+        later: Arc<AtomicBool>,
+        busy_once: Arc<AtomicBool>,
+    }
+    fn day(days: i64) -> time::Date {
+        time::OffsetDateTime::now_utc().date() + time::Duration::days(days)
+    }
+    fn iso(days: i64) -> String {
+        let d = day(days);
+        format!("{:04}-{:02}-{:02}", d.year(), u8::from(d.month()), d.day())
+    }
+    async fn orgs(State(s): State<S>, h: HeaderMap) -> Response {
+        if !authorized(&h, "Bearer mk_test") {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        if s.busy_once.swap(false, Ordering::SeqCst) {
+            return (StatusCode::TOO_MANY_REQUESTS, [("Retry-After", "1")]).into_response();
+        }
+        Json(json!([
+            {"id": "1", "name": "corp"}, {"id": "2", "name": "branches"},
+            {"id": "3", "name": "campus"}, {"id": "4", "name": "lab"}
+        ]))
+        .into_response()
+    }
+    async fn overview(
+        State(s): State<S>,
+        axum::extract::Path(org): axum::extract::Path<String>,
+    ) -> Response {
+        match org.as_str() {
+            "1" => {
+                let d = day(if s.later.load(Ordering::SeqCst) {
+                    400
+                } else {
+                    40
+                });
+                let months = [
+                    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
+                    "Dec",
+                ];
+                let text = format!(
+                    "{} {}, {} UTC",
+                    months[u8::from(d.month()) as usize - 1],
+                    d.day(),
+                    d.year()
+                );
+                let counts = if s.later.load(Ordering::SeqCst) {
+                    json!({"MS": 120})
+                } else {
+                    json!({"MS": 100, "wireless": 40})
+                };
+                Json(
+                    json!({"status": "OK", "expirationDate": text, "licensedDeviceCounts": counts}),
+                )
+                .into_response()
+            }
+            "2" => {
+                Json(json!({"status": "OK", "states": {"active": {"count": 3}}})).into_response()
+            }
+            "3" => (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"errors": ["subscription"]})),
+            )
+                .into_response(),
+            _ => StatusCode::NOT_FOUND.into_response(),
+        }
+    }
+    async fn licences(
+        axum::extract::Path(org): axum::extract::Path<String>,
+        Query(q): Query<std::collections::HashMap<String, String>>,
+    ) -> Response {
+        if org != "2" {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        if !q.contains_key("startingAfter") {
+            let link = "<https://elsewhere.example.com/api/v1/organizations/2/licenses?perPage=1000&startingAfter=L2>; rel=next";
+            return (
+                [("Link", link)],
+                Json(json!([
+                    {"licenseType": "MR-ENT", "state": "active", "deviceSerial": "Q2XX-0001", "expirationDate": format!("{}T00:00:00Z", iso(400))},
+                    {"licenseType": "MR-ENT", "state": "unused", "deviceSerial": null}
+                ])),
+            )
+                .into_response();
+        }
+        Json(json!([
+            {"licenseType": "MX64-ENT", "state": "active", "deviceSerial": "Q2XX-0002", "expirationDate": format!("{}T00:00:00Z", iso(500))}
+        ]))
+        .into_response()
+    }
+    async fn subscriptions(Query(q): Query<std::collections::HashMap<String, String>>) -> Response {
+        match q.get("organizationIds[]").map(String::as_str) {
+            Some("3") => Json(json!([{
+                "subscriptionId": "S-100", "name": "Campus switching", "status": "active",
+                "startDate": iso(-165), "endDate": iso(200),
+                "entitlements": [{"sku": "LIC-MS-A", "seats": {"assigned": 5, "available": 3, "limit": 8}}]
+            }]))
+            .into_response(),
+            _ => StatusCode::NOT_FOUND.into_response(),
+        }
+    }
+    Router::new()
+        .route("/api/v1/organizations", get(orgs))
+        .route(
+            "/api/v1/organizations/:org/licenses/overview",
+            get(overview),
+        )
+        .route("/api/v1/organizations/:org/licenses", get(licences))
+        .route(
+            "/api/v1/administered/licensing/subscription/subscriptions",
+            get(subscriptions),
+        )
+        .with_state(S { later, busy_once })
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs DATABASE_URL"]
+async fn meraki_fills_contracts_and_renewals(pool: sqlx::PgPool) {
+    let later = Arc::new(AtomicBool::new(false));
+    let url = serve(fake_meraki(later.clone(), Arc::new(AtomicBool::new(true)))).await;
+    let (s, src) = call(
+        &pool,
+        "POST",
+        "/api/v1/sources",
+        Some(json!({"adapter": "meraki", "name": "Meraki", "url": format!("{url}/api/v1"), "token": "mk_test"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{src}");
+    let src = src["id"].as_str().unwrap().to_owned();
+    let r = run(&pool, &src).await;
+    assert_eq!(r["status"], "ok", "{r}");
+    assert_eq!(
+        (r["contracts"].as_i64(), r["skipped"].as_i64()),
+        (Some(3), Some(1)),
+        "{r}"
+    );
+
+    let (_, list) = call(&pool, "GET", "/api/v1/contracts", None).await;
+    let list = list.as_array().unwrap().clone();
+    assert_eq!(list.len(), 3, "{list:?}");
+    let by = |name: &str| {
+        list.iter()
+            .find(|c| c["name"].as_str().unwrap().contains(name))
+            .unwrap()
+            .clone()
+    };
+    let coterm = by("co-term");
+    assert_eq!(
+        (coterm["kind"].as_str(), coterm["party_name"].as_str()),
+        (Some("license"), Some("Cisco Meraki"))
+    );
+    assert_eq!(
+        (
+            coterm["source_status"].as_str(),
+            coterm["decision"].as_str()
+        ),
+        (Some("OK"), Some("undecided"))
+    );
+    assert_eq!(coterm["source"]["name"], "Meraki");
+    let sub = by("Campus switching");
+    assert_eq!(
+        (sub["kind"].as_str(), sub["reference"].as_str()),
+        (Some("subscription"), Some("S-100"))
+    );
+
+    // Per-device licences: both pages read, counted by type, the soonest end on the contract.
+    let pdl = by("per-device");
+    let (_, detail) = call(
+        &pool,
+        "GET",
+        &format!("/api/v1/contracts/{}", pdl["id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    let ents = detail["entitlements"].as_array().unwrap();
+    assert_eq!(ents.len(), 2, "{ents:?}");
+    let mr = ents.iter().find(|e| e["product"] == "MR-ENT").unwrap();
+    assert_eq!(
+        (
+            mr["quantity"].as_i64(),
+            mr["in_use"].as_i64(),
+            mr["binds_to"].as_str()
+        ),
+        (Some(2), Some(1), Some("ci"))
+    );
+    assert_eq!(detail["ends_on"], mr["ends_on"]);
+
+    // Renewals: three months holds the co-term only; twelve the subscription too.
+    let (_, three) = call(&pool, "GET", "/api/v1/renewals?months=3", None).await;
+    assert_eq!(three.as_array().unwrap().len(), 1, "{three}");
+    let (_, twelve) = call(&pool, "GET", "/api/v1/renewals?months=12", None).await;
+    assert_eq!(twelve.as_array().unwrap().len(), 2, "{twelve}");
+    let (s, _) = call(&pool, "GET", "/api/v1/renewals?months=4", None).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // A person decides; what Meraki fills is not theirs to change.
+    let cid = coterm["id"].as_str().unwrap().to_owned();
+    let (s, c) = call(
+        &pool,
+        "PATCH",
+        &format!("/api/v1/contracts/{cid}"),
+        Some(json!({"decision": "considering", "notice_days": 30, "notes": "Ask for a quote"})),
+    )
+    .await;
+    assert_eq!(
+        (s, c["decision"].as_str(), c["notice_days"].as_i64()),
+        (StatusCode::OK, Some("considering"), Some(30))
+    );
+    let (s, e) = call(
+        &pool,
+        "PATCH",
+        &format!("/api/v1/contracts/{cid}"),
+        Some(json!({"ends_on": "2030-01-01"})),
+    )
+    .await;
+    assert_eq!(
+        (s, e["error"].as_str(), e["field"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("owned_by_source"),
+            Some("ends_on")
+        )
+    );
+    let (s, e) = call(
+        &pool,
+        "PATCH",
+        &format!("/api/v1/contracts/{cid}"),
+        Some(json!({"decision": "maybe"})),
+    )
+    .await;
+    assert_eq!(
+        (s, e["field"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("decision"))
+    );
+
+    // Meraki renews the co-term: the end moves, a licence name leaves; the decision stays.
+    later.store(true, Ordering::SeqCst);
+    let r = run(&pool, &src).await;
+    assert_eq!(r["status"], "ok", "{r}");
+    let (_, detail) = call(&pool, "GET", &format!("/api/v1/contracts/{cid}"), None).await;
+    assert_eq!(detail["decision"], "considering");
+    let ents = detail["entitlements"].as_array().unwrap();
+    assert_eq!(ents.len(), 1);
+    assert_eq!(
+        (ents[0]["product"].as_str(), ents[0]["quantity"].as_i64()),
+        (Some("MS"), Some(120))
+    );
+    let (_, three) = call(&pool, "GET", "/api/v1/renewals?months=3", None).await;
+    assert!(three.as_array().unwrap().is_empty(), "{three}");
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_log WHERE actor = $1 AND entity = 'contract' AND action = 'update'",
+    )
+    .bind(format!("source:{src}"))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audited, 1);
+}

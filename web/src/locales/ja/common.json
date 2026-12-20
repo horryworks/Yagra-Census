@@ -40,7 +40,11 @@
       "intake": "取り込み"
     },
     "network": "ネットワーク",
-    "networkDesc": "プレフィックスと IP アドレス"
+    "networkDesc": "プレフィックスと IP アドレス",
+    "contracts": "契約とライセンス",
+    "contractsDesc": "契約と、それで使えるもの",
+    "renewals": "更新予定",
+    "renewalsDesc": "近く終わるものと、その判断"
   },
   "actions": {
     "add": "+ 登録",
@@ -357,7 +361,9 @@
     "caCertSet": "固定済み",
     "foundRecords": "拠点 {{sites}}、プレフィックス {{prefixes}}、アドレス {{addresses}}",
     "skipped_one": "取り込まず {{count}}",
-    "skipped_other": "取り込まず {{count}}"
+    "skipped_other": "取り込まず {{count}}",
+    "foundContracts_one": "契約 {{count}}",
+    "foundContracts_other": "契約 {{count}}"
   },
   "deliveries": {
     "push": "送られてくる",
@@ -408,7 +414,8 @@
   },
   "adapters": {
     "yagra": "Yagra",
-    "netbox": "NetBox"
+    "netbox": "NetBox",
+    "meraki": "Meraki"
   },
   "observed": {
     "hostname": "ホスト名",
@@ -477,5 +484,82 @@
     "deleteTitle": "{{name}} を削除しますか？",
     "deletePrefixConsequence": "プレフィックスを消します。中のアドレスは残ります。",
     "deleteAddressConsequence": "アドレスを消します。元に戻せません。"
+  },
+  "contracts": {
+    "failed": "契約を読み込めませんでした。",
+    "empty": "契約はまだありません。Meraki などの取り込み元から入ります。",
+    "noneMatch": "当てはまる契約はありません。",
+    "missing": "この契約はありません。",
+    "backToList": "契約の一覧へ",
+    "count_one": "{{count}} 件",
+    "count_other": "{{count}} 件",
+    "kind": "種類",
+    "vendor": "取引先",
+    "endsOn": "終了日",
+    "decision": "判断",
+    "reference": "契約番号",
+    "sourceStatus": "取り込み元の状態",
+    "term": "期間",
+    "recorded": "ここで記録",
+    "team": "担当チーム",
+    "noticeBy": "通知期限",
+    "noticeDays": "解約の通知",
+    "daysBefore": "日前まで",
+    "notes": "メモ",
+    "edit": "契約の編集",
+    "badNotice": "0〜730 の日数を書いてください。",
+    "entitlements": "権利",
+    "noEntitlements": "この契約で使えるものはまだありません。",
+    "product": "製品",
+    "bindsTo": "付く先",
+    "metric": "数え方",
+    "quantity": "数量",
+    "inUse": "使用中",
+    "scope": "範囲",
+    "kinds": {
+      "license": "ライセンス",
+      "subscription": "サブスクリプション",
+      "maintenance": "保守",
+      "support": "サポート",
+      "circuit": "回線",
+      "certificate": "証明書",
+      "domain": "ドメイン名"
+    },
+    "decisions": {
+      "undecided": "未着手",
+      "considering": "検討中",
+      "renew": "更新",
+      "reduce": "減数",
+      "cancel": "解約"
+    },
+    "binds": {
+      "person": "人",
+      "ci": "機器",
+      "pool": "共有のプール"
+    },
+    "metrics": {
+      "users": "人数",
+      "devices": "台数",
+      "cores": "コア数",
+      "sockets": "ソケット数",
+      "vms": "VM 数",
+      "concurrent": "同時接続数",
+      "capacity": "量",
+      "flat": "数えない"
+    }
+  },
+  "renewals": {
+    "failed": "更新予定を読み込めませんでした。",
+    "window": "終了まで",
+    "months_one": "{{count}} か月",
+    "months_other": "{{count}} か月",
+    "left": "残り",
+    "daysLeft_one": "あと {{count}} 日",
+    "daysLeft_other": "あと {{count}} 日",
+    "overdue_one": "{{count}} 日前に終了",
+    "overdue_other": "{{count}} 日前に終了",
+    "decisionFor": "{{name}} の判断",
+    "empty_one": "{{count}} か月以内に終わるものはありません。",
+    "empty_other": "{{count}} か月以内に終わるものはありません。"
   }
 }

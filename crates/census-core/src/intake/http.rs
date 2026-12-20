@@ -14,9 +14,11 @@ use super::{tls, FetchError};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
-/// A 503 is retried this many times, waiting longer each time (Yagra answers 503 when its list
-/// seats are taken).
+/// A 503 or 429 is retried this many times, waiting longer each time (Yagra answers 503 when its
+/// list seats are taken; Meraki answers 429 past ten calls a second).
 const RETRIES: u32 = 3;
+/// The longest a `Retry-After` is waited for; a longer one ends the read as busy.
+const MAX_RETRY_AFTER: u64 = 30;
 /// The most one answer may hold. A page of 1000 devices is a few MB; anything far past that is
 /// not an inventory page, and reading it would only fill memory.
 const MAX_BODY: usize = 64 * 1024 * 1024;
@@ -72,6 +74,51 @@ impl Client {
         path: &str,
         query: &[(&str, String)],
     ) -> Result<Value, FetchError> {
+        let res = self.send(path, query).await?;
+        check(res.status())?;
+        read_json(res).await
+    }
+
+    /// As `get_json`, but an answer of 400, 403 or 404 is `None`: what this account may not read,
+    /// or what this kind of account does not have (Meraki answers so for an organisation whose
+    /// licences are of another model).
+    pub(super) async fn get_json_if_any(
+        &self,
+        path: &str,
+        query: &[(&str, String)],
+    ) -> Result<Option<Value>, FetchError> {
+        let res = self.send(path, query).await?;
+        if matches!(res.status().as_u16(), 400 | 403 | 404) {
+            return Ok(None);
+        }
+        check(res.status())?;
+        read_json(res).await.map(Some)
+    }
+
+    /// As `get_json`, with where the next page starts: the `startingAfter` of the `Link` header's
+    /// `rel=next`. Only that value is taken; the link's own URL is not followed, so the token goes
+    /// only to the URL a person entered.
+    pub(super) async fn get_page(
+        &self,
+        path: &str,
+        query: &[(&str, String)],
+    ) -> Result<(Value, Option<String>), FetchError> {
+        let res = self.send(path, query).await?;
+        check(res.status())?;
+        let next = res
+            .headers()
+            .get(header::LINK)
+            .and_then(|v| v.to_str().ok())
+            .and_then(next_page);
+        Ok((read_json(res).await?, next))
+    }
+
+    /// One GET, retried while the tool is busy: a 503, or a 429 after the wait it names.
+    async fn send(
+        &self,
+        path: &str,
+        query: &[(&str, String)],
+    ) -> Result<reqwest::Response, FetchError> {
         let url = self.base.join(path).map_err(|_| FetchError::BadResponse)?;
         let mut wait = Duration::from_secs(1);
         for attempt in 0..=RETRIES {
@@ -85,21 +132,51 @@ impl Client {
                 .await
                 .map_err(|e| classify(&e))?;
             let status = res.status();
-            if status == StatusCode::SERVICE_UNAVAILABLE && attempt < RETRIES {
-                tokio::time::sleep(wait).await;
+            let busy = status == StatusCode::SERVICE_UNAVAILABLE
+                || status == StatusCode::TOO_MANY_REQUESTS;
+            if busy && attempt < RETRIES {
+                let asked = res
+                    .headers()
+                    .get(header::RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.trim().parse::<u64>().ok())
+                    .map(|s| Duration::from_secs(s.min(MAX_RETRY_AFTER)));
+                tokio::time::sleep(asked.unwrap_or(wait)).await;
                 wait *= 2;
                 continue;
             }
-            if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
-                return Err(FetchError::Auth(status.as_u16()));
-            }
-            if !status.is_success() {
-                return Err(FetchError::Http(status.as_u16()));
-            }
-            return read_json(res).await;
+            return Ok(res);
         }
         Err(FetchError::Http(StatusCode::SERVICE_UNAVAILABLE.as_u16()))
     }
+}
+
+/// A status that ends the read: 401 and 403 are the token's; any other non-2xx is the tool's.
+fn check(status: StatusCode) -> Result<(), FetchError> {
+    if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+        return Err(FetchError::Auth(status.as_u16()));
+    }
+    if !status.is_success() {
+        return Err(FetchError::Http(status.as_u16()));
+    }
+    Ok(())
+}
+
+/// The `startingAfter` of a `Link` header's `rel=next`, if it has one.
+fn next_page(link: &str) -> Option<String> {
+    link.split(',').find_map(|part| {
+        let (target, params) = part.split_once(';')?;
+        let next = params
+            .split(';')
+            .any(|p| matches!(p.trim().replace('"', "").as_str(), "rel=next"));
+        if !next {
+            return None;
+        }
+        let url = Url::parse(target.trim().trim_start_matches('<').trim_end_matches('>')).ok()?;
+        url.query_pairs()
+            .find(|(k, _)| k == "startingAfter")
+            .map(|(_, v)| v.into_owned())
+    })
 }
 
 /// Why a request got no answer, as precisely as the error chain tells: a person can act on "the

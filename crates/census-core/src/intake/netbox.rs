@@ -98,6 +98,7 @@ pub(super) async fn fetch(client: &Client) -> Result<Fetched, FetchError> {
         sites: Some(sites),
         prefixes: Some(prefixes),
         addresses: Some(addresses),
+        ..Fetched::default()
     })
 }
 

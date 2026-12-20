@@ -4,7 +4,7 @@
 //! - `GET /sources`: every source with its counts, its schedule and its last run. A token is
 //!   never returned; `has_token` says one is set. `ca_cert` (a PEM paste) is returned: a
 //!   certificate is public.
-//! - `POST /sources`: a pull source (`adapter` `yagra` or `netbox`, `name`, `url`, `token`,
+//! - `POST /sources`: a pull source (`adapter` `yagra`, `netbox` or `meraki`, `name`, `url`, `token`,
 //!   `interval_hours` or null for "by hand only"). Creating one is the opt-in for its outbound
 //!   connection.
 //! - `PATCH /sources/{id}`: any of those but the adapter, and `enabled`. A blank token keeps the
@@ -58,10 +58,11 @@ struct Run {
     prefixes: i32,
     addresses: i32,
     skipped: i32,
+    contracts: i32,
 }
 
 const RUN_COLUMNS: &str = "id, trigger, status, error, error_status, started_at, finished_at, \
-    seen, new_objects, gone, linked, created_cis, candidates, sites, prefixes, addresses, skipped";
+    seen, new_objects, gone, linked, created_cis, candidates, sites, prefixes, addresses, skipped, contracts";
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
 struct Source {

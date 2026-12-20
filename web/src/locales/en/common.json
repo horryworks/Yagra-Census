@@ -40,7 +40,11 @@
       "intake": "Intake"
     },
     "network": "Network",
-    "networkDesc": "Prefixes and IP addresses"
+    "networkDesc": "Prefixes and IP addresses",
+    "contracts": "Contracts & licences",
+    "contractsDesc": "Contracts and what they entitle",
+    "renewals": "Renewals",
+    "renewalsDesc": "What ends soon, and what to do about it"
   },
   "actions": {
     "add": "+ Add",
@@ -357,7 +361,9 @@
     "caCertSet": "Pinned",
     "foundRecords": "{{sites}} sites, {{prefixes}} prefixes, {{addresses}} addresses",
     "skipped_one": "{{count}} skipped",
-    "skipped_other": "{{count}} skipped"
+    "skipped_other": "{{count}} skipped",
+    "foundContracts_one": "{{count}} contract",
+    "foundContracts_other": "{{count}} contracts"
   },
   "deliveries": {
     "push": "Push",
@@ -408,7 +414,8 @@
   },
   "adapters": {
     "yagra": "Yagra",
-    "netbox": "NetBox"
+    "netbox": "NetBox",
+    "meraki": "Meraki"
   },
   "observed": {
     "hostname": "Host name",
@@ -477,5 +484,82 @@
     "deleteTitle": "Delete {{name}}?",
     "deletePrefixConsequence": "The prefix is removed. The addresses in it stay.",
     "deleteAddressConsequence": "The address is removed. This cannot be undone."
+  },
+  "contracts": {
+    "failed": "Could not load the contracts.",
+    "empty": "No contracts yet. They arrive from a source such as Meraki.",
+    "noneMatch": "No contract matches.",
+    "missing": "This contract does not exist.",
+    "backToList": "Back to contracts",
+    "count_one": "{{count}} contract",
+    "count_other": "{{count}} contracts",
+    "kind": "Kind",
+    "vendor": "Vendor",
+    "endsOn": "Ends",
+    "decision": "Decision",
+    "reference": "Contract number",
+    "sourceStatus": "Status at the source",
+    "term": "Term",
+    "recorded": "Recorded here",
+    "team": "Team",
+    "noticeBy": "Notice by",
+    "noticeDays": "Notice period",
+    "daysBefore": "days before the end",
+    "notes": "Notes",
+    "edit": "Edit contract",
+    "badNotice": "Write a number of days from 0 to 730.",
+    "entitlements": "Entitlements",
+    "noEntitlements": "This contract entitles nothing yet.",
+    "product": "Product",
+    "bindsTo": "Given to",
+    "metric": "Counted on",
+    "quantity": "Quantity",
+    "inUse": "In use",
+    "scope": "Scope",
+    "kinds": {
+      "license": "Licence",
+      "subscription": "Subscription",
+      "maintenance": "Maintenance",
+      "support": "Support",
+      "circuit": "Circuit",
+      "certificate": "Certificate",
+      "domain": "Domain name"
+    },
+    "decisions": {
+      "undecided": "Undecided",
+      "considering": "Considering",
+      "renew": "Renew",
+      "reduce": "Reduce",
+      "cancel": "Cancel"
+    },
+    "binds": {
+      "person": "People",
+      "ci": "Devices",
+      "pool": "Shared pool"
+    },
+    "metrics": {
+      "users": "Users",
+      "devices": "Devices",
+      "cores": "Cores",
+      "sockets": "Sockets",
+      "vms": "VMs",
+      "concurrent": "Concurrent users",
+      "capacity": "Capacity",
+      "flat": "Not counted"
+    }
+  },
+  "renewals": {
+    "failed": "Could not load the renewals.",
+    "window": "Ends within",
+    "months_one": "{{count}} month",
+    "months_other": "{{count}} months",
+    "left": "Left",
+    "daysLeft_one": "{{count}} day left",
+    "daysLeft_other": "{{count}} days left",
+    "overdue_one": "ended {{count}} day ago",
+    "overdue_other": "ended {{count}} days ago",
+    "decisionFor": "Decision for {{name}}",
+    "empty_one": "Nothing ends within {{count}} month.",
+    "empty_other": "Nothing ends within {{count}} months."
   }
 }

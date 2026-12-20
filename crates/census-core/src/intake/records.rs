@@ -17,13 +17,15 @@ use serde::Serialize;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{AddressObservation, PrefixObservation, SiteObservation};
+use super::{AddressObservation, ContractObservation, PrefixObservation, SiteObservation};
 use crate::api::{audit_by, clean_site_code, match_key, ApiError};
 use crate::geo::geo;
 
 const PLACE: &str = "place";
 const PREFIX: &str = "prefix";
 const IP_ADDRESS: &str = "ip_address";
+const CONTRACT: &str = "contract";
+const ENTITLEMENT: &str = "entitlement";
 
 const NAME_MAX: usize = 200;
 const TEXT_MAX: usize = 500;
@@ -35,6 +37,7 @@ pub(super) struct RecordCounts {
     pub(super) sites: i32,
     pub(super) prefixes: i32,
     pub(super) addresses: i32,
+    pub(super) contracts: i32,
     /// Sent but not taken: Census has the same record from elsewhere, or it came twice.
     pub(super) skipped: i32,
 }
@@ -666,6 +669,369 @@ pub(super) async fn addresses(
     }
     mark_gone(&mut tx, source_id, IP_ADDRESS).await?;
     tx.commit().await?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Contracts and entitlements
+// ---------------------------------------------------------------------------------------------
+
+/// A date as the audit entry and the API write it.
+fn iso(d: Option<time::Date>) -> Option<String> {
+    d.map(|d| format!("{:04}-{:02}-{:02}", d.year(), u8::from(d.month()), d.day()))
+}
+
+/// What a source owns of a contract.
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
+struct ContractFields {
+    party_id: Option<Uuid>,
+    name: String,
+    kind: String,
+    reference: Option<String>,
+    starts_on: Option<time::Date>,
+    ends_on: Option<time::Date>,
+    source_status: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ContractAudit<'a> {
+    party_id: Option<Uuid>,
+    name: &'a str,
+    kind: &'a str,
+    reference: Option<&'a str>,
+    starts_on: Option<String>,
+    ends_on: Option<String>,
+    source_status: Option<&'a str>,
+}
+
+impl ContractFields {
+    fn audit(&self) -> ContractAudit<'_> {
+        ContractAudit {
+            party_id: self.party_id,
+            name: &self.name,
+            kind: &self.kind,
+            reference: self.reference.as_deref(),
+            starts_on: iso(self.starts_on),
+            ends_on: iso(self.ends_on),
+            source_status: self.source_status.as_deref(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
+struct EntitlementFields {
+    contract_id: Uuid,
+    product: String,
+    binds_to: String,
+    metric: String,
+    quantity: Option<i32>,
+    in_use: Option<i32>,
+    ends_on: Option<time::Date>,
+    scope: Option<String>,
+}
+
+#[derive(Serialize)]
+struct EntitlementAudit<'a> {
+    contract_id: Uuid,
+    product: &'a str,
+    binds_to: &'a str,
+    metric: &'a str,
+    quantity: Option<i32>,
+    in_use: Option<i32>,
+    ends_on: Option<String>,
+    scope: Option<&'a str>,
+}
+
+impl EntitlementFields {
+    fn audit(&self) -> EntitlementAudit<'_> {
+        EntitlementAudit {
+            contract_id: self.contract_id,
+            product: &self.product,
+            binds_to: &self.binds_to,
+            metric: &self.metric,
+            quantity: self.quantity,
+            in_use: self.in_use,
+            ends_on: iso(self.ends_on),
+            scope: self.scope.as_deref(),
+        }
+    }
+}
+
+fn small(n: Option<i64>) -> Option<i32> {
+    n.map(|n| i32::try_from(n.max(0)).unwrap_or(i32::MAX))
+}
+
+/// The party of this name, made if none has it (parties are unique by name).
+async fn party(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: &str,
+    name: &str,
+) -> Result<Option<Uuid>, ApiError> {
+    let Some(name) = line(&Some(name.to_owned()), NAME_MAX) else {
+        return Ok(None);
+    };
+    let found: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM parties WHERE lower(name) = lower($1)")
+            .bind(&name)
+            .fetch_optional(&mut **tx)
+            .await?;
+    if found.is_some() {
+        return Ok(found);
+    }
+    let id = Uuid::now_v7();
+    sqlx::query("INSERT INTO parties (id, name) VALUES ($1, $2)")
+        .bind(id)
+        .bind(&name)
+        .execute(&mut **tx)
+        .await?;
+    let after = serde_json::json!({ "id": id, "name": name });
+    audit_by(tx, actor, "party", id, "create", None::<&()>, &after).await?;
+    Ok(Some(id))
+}
+
+pub(super) async fn contracts(
+    pool: &PgPool,
+    source_id: Uuid,
+    observations: &[ContractObservation],
+    counts: &mut RecordCounts,
+) -> Result<(), ApiError> {
+    let actor = format!("source:{source_id}");
+    let mut tx = pool.begin().await?;
+    let known = links(&mut tx, source_id, CONTRACT).await?;
+    let known_entitlements = links(&mut tx, source_id, ENTITLEMENT).await?;
+    let mut done: HashSet<&str> = HashSet::new();
+    for o in observations {
+        if !done.insert(o.external_id.as_str()) {
+            continue;
+        }
+        let Some(name) = line(&Some(o.name.clone()), NAME_MAX) else {
+            counts.skipped += 1;
+            continue;
+        };
+        // A start after the end is the source's slip; the end is the date that matters.
+        let starts_on = o.starts_on.filter(|s| o.ends_on.is_none_or(|e| *s <= e));
+        let want = ContractFields {
+            party_id: party(&mut tx, &actor, &o.vendor).await?,
+            name,
+            kind: o.kind.as_str().to_owned(),
+            reference: line(&o.reference, NAME_MAX),
+            starts_on,
+            ends_on: o.ends_on,
+            source_status: line(&o.status, 100),
+        };
+        let before: Option<(Uuid, ContractFields)> = match known.get(&o.external_id) {
+            Some(id) => sqlx::query_as::<_, ContractFields>(
+                "SELECT party_id, name, kind, reference, starts_on, ends_on, source_status \
+                 FROM contracts WHERE id = $1 FOR UPDATE",
+            )
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .map(|b| (*id, b)),
+            None => None,
+        };
+        let id = match before {
+            Some((id, b)) => {
+                if b != want {
+                    sqlx::query(
+                        "UPDATE contracts SET party_id = $2, name = $3, kind = $4, reference = $5, \
+                           starts_on = $6, ends_on = $7, source_status = $8, updated_at = now() \
+                         WHERE id = $1",
+                    )
+                    .bind(id)
+                    .bind(want.party_id)
+                    .bind(&want.name)
+                    .bind(&want.kind)
+                    .bind(&want.reference)
+                    .bind(want.starts_on)
+                    .bind(want.ends_on)
+                    .bind(&want.source_status)
+                    .execute(&mut *tx)
+                    .await?;
+                    audit_by(
+                        &mut tx,
+                        &actor,
+                        "contract",
+                        id,
+                        "update",
+                        Some(&b.audit()),
+                        &want.audit(),
+                    )
+                    .await?;
+                }
+                id
+            }
+            None => {
+                let id = Uuid::now_v7();
+                sqlx::query(
+                    "INSERT INTO contracts (id, party_id, name, kind, reference, starts_on, ends_on, \
+                       source_status) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                )
+                .bind(id)
+                .bind(want.party_id)
+                .bind(&want.name)
+                .bind(&want.kind)
+                .bind(&want.reference)
+                .bind(want.starts_on)
+                .bind(want.ends_on)
+                .bind(&want.source_status)
+                .execute(&mut *tx)
+                .await?;
+                audit_by(
+                    &mut tx,
+                    &actor,
+                    "contract",
+                    id,
+                    "create",
+                    None::<&()>,
+                    &want.audit(),
+                )
+                .await?;
+                id
+            }
+        };
+        seen(&mut tx, source_id, CONTRACT, &o.external_id, id).await?;
+        entitlements(&mut tx, &actor, source_id, id, o, &known_entitlements).await?;
+        counts.contracts += 1;
+    }
+    mark_gone(&mut tx, source_id, CONTRACT).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// A contract's entitlements follow the source: each one it sends is kept up to date, and one
+/// it no longer sends for this contract is removed (nothing of a person's hangs on it yet).
+async fn entitlements(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: &str,
+    source_id: Uuid,
+    contract_id: Uuid,
+    o: &ContractObservation,
+    known: &HashMap<String, Uuid>,
+) -> Result<(), ApiError> {
+    let mut done: HashSet<&str> = HashSet::new();
+    for e in &o.entitlements {
+        if !done.insert(e.external_id.as_str()) {
+            continue;
+        }
+        let Some(product) = line(&Some(e.product.clone()), NAME_MAX) else {
+            continue;
+        };
+        let want = EntitlementFields {
+            contract_id,
+            product,
+            binds_to: e.binds_to.as_str().to_owned(),
+            metric: e.metric.as_str().to_owned(),
+            quantity: small(e.quantity),
+            in_use: small(e.in_use),
+            ends_on: e.ends_on,
+            scope: line(&e.scope, NAME_MAX),
+        };
+        let before: Option<(Uuid, EntitlementFields)> = match known.get(&e.external_id) {
+            Some(id) => sqlx::query_as::<_, EntitlementFields>(
+                "SELECT contract_id, product, binds_to, metric, quantity, in_use, ends_on, scope \
+                 FROM entitlements WHERE id = $1",
+            )
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .map(|b| (*id, b)),
+            None => None,
+        };
+        let id = match before {
+            Some((id, b)) => {
+                if b != want {
+                    sqlx::query(
+                        "UPDATE entitlements SET contract_id = $2, product = $3, binds_to = $4, \
+                           metric = $5, quantity = $6, in_use = $7, ends_on = $8, scope = $9, \
+                           updated_at = now() WHERE id = $1",
+                    )
+                    .bind(id)
+                    .bind(want.contract_id)
+                    .bind(&want.product)
+                    .bind(&want.binds_to)
+                    .bind(&want.metric)
+                    .bind(want.quantity)
+                    .bind(want.in_use)
+                    .bind(want.ends_on)
+                    .bind(&want.scope)
+                    .execute(&mut **tx)
+                    .await?;
+                    audit_by(
+                        tx,
+                        actor,
+                        "entitlement",
+                        id,
+                        "update",
+                        Some(&b.audit()),
+                        &want.audit(),
+                    )
+                    .await?;
+                }
+                id
+            }
+            None => {
+                let id = Uuid::now_v7();
+                sqlx::query(
+                    "INSERT INTO entitlements (id, contract_id, product, binds_to, metric, quantity, \
+                       in_use, ends_on, scope) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                )
+                .bind(id)
+                .bind(want.contract_id)
+                .bind(&want.product)
+                .bind(&want.binds_to)
+                .bind(&want.metric)
+                .bind(want.quantity)
+                .bind(want.in_use)
+                .bind(want.ends_on)
+                .bind(&want.scope)
+                .execute(&mut **tx)
+                .await?;
+                audit_by(
+                    tx,
+                    actor,
+                    "entitlement",
+                    id,
+                    "create",
+                    None::<&()>,
+                    &want.audit(),
+                )
+                .await?;
+                id
+            }
+        };
+        seen(tx, source_id, ENTITLEMENT, &e.external_id, id).await?;
+    }
+    // What this source filled under this contract and did not send now.
+    let stale: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT e.id FROM entitlements e JOIN record_links l \
+           ON l.entity = 'entitlement' AND l.entity_id = e.id \
+         WHERE e.contract_id = $1 AND l.source_id = $2 AND l.last_seen < now()",
+    )
+    .bind(contract_id)
+    .bind(source_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for id in stale {
+        sqlx::query("DELETE FROM record_links WHERE entity = 'entitlement' AND entity_id = $1")
+            .bind(id)
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query("DELETE FROM entitlements WHERE id = $1")
+            .bind(id)
+            .execute(&mut **tx)
+            .await?;
+        audit_by(
+            tx,
+            actor,
+            "entitlement",
+            id,
+            "delete",
+            None::<&()>,
+            &serde_json::Value::Null,
+        )
+        .await?;
+    }
     Ok(())
 }
 

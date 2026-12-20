@@ -131,6 +131,9 @@ macro_rules! status_enum {
         }
 
         impl $name {
+            // Not every vocabulary is parsed or listed outside the tests yet (a source may only
+            // write it); the tests use both to keep the database's CHECK in step.
+            #[allow(dead_code)]
             pub(crate) const ALL: &'static [$name] = &[$($name::$variant),+];
 
             pub(crate) const fn as_str(self) -> &'static str {
@@ -139,6 +142,7 @@ macro_rules! status_enum {
                 }
             }
 
+            #[allow(dead_code)]
             pub(crate) fn parse(s: &str) -> Option<$name> {
                 $name::ALL.iter().copied().find(|v| v.as_str() == s)
             }
@@ -172,6 +176,49 @@ status_enum! {
     }
 }
 
+status_enum! {
+    /// What a contract is for (ADR-021).
+    ContractKind {
+        License => "license",
+        Subscription => "subscription",
+        Maintenance => "maintenance",
+        Support => "support",
+        Circuit => "circuit",
+        Certificate => "certificate",
+        Domain => "domain",
+    }
+}
+
+status_enum! {
+    /// What is to happen at renewal: not looked at yet, being weighed, or decided.
+    Decision {
+        Undecided => "undecided",
+        Considering => "considering",
+        Renew => "renew",
+        Reduce => "reduce",
+        Cancel => "cancel",
+    }
+}
+
+status_enum! {
+    /// Whom an entitlement is given to; a pool is given to nobody in particular.
+    BindsTo { Person => "person", Ci => "ci", Pool => "pool" }
+}
+
+status_enum! {
+    /// What an entitlement is counted on.
+    Metric {
+        Users => "users",
+        Devices => "devices",
+        Cores => "cores",
+        Sockets => "sockets",
+        Vms => "vms",
+        Concurrent => "concurrent",
+        Capacity => "capacity",
+        Flat => "flat",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,6 +243,18 @@ mod tests {
         }
         for s in PrefixStatus::ALL {
             assert_eq!(PrefixStatus::parse(s.as_str()), Some(*s));
+            assert_eq!(serde_json::to_value(s).unwrap(), s.as_str());
+        }
+        for s in ContractKind::ALL {
+            assert_eq!(ContractKind::parse(s.as_str()), Some(*s));
+        }
+        for s in Decision::ALL {
+            assert_eq!(serde_json::to_value(s).unwrap(), s.as_str());
+        }
+        for s in BindsTo::ALL {
+            assert_eq!(serde_json::to_value(s).unwrap(), s.as_str());
+        }
+        for s in Metric::ALL {
             assert_eq!(serde_json::to_value(s).unwrap(), s.as_str());
         }
         for s in AddressStatus::ALL {

@@ -1,0 +1,40 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Contracts & licences and Renewals (ADR-021). */
+
+.contracts-filter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+}
+
+.contracts-filter select.field {
+  width: auto;
+}
+
+.contract-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* How pressing an end date is: a word beside the count, not a colour alone. */
+.renewal-left {
+  white-space: nowrap;
+}
+
+.renewal-left.is-past,
+.renewal-left.is-soon {
+  color: var(--status-critical);
+  font-weight: 600;
+}
+
+.renewal-left.is-near {
+  color: var(--status-warning);
+  font-weight: 600;
+}
+
+.notes {
+  white-space: pre-line;
+}

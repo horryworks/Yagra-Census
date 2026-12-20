@@ -515,6 +515,7 @@ export interface SourceRun {
   addresses: number;
   /** Sent but not taken: Census has the record from elsewhere, or it came twice. */
   skipped: number;
+  contracts: number;
 }
 
 export interface Source {
@@ -683,4 +684,88 @@ export function updateAddress(id: string, a: AddressFields): Promise<IpAddress> 
 
 export function deleteAddress(id: string): Promise<void> {
   return send(`/api/v1/ip-addresses/${encodeURIComponent(id)}`, 'DELETE');
+}
+
+// --- Contracts and licences (ADR-021) ---
+
+export type ContractKind =
+  | 'license'
+  | 'subscription'
+  | 'maintenance'
+  | 'support'
+  | 'circuit'
+  | 'certificate'
+  | 'domain';
+export const CONTRACT_KINDS: readonly ContractKind[] = [
+  'license',
+  'subscription',
+  'maintenance',
+  'support',
+  'circuit',
+  'certificate',
+  'domain',
+];
+export type Decision = 'undecided' | 'considering' | 'renew' | 'reduce' | 'cancel';
+export const DECISIONS: readonly Decision[] = ['undecided', 'considering', 'renew', 'reduce', 'cancel'];
+
+export interface Contract {
+  id: string;
+  name: string;
+  kind: ContractKind;
+  party_id: string | null;
+  party_name: string | null;
+  reference: string | null;
+  /** `YYYY-MM-DD`. */
+  starts_on: string | null;
+  ends_on: string | null;
+  /** What the source says of it, as it says it ("OK", "License Required"). */
+  source_status: string | null;
+  decision: Decision;
+  owner_team_id: string | null;
+  owner_team_name: string | null;
+  /** How many days before the end notice must be given. */
+  notice_days: number | null;
+  notes: string | null;
+  entitlement_count: number;
+  source: RecordSource | null;
+}
+
+export interface Entitlement {
+  id: string;
+  product: string;
+  binds_to: 'person' | 'ci' | 'pool';
+  metric: string;
+  quantity: number | null;
+  in_use: number | null;
+  ends_on: string | null;
+  scope: string | null;
+}
+
+export interface ContractDetail extends Contract {
+  entitlements: Entitlement[];
+}
+
+/** What a person writes on a contract: the meaning, never what its source fills. */
+export interface ContractMeaning {
+  decision?: Decision;
+  owner_team_id?: string | null;
+  notice_days?: number | null;
+  notes?: string | null;
+}
+
+export function listContracts(): Promise<Contract[]> {
+  return call<Contract[]>('/api/v1/contracts');
+}
+
+export function getContract(id: string): Promise<ContractDetail> {
+  return call<ContractDetail>(`/api/v1/contracts/${encodeURIComponent(id)}`);
+}
+
+export function updateContract(id: string, m: ContractMeaning): Promise<Contract> {
+  return call<Contract>(`/api/v1/contracts/${encodeURIComponent(id)}`, sendJson('PATCH', m));
+}
+
+/** Contracts ending within `months` (3, 6 or 12), and those past their end not cancelled. */
+export function listRenewals(months: 3 | 6 | 12): Promise<Contract[]> {
+  return call<Contract[]>(`/api/v1/renewals?months=${months}`);
 }

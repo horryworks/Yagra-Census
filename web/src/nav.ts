@@ -24,6 +24,7 @@ export const NAV: readonly NavGroup[] = [
       { path: '/services', labelKey: 'nav.services', descKey: 'nav.servicesDesc' },
       { path: '/sites', labelKey: 'nav.places', descKey: 'nav.placesDesc' },
       { path: '/network', labelKey: 'nav.network', descKey: 'nav.networkDesc' },
+      { path: '/contracts', labelKey: 'nav.contracts', descKey: 'nav.contractsDesc' },
       { path: '/teams', labelKey: 'nav.teams', descKey: 'nav.teamsDesc' },
       { path: '/people', labelKey: 'nav.people', descKey: 'nav.peopleDesc' },
       { path: '/vendors', labelKey: 'nav.vendors', descKey: 'nav.vendorsDesc' },
@@ -31,7 +32,10 @@ export const NAV: readonly NavGroup[] = [
   },
   {
     labelKey: 'nav.groups.operations',
-    items: [{ path: '/review', labelKey: 'nav.review', descKey: 'nav.reviewDesc' }],
+    items: [
+      { path: '/review', labelKey: 'nav.review', descKey: 'nav.reviewDesc' },
+      { path: '/renewals', labelKey: 'nav.renewals', descKey: 'nav.renewalsDesc' },
+    ],
   },
   {
     labelKey: 'nav.groups.intake',

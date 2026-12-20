@@ -27,7 +27,13 @@ import {
   type SourceRun,
 } from '../services/api';
 
-const ADAPTERS = ['yagra', 'netbox'] as const;
+const ADAPTERS = ['yagra', 'netbox', 'meraki'] as const;
+/** What each tool's address looks like, as a hint in the empty field. */
+const URL_HINT: Record<(typeof ADAPTERS)[number], string> = {
+  yagra: 'https://yagra.example.com',
+  netbox: 'https://netbox.example.com',
+  meraki: 'https://api.meraki.com/api/v1',
+};
 type Adapter = (typeof ADAPTERS)[number];
 const POLL_MS = 2000;
 
@@ -193,29 +199,26 @@ function RunLine({ run, adapter }: { run: SourceRun; adapter: string | null }) {
       </span>
     );
   }
-  return (
-    <>
-      {at} ·{' '}
-      {t('sources.found', {
+  // Each kind of thing the run read says how many; a source that reads no devices (Meraki
+  // licences) says nothing of devices.
+  const parts: string[] = [];
+  if (run.seen > 0 || run.contracts + run.sites + run.prefixes + run.addresses === 0) {
+    parts.push(
+      t('sources.found', {
         seen: run.seen,
         created: run.created_cis,
         linked: run.linked,
         review: run.candidates,
         gone: run.gone,
-      })}
-      {run.sites + run.prefixes + run.addresses + run.skipped > 0 && (
-        <>
-          {' · '}
-          {t('sources.foundRecords', {
-            sites: run.sites,
-            prefixes: run.prefixes,
-            addresses: run.addresses,
-          })}
-          {run.skipped > 0 && <> · {t('sources.skipped', { count: run.skipped })}</>}
-        </>
-      )}
-    </>
-  );
+      }),
+    );
+  }
+  if (run.sites + run.prefixes + run.addresses > 0) {
+    parts.push(t('sources.foundRecords', { sites: run.sites, prefixes: run.prefixes, addresses: run.addresses }));
+  }
+  if (run.contracts > 0) parts.push(t('sources.foundContracts', { count: run.contracts }));
+  if (run.skipped > 0) parts.push(t('sources.skipped', { count: run.skipped }));
+  return <>{[at, ...parts].join(' · ')}</>;
 }
 
 type Draft = { adapter: Adapter; name: string; url: string; token: string; hours: string; caCert: string };
@@ -312,7 +315,7 @@ function SourceModal({ source, onClose, onSaved }: { source?: Source; onClose: (
             <input
               className="field"
               type="url"
-              placeholder={draft.adapter === 'netbox' ? 'https://netbox.example.com' : 'https://yagra.example.com'}
+              placeholder={URL_HINT[draft.adapter]}
               value={draft.url}
               maxLength={500}
               onChange={set('url')}

@@ -4,6 +4,7 @@
 
 mod about;
 mod cis;
+mod contracts;
 mod error;
 #[cfg(test)]
 mod intake_flows_test;
@@ -44,7 +45,8 @@ pub(crate) fn router(state: AppState) -> Router {
                 .merge(services::routes())
                 .merge(overview::routes())
                 .merge(sources::routes())
-                .merge(ipam::routes()),
+                .merge(ipam::routes())
+                .merge(contracts::routes()),
         )
         .layer(TraceLayer::new_for_http())
         .with_state(state)

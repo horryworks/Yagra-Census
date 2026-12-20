@@ -11,6 +11,7 @@
 
 mod http;
 mod ingest;
+mod meraki;
 mod netbox;
 mod records;
 pub(crate) mod tls;
@@ -23,7 +24,9 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::domain::{AddressStatus, Kind, PlaceStatus, PrefixStatus};
+use crate::domain::{
+    AddressStatus, BindsTo, ContractKind, Kind, Metric, PlaceStatus, PrefixStatus,
+};
 
 /// One thing a source sees, in the common format (v1). Only `external_id` and `kind` are needed;
 /// a tool sends the facts it has.
@@ -92,6 +95,34 @@ pub(crate) struct AddressObservation {
     pub(crate) device: Option<String>,
 }
 
+/// A contract a source knows (ADR-021), with what it entitles.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ContractObservation {
+    pub(crate) external_id: String,
+    /// The vendor's name; a party of that name is found or made.
+    pub(crate) vendor: String,
+    pub(crate) name: String,
+    pub(crate) kind: ContractKind,
+    pub(crate) reference: Option<String>,
+    pub(crate) starts_on: Option<time::Date>,
+    pub(crate) ends_on: Option<time::Date>,
+    /// What the source says of it, as it says it.
+    pub(crate) status: Option<String>,
+    pub(crate) entitlements: Vec<EntitlementObservation>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct EntitlementObservation {
+    pub(crate) external_id: String,
+    pub(crate) product: String,
+    pub(crate) binds_to: BindsTo,
+    pub(crate) metric: Metric,
+    pub(crate) quantity: Option<i64>,
+    pub(crate) in_use: Option<i64>,
+    pub(crate) ends_on: Option<time::Date>,
+    pub(crate) scope: Option<String>,
+}
+
 /// Everything one read of a source found. A kind the adapter does not read is `None`, and
 /// nothing of that kind is marked gone.
 #[derive(Debug, Default)]
@@ -100,6 +131,9 @@ pub(crate) struct Fetched {
     pub(crate) sites: Option<Vec<SiteObservation>>,
     pub(crate) prefixes: Option<Vec<PrefixObservation>>,
     pub(crate) addresses: Option<Vec<AddressObservation>>,
+    pub(crate) contracts: Option<Vec<ContractObservation>>,
+    /// Parts of the source it could not read (a Meraki organisation without API access).
+    pub(crate) unread: i32,
 }
 
 /// Why a read failed, as the code the run records. The remote's own text never leaves here: it
@@ -178,7 +212,7 @@ pub(crate) struct PullTarget {
 }
 
 /// The adapters, by the name `sources.adapter` holds. The one place that names them.
-pub(crate) const ADAPTERS: [&str; 2] = ["yagra", "netbox"];
+pub(crate) const ADAPTERS: [&str; 3] = ["yagra", "netbox", "meraki"];
 
 async fn fetch(target: &PullTarget) -> Result<Fetched, FetchError> {
     let client = http::Client::new(
@@ -193,6 +227,7 @@ async fn fetch(target: &PullTarget) -> Result<Fetched, FetchError> {
             ..Fetched::default()
         }),
         "netbox" => netbox::fetch(&client).await,
+        "meraki" => meraki::fetch(&client).await,
         // The CHECK on `sources.adapter` holds the same list; a row outside it cannot exist.
         _ => Err(FetchError::BadResponse),
     }
@@ -269,7 +304,7 @@ async fn execute(pool: &PgPool, target: &PullTarget, run_id: Uuid) {
             sqlx::query(
                 "UPDATE source_runs SET status = 'ok', finished_at = now(), seen = $2, \
                    new_objects = $3, gone = $4, linked = $5, created_cis = $6, candidates = $7, \
-                   sites = $8, prefixes = $9, addresses = $10, skipped = $11 \
+                   sites = $8, prefixes = $9, addresses = $10, skipped = $11, contracts = $12 \
                  WHERE id = $1",
             )
             .bind(run_id)
@@ -283,6 +318,7 @@ async fn execute(pool: &PgPool, target: &PullTarget, run_id: Uuid) {
             .bind(r.prefixes)
             .bind(r.addresses)
             .bind(r.skipped)
+            .bind(r.contracts)
             .execute(pool)
             .await
         }
@@ -312,7 +348,10 @@ async fn take_in(
     run_id: Uuid,
     found: &Fetched,
 ) -> Result<(ingest::Counts, records::RecordCounts), crate::api::ApiError> {
-    let mut r = records::RecordCounts::default();
+    let mut r = records::RecordCounts {
+        skipped: found.unread,
+        ..records::RecordCounts::default()
+    };
     if let Some(sites) = &found.sites {
         records::sites(pool, source_id, sites, &mut r).await?;
     }
@@ -322,6 +361,9 @@ async fn take_in(
     let c = ingest::ingest(pool, source_id, run_id, &found.devices).await?;
     if let Some(addresses) = &found.addresses {
         records::addresses(pool, source_id, addresses, &mut r).await?;
+    }
+    if let Some(contracts) = &found.contracts {
+        records::contracts(pool, source_id, contracts, &mut r).await?;
     }
     Ok((c, r))
 }
