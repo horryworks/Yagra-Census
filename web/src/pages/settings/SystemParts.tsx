@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Settings › System (ADR-022): Census health, Intake defaults, Fields & tags, Outbound
-// connections, Export and About. A card that saves has its own Save; nothing saves by itself.
+// connections, Export, Upgrade and About. A card that saves has its own Save; nothing saves by itself.
 // Someone who may not change a page sees its values and no Save (Yagra ADR-056).
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
@@ -26,6 +26,7 @@ import {
   getHealth,
   getIntakeDefaults,
   getOutboundSettings,
+  getUpgrade,
   listCustomFields,
   listOutbound,
   saveIntakeDefaults,
@@ -38,6 +39,9 @@ import {
   type Health,
   type IntakeDefaults,
   type OutboundSettings,
+  type BuildProfile,
+  type Mechanism,
+  type UpgradeState,
 } from '../../services/api';
 
 /** Loads once (and again on `reload`), with a retry line when the server does not answer. */
@@ -838,5 +842,69 @@ export function AboutPart() {
         ]}
       />
     </Card>
+  );
+}
+
+const PROFILE_KEYS: Record<BuildProfile, string> = {
+  release: 'settings.upgrade.profile.release',
+  dev: 'settings.upgrade.profile.dev',
+  unknown: 'settings.upgrade.profile.unknown',
+};
+
+const MECHANISM_KEYS: Record<Mechanism, string> = {
+  unsupported: 'settings.upgrade.mechanism.unsupported',
+};
+
+/** Settings › Upgrade (ADR-025): what is running. Moving to another version arrives with the sidecar. */
+export function UpgradePart() {
+  const { t } = useTranslation();
+  const [u, , problem] = useLoad<UpgradeState>(getUpgrade);
+  if (problem) return problem;
+  if (!u) return null;
+  const { schema } = u;
+  return (
+    <>
+      <Card title={t('settings.upgrade.title')}>
+        <Facts
+          items={[
+            {
+              key: 'version',
+              label: t('settings.upgrade.version'),
+              value: (
+                <>
+                  v{u.version} <Chip>{t(PROFILE_KEYS[u.build_profile])}</Chip>
+                </>
+              ),
+            },
+            {
+              key: 'commit',
+              label: t('settings.upgrade.commit'),
+              value: <span className="mono">{u.commit}</span>,
+            },
+            {
+              key: 'schema',
+              label: t('settings.upgrade.schema'),
+              value:
+                schema.ahead.length > 0
+                  ? t('settings.upgrade.schemaAhead', {
+                      applied: schema.embedded ?? '—',
+                      count: schema.ahead.length,
+                    })
+                  : (schema.applied ?? '—'),
+            },
+            {
+              key: 'floor',
+              label: t('settings.upgrade.floor'),
+              value: schema.rollback_floor
+                ? t('settings.upgrade.floorFrom', { version: schema.rollback_floor })
+                : t('settings.upgrade.floorAny'),
+            },
+          ]}
+        />
+      </Card>
+      <Card>
+        <EmptyState text={t(MECHANISM_KEYS[u.mechanism])} />
+      </Card>
+    </>
   );
 }

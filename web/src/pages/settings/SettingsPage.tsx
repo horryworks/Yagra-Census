@@ -21,6 +21,7 @@ import {
   HealthPart,
   IntakePart,
   OutboundPart,
+  UpgradePart,
 } from './SystemParts';
 import './Settings.css';
 import '../../components/ui/SubNav.css';
@@ -32,6 +33,7 @@ const WRITE: Record<string, Privilege | null> = {
   fields: 'manage_settings',
   outbound: 'manage_settings',
   export: null,
+  upgrade: null,
   about: null,
   users: 'manage_access',
   roles: null,
@@ -46,6 +48,7 @@ const PARTS: Record<string, () => ReactNode> = {
   fields: () => <FieldsPart />,
   outbound: () => <OutboundPart />,
   export: () => <ExportPart />,
+  upgrade: () => <UpgradePart />,
   about: () => <AboutPart />,
   users: () => <UsersPart />,
   roles: () => <RolesPart />,

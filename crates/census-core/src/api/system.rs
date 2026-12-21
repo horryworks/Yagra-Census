@@ -628,12 +628,9 @@ async fn build(State(st): State<AppState>) -> Result<Json<Build>, ApiError> {
         sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations WHERE success")
             .fetch_one(&st.pool)
             .await?;
-    let commit = std::fs::read_to_string("/etc/census-source-ref")
-        .map(|s| s.trim().to_owned())
-        .unwrap_or_else(|_| "dev".to_owned());
     Ok(Json(Build {
         version: env!("CARGO_PKG_VERSION"),
-        commit,
+        commit: super::upgrade::source_ref(),
         schema,
     }))
 }

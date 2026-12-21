@@ -33,6 +33,7 @@ services:
       dockerfile: docker/census-core.Dockerfile
       args:
         SOURCE_REF: ${SOURCE_REF:-dev}
+        BUILD_PROFILE: ${BUILD_PROFILE:-dev}
     image: census-core:dev
     depends_on:
       postgres: { condition: service_healthy }

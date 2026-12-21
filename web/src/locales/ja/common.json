@@ -752,6 +752,10 @@
         "label": "書き出し",
         "desc": "台帳を丸ごと 1 つのファイルに"
       },
+      "upgrade": {
+        "label": "アップグレード",
+        "desc": "動いている版と、別の版への切り替え"
+      },
       "about": {
         "label": "Census について",
         "desc": "版・ライセンス・同梱のデータ"
@@ -895,6 +899,24 @@
       "schema": "データベースの版",
       "licence": "ライセンス",
       "data": "同梱のデータ"
+    },
+    "upgrade": {
+      "title": "動いている版",
+      "version": "版",
+      "commit": "ビルド元",
+      "schema": "データベースの版",
+      "schemaAhead": "{{applied}}（新しい版の {{count}} 件は読まない）",
+      "floor": "戻せる版",
+      "floorAny": "どのリリースにも",
+      "floorFrom": "v{{version}} 以降",
+      "profile": {
+        "release": "リリース",
+        "dev": "開発版",
+        "unknown": "不明なビルド"
+      },
+      "mechanism": {
+        "unsupported": "この配備は WebUI から上げられません。"
+      }
     },
     "users": {
       "add": "+ 利用者",

@@ -1234,6 +1234,32 @@ export function getBuild(): Promise<Build> {
   return call<Build>('/api/v1/about/build');
 }
 
+/** Whether this deployment can upgrade itself from the WebUI (ADR-025). More states arrive with the sidecar. */
+export const MECHANISMS = ['unsupported'] as const;
+export type Mechanism = (typeof MECHANISMS)[number];
+
+export const BUILD_PROFILES = ['release', 'dev', 'unknown'] as const;
+export type BuildProfile = (typeof BUILD_PROFILES)[number];
+
+export interface UpgradeState {
+  mechanism: Mechanism;
+  version: string;
+  commit: string;
+  build_profile: BuildProfile;
+  schema: {
+    applied: number | null;
+    embedded: number | null;
+    /** Applied migrations this core does not know: only after going back to an older version. */
+    ahead: number[];
+    /** The oldest census-core this database can still run; `null` when any release can. */
+    rollback_floor: string | null;
+  };
+}
+
+export function getUpgrade(): Promise<UpgradeState> {
+  return call<UpgradeState>('/api/v1/system/upgrade');
+}
+
 /** A resource a cloud source sees (ADR-024). Every field is the cloud's. */
 export interface CloudResource {
   /** The observed object's id. */

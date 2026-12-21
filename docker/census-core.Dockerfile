@@ -9,7 +9,11 @@
 FROM rust:1.90-slim-bookworm AS build
 WORKDIR /app
 ARG SOURCE_REF=unknown
-RUN echo "${SOURCE_REF}" > /etc/census-source-ref
+# How the image was made (ADR-025 decision 10): `release` only when /release builds a tag; every
+# other build, including /flashdeploy, is `dev`. The Upgrade page and its post-upgrade check read it.
+ARG BUILD_PROFILE=dev
+RUN echo "${SOURCE_REF}" > /etc/census-source-ref \
+ && echo "${BUILD_PROFILE}" > /etc/census-build-profile
 COPY . .
 RUN --mount=type=cache,target=/app/target \
     --mount=type=cache,target=/usr/local/cargo/registry \
@@ -26,6 +30,7 @@ RUN apt-get update \
 RUN groupadd -r -g 10001 census \
  && useradd -r -u 10001 -g 10001 census
 COPY --from=build /etc/census-source-ref /etc/census-source-ref
+COPY --from=build /etc/census-build-profile /etc/census-build-profile
 COPY --from=build /app/census-core /usr/local/bin/census-core
 USER census
 ENV CENSUS_API_ADDR=0.0.0.0:8180

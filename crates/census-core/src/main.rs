@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Yagra Census core. `main` is start-up only: read the config, open the database, apply the
 //! migrations, serve the API until a shutdown signal arrives. `census-core healthcheck` probes a
-//! running core instead (the container HEALTHCHECK).
+//! running core instead (the container HEALTHCHECK), and `census-core migrations` prints the
+//! embedded migrations as JSON with no database (ADR-025, for planning an upgrade).
 
 mod api;
 mod auth;
@@ -10,6 +11,7 @@ mod domain;
 mod geo;
 mod healthcheck;
 mod intake;
+mod migrate;
 mod net;
 mod settings;
 
@@ -21,6 +23,9 @@ use tracing_subscriber::EnvFilter;
 async fn main() -> anyhow::Result<()> {
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
         std::process::exit(healthcheck::run(config::api_addr_from_env()?));
+    }
+    if std::env::args().nth(1).as_deref() == Some("migrations") {
+        return migrate::print_embedded();
     }
 
     tracing_subscriber::fmt()
@@ -36,10 +41,7 @@ async fn main() -> anyhow::Result<()> {
         .connect(&cfg.database_url)
         .await
         .context("connecting to PostgreSQL (CENSUS_DATABASE_URL)")?;
-    sqlx::migrate!("../../migrations")
-        .run(&pool)
-        .await
-        .context("applying migrations")?;
+    migrate::run(&pool).await.context("applying migrations")?;
 
     auth::ensure_first_admin(&pool)
         .await

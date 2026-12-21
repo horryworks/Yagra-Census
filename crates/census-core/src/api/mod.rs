@@ -27,6 +27,7 @@ mod services;
 mod session;
 mod sources;
 mod system;
+mod upgrade;
 
 use std::sync::Arc;
 
@@ -86,6 +87,7 @@ fn routes(_: &AppState) -> Router<AppState> {
                 .merge(session::routes())
                 .merge(access::routes())
                 .merge(system::routes())
+                .merge(upgrade::routes())
                 .merge(fields::routes())
                 .merge(audit::routes()),
         )

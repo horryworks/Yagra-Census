@@ -752,6 +752,10 @@
         "label": "Export",
         "desc": "The whole ledger as one file"
       },
+      "upgrade": {
+        "label": "Upgrade",
+        "desc": "The running version, and moving to another"
+      },
       "about": {
         "label": "About",
         "desc": "Version, licence and bundled data"
@@ -895,6 +899,24 @@
       "schema": "Database schema",
       "licence": "Licence",
       "data": "Bundled data"
+    },
+    "upgrade": {
+      "title": "Running",
+      "version": "Version",
+      "commit": "Built from",
+      "schema": "Database schema",
+      "schemaAhead": "{{applied}} ({{count}} newer, unread)",
+      "floor": "Can go back to",
+      "floorAny": "Any release",
+      "floorFrom": "v{{version}} or later",
+      "profile": {
+        "release": "Release",
+        "dev": "Development",
+        "unknown": "Unknown build"
+      },
+      "mechanism": {
+        "unsupported": "This deployment cannot upgrade itself from the WebUI."
+      }
     },
     "users": {
       "add": "+ User",

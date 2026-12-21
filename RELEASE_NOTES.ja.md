@@ -20,6 +20,7 @@
 
 ### 新機能
 
+- **設定 › アップグレード** に、動いている版、リリースか開発版か、ビルド元のコミット、データベースの版、このデータベースでどの版まで戻せるかを出します（`GET /api/v1/system/upgrade`、管理者）。WebUI から上げる仕組みはまだ無く、画面はこの配備が自分では上げられないと表示します。`census-core migrations` は、バイナリが持つマイグレーションをデータベース無しで JSON に出します。また census-core は、新しい census-core がマイグレーションしたデータベースでも起動するようになりました。知らないマイグレーションがどれも自分のものより新しい場合に限ります。これで前の版に戻しても、新しい版が書いた物は残ります。
 - **Redfish の取り込み元。** 物理サーバーを BMC（iDRAC、iLO、XClarity など）から直接読みます。読むだけのアカウント 1 つを BMC のアドレスの一覧（`options.username`、`options.hosts`、500 台まで。この取り込み元は URL を持ちません）で共有し、8 台ずつ読みます。各サーバーのメーカー・機種・シリアル（システムに無ければシャーシのもの）・ホスト名を取り込み、ほかで見えている同じサーバーとシリアルでひも付けます。応答しない BMC は飛ばして数に残し、そのサーバーは残します。読み取りが失敗になるのは、1 台も応答しないときだけです。BMC の自己署名の証明書は「信頼する証明書」に何枚でも貼れます。BMC の一覧を変えるときはパスワードを入れ直します。BMC は 1 台ずつ Outbound connections に並びます。
 - 空の Cloud の一覧は、資源がどの取り込み元から届くかを示します（Azure は Microsoft Graph の取り込み元から）。
 - **AWS と Huawei Cloud の取り込み元。** AWS は Config のアグリゲーター（`options.access_key_id`・`region`・`aggregator`。シークレットアクセスキーが取り込み元の秘密。SigV4 で署名）を読み、集めているすべてのアカウントとリージョンの EC2、Auto Scaling、EKS、ECS、Lambda、RDS、DynamoDB、ElastiCache、S3、VPC とサブネット、ロードバランサー、NAT ゲートウェイ、VPN、Transit Gateway、Route 53 のゾーンを、アカウント・リージョン・ゾーン・タグ付きで取り込みます。Huawei Cloud は Config（RMS）を、1 つのアカウント（`options.access_key`・`domain_id`）か、アグリゲーターが集める全アカウント（`aggregator_id`）について読みます（SDK-HMAC-SHA256 で署名）。ECS、Auto Scaling、CCE、FunctionGraph、RDS、GaussDB、DDS、DCS、OBS、VPC とサブネット、ELB、NAT、VPN、Enterprise Router、Direct Connect、DNS のゾーンです。どちらも **Cloud › AWS** と **Cloud › Huawei Cloud** に出ます。

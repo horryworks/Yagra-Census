@@ -56,7 +56,7 @@ pub(crate) fn required(method: &Method, path: &str) -> Need {
             P::ReadAudit
         } else if under("/users") || under("/api-tokens") || under("/settings/authentication") {
             P::ManageAccess
-        } else if under("/export") {
+        } else if under("/export") || under("/system/upgrade") {
             P::ManageSettings
         } else {
             P::Read
@@ -226,6 +226,10 @@ mod tests {
         assert_eq!(required(&g, "/audit"), p(Privilege::ReadAudit));
         assert_eq!(required(&g, "/audit.csv"), p(Privilege::ReadAudit));
         assert_eq!(required(&g, "/export/ledger"), p(Privilege::ManageSettings));
+        assert_eq!(
+            required(&g, "/system/upgrade"),
+            p(Privilege::ManageSettings)
+        );
         // A route nobody listed is still guarded as a ledger write.
         assert_eq!(
             required(&Method::DELETE, "/something-new"),
