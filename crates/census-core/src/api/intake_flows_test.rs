@@ -1625,3 +1625,240 @@ async fn gcp_fills_cloud_resources(pool: sqlx::PgPool) {
     .await;
     assert_eq!(ci["kind"], "cloud_resource", "{ci}");
 }
+
+/// An observed object's id, host name, serials and address, as the vCenter test reads them.
+type SeenHost = (String, Option<String>, Vec<String>, Option<String>);
+
+/// A fake vCenter: a session from basic auth, one host (VI/JSON answers its hardware), two VMs on
+/// it, one of them without VMware Tools.
+fn fake_vcenter() -> Router {
+    fn session_ok(h: &HeaderMap) -> bool {
+        h.get("vmware-api-session-id").and_then(|v| v.to_str().ok()) == Some("sess-1")
+    }
+    async fn login(h: HeaderMap) -> Response {
+        // census-ro:pass word, as basic auth.
+        if !authorized(&h, "Basic Y2Vuc3VzLXJvOnBhc3Mgd29yZA==") {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        (StatusCode::CREATED, Json(json!("sess-1"))).into_response()
+    }
+    async fn hosts(h: HeaderMap) -> Response {
+        if !session_ok(&h) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        Json(json!([{"host": "host-10", "name": "esx-01.example.com", "connection_state": "CONNECTED"}])).into_response()
+    }
+    async fn hardware(h: HeaderMap) -> Response {
+        if !session_ok(&h) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        Json(json!({"systemInfo": {"vendor": "Dell Inc.", "model": "PowerEdge R650", "serialNumber": "SVC0001"}})).into_response()
+    }
+    async fn vms(
+        h: HeaderMap,
+        Query(q): Query<std::collections::HashMap<String, String>>,
+    ) -> Response {
+        if !session_ok(&h) || q.get("hosts").map(String::as_str) != Some("host-10") {
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+        Json(json!([{"vm": "vm-1", "name": "app-01"}, {"vm": "vm-2", "name": "old-02"}]))
+            .into_response()
+    }
+    async fn vm(axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+        Json(json!({"name": id, "guest_OS": "UBUNTU_64",
+                    "nics": {"4000": {"mac_address": "00:50:56:00:00:01"}}}))
+        .into_response()
+    }
+    async fn identity(axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+        if id == "vm-2" {
+            return (StatusCode::SERVICE_UNAVAILABLE, "tools not running").into_response();
+        }
+        Json(
+            json!({"host_name": "app-01.example.com", "ip_address": "192.0.2.40",
+                    "full_name": {"default_message": "Ubuntu Linux (64-bit)"}}),
+        )
+        .into_response()
+    }
+    Router::new()
+        .route("/api/session", axum::routing::post(login))
+        .route("/api/vcenter/host", get(hosts))
+        .route(
+            "/sdk/vim25/8.0.1.0/HostSystem/host-10/hardware",
+            get(hardware),
+        )
+        .route("/api/vcenter/vm", get(vms))
+        .route("/api/vcenter/vm/:id", get(vm))
+        .route("/api/vcenter/vm/:id/guest/identity", get(identity))
+}
+
+/// A fake Proxmox VE cluster: one node, a VM with the guest agent, a container, and a template.
+fn fake_proxmox() -> Router {
+    fn ok(h: &HeaderMap) -> bool {
+        authorized(h, "PVEAPIToken=census@pve!ro=0000-secret")
+    }
+    async fn resources(h: HeaderMap) -> Response {
+        if !ok(&h) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        Json(json!({"data": [
+            {"id": "node/pve1", "type": "node", "node": "pve1", "status": "online"},
+            {"id": "qemu/100", "type": "qemu", "vmid": 100, "name": "web-01", "node": "pve1", "template": 0},
+            {"id": "lxc/101", "type": "lxc", "vmid": 101, "name": "dns-01", "node": "pve1"},
+            {"id": "qemu/9000", "type": "qemu", "vmid": 9000, "name": "tmpl", "node": "pve1", "template": 1},
+            {"id": "storage/pve1/local", "type": "storage", "node": "pve1"}
+        ]}))
+        .into_response()
+    }
+    async fn status() -> Json<Value> {
+        Json(json!({"data": {"pveversion": "pve-manager/8.2.4/faa83925c9641325"}}))
+    }
+    async fn qemu_config() -> Json<Value> {
+        Json(
+            json!({"data": {"name": "web-01", "ostype": "l26", "net0": "virtio=BC:24:11:00:00:01,bridge=vmbr0"}}),
+        )
+    }
+    async fn agent() -> Json<Value> {
+        Json(
+            json!({"data": {"result": [{"name": "eth0", "ip-addresses": [{"ip-address": "192.0.2.60"}]}]}}),
+        )
+    }
+    async fn lxc_config() -> Json<Value> {
+        Json(json!({"data": {"hostname": "dns-01", "ostype": "debian",
+                             "net0": "name=eth0,bridge=vmbr0,hwaddr=BC:24:11:00:00:02,ip=dhcp"}}))
+    }
+    async fn no_interfaces() -> Response {
+        (StatusCode::NOT_IMPLEMENTED, "Method not implemented").into_response()
+    }
+    Router::new()
+        .route("/api2/json/cluster/resources", get(resources))
+        .route("/api2/json/nodes/pve1/status", get(status))
+        .route("/api2/json/nodes/pve1/qemu/100/config", get(qemu_config))
+        .route(
+            "/api2/json/nodes/pve1/qemu/100/agent/network-get-interfaces",
+            get(agent),
+        )
+        .route("/api2/json/nodes/pve1/lxc/101/config", get(lxc_config))
+        .route(
+            "/api2/json/nodes/pve1/lxc/101/interfaces",
+            get(no_interfaces),
+        )
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs DATABASE_URL"]
+async fn vcenter_and_proxmox_fill_hosts_and_vms(pool: sqlx::PgPool) {
+    let vc = serve(fake_vcenter()).await;
+    let pve = serve(fake_proxmox()).await;
+    let (s, src) = call(
+        &pool,
+        "POST",
+        "/api/v1/sources",
+        Some(
+            json!({"adapter": "vcenter", "name": "vCenter", "url": vc, "token": "pass word",
+                    "options": {"username": "census-ro"}}),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{src}");
+    let r = run(&pool, src["id"].as_str().unwrap()).await;
+    assert_eq!(r["status"], "ok", "{r}");
+    assert_eq!(
+        (r["seen"].as_i64(), r["created_cis"].as_i64()),
+        (Some(3), Some(3)),
+        "{r}"
+    );
+    let rows: Vec<SeenHost> = sqlx::query_as(
+        "SELECT external_id, hostname, serials, host(primary_ip) FROM observed_objects \
+         WHERE source_id = $1::uuid ORDER BY external_id",
+    )
+    .bind(src["id"].as_str().unwrap())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            (
+                "host:host-10".to_owned(),
+                Some("esx-01.example.com".to_owned()),
+                vec!["SVC0001".to_owned()],
+                None
+            ),
+            (
+                "vm:vm-1".to_owned(),
+                Some("app-01.example.com".to_owned()),
+                vec![],
+                Some("192.0.2.40".to_owned())
+            ),
+            (
+                "vm:vm-2".to_owned(),
+                Some("old-02".to_owned()),
+                vec![],
+                None
+            ),
+        ]
+    );
+
+    let (s, e) = call(
+        &pool,
+        "POST",
+        "/api/v1/sources",
+        Some(
+            json!({"adapter": "proxmox", "name": "PVE", "url": pve, "token": "0000-secret",
+                    "options": {"token_id": "census"}}),
+        ),
+    )
+    .await;
+    assert_eq!(
+        (s, e["field"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("options.token_id")),
+        "{e}"
+    );
+    let (s, src) = call(
+        &pool,
+        "POST",
+        "/api/v1/sources",
+        Some(
+            json!({"adapter": "proxmox", "name": "PVE", "url": pve, "token": "0000-secret",
+                    "options": {"token_id": "census@pve!ro"}}),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{src}");
+    let r = run(&pool, src["id"].as_str().unwrap()).await;
+    assert_eq!(r["status"], "ok", "{r}");
+    // The node, the VM and the container; the template and the storage are not.
+    assert_eq!(r["seen"].as_i64(), Some(3), "{r}");
+    let rows: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT o.external_id, c.kind, o.os, host(o.primary_ip) FROM observed_objects o \
+         JOIN ci_links l ON l.observed_object_id = o.id JOIN config_items c ON c.id = l.ci_id \
+         WHERE o.source_id = $1::uuid ORDER BY o.external_id",
+    )
+    .bind(src["id"].as_str().unwrap())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            (
+                "lxc/101".to_owned(),
+                "vm".to_owned(),
+                Some("debian".to_owned()),
+                None
+            ),
+            (
+                "node/pve1".to_owned(),
+                "server".to_owned(),
+                Some("Proxmox VE".to_owned()),
+                None
+            ),
+            (
+                "qemu/100".to_owned(),
+                "vm".to_owned(),
+                Some("l26".to_owned()),
+                Some("192.0.2.60".to_owned())
+            ),
+        ]
+    );
+}

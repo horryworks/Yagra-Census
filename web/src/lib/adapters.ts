@@ -42,6 +42,18 @@ export const ADAPTER_FORMS = {
     options: [{ key: 'scope', hint: 'organizations/123456789012' }],
     secret: 'serviceAccountKey',
   },
+  vcenter: {
+    url: true,
+    urlHint: 'https://vcenter.example.com',
+    options: [{ key: 'username', hint: 'census-ro@vsphere.local' }],
+    secret: 'password',
+  },
+  proxmox: {
+    url: true,
+    urlHint: 'https://pve.example.com:8006',
+    options: [{ key: 'token_id', hint: 'census@pve!readonly' }],
+    secret: 'secretKey',
+  },
 } satisfies Record<string, AdapterForm>;
 
 export type Adapter = keyof typeof ADAPTER_FORMS;

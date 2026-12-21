@@ -115,6 +115,18 @@ pub(crate) const SPECS: &[Spec] = &[
         secret: Secret::ServiceAccountKey,
         options: &[checked("scope", super::gcp::valid_scope)],
     },
+    Spec {
+        name: "vcenter",
+        url: true,
+        secret: Secret::Password,
+        options: &[word("username")],
+    },
+    Spec {
+        name: "proxmox",
+        url: true,
+        secret: Secret::Token,
+        options: &[checked("token_id", super::proxmox::valid_token_id)],
+    },
 ];
 
 pub(crate) fn spec(name: &str) -> Option<&'static Spec> {

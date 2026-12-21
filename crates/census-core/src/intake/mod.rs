@@ -16,9 +16,11 @@ mod ingest;
 mod meraki;
 mod msgraph;
 mod netbox;
+mod proxmox;
 mod records;
 mod retire;
 pub(crate) mod tls;
+mod vcenter;
 mod yagra;
 
 use std::net::IpAddr;
@@ -253,12 +255,18 @@ async fn fetch(target: &PullTarget) -> Result<Fetched, FetchError> {
     let url = target.url.as_deref().unwrap_or_default();
     let ca = target.ca_cert.as_deref();
     // The adapters that sign each request, or trade their secret for a token first.
-    if matches!(target.adapter.as_str(), "msgraph" | "gcp") {
+    if matches!(
+        target.adapter.as_str(),
+        "msgraph" | "gcp" | "vcenter" | "proxmox"
+    ) {
         let bare = http::Client::bare(url, ca, &target.outbound)?;
         let (token, options) = (&target.token, &target.options);
+        let opt = |k: &str| options[k].as_str().unwrap_or_default();
         return match target.adapter.as_str() {
             "msgraph" => msgraph::fetch(&bare, url, token, options).await,
-            _ => gcp::fetch(&bare, url, token, options).await,
+            "gcp" => gcp::fetch(&bare, url, token, options).await,
+            "vcenter" => vcenter::fetch(&bare, url, opt("username"), token).await,
+            _ => proxmox::fetch(&bare, url, opt("token_id"), token).await,
         };
     }
     let client = http::Client::new(url, &target.token, &target.adapter, ca, &target.outbound)?;

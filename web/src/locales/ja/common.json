@@ -451,7 +451,9 @@
     "options": {
       "tenant_id": "テナント ID",
       "client_id": "クライアント ID",
-      "scope": "範囲"
+      "scope": "範囲",
+      "username": "ユーザー名",
+      "token_id": "トークン ID"
     },
     "secret": {
       "token": "API トークン",
@@ -517,7 +519,9 @@
     "netbox": "NetBox",
     "meraki": "Meraki",
     "msgraph": "Microsoft Graph",
-    "gcp": "Google Cloud"
+    "gcp": "Google Cloud",
+    "vcenter": "vCenter",
+    "proxmox": "Proxmox VE"
   },
   "observed": {
     "hostname": "ホスト名",

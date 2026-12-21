@@ -451,7 +451,9 @@
     "options": {
       "tenant_id": "Tenant ID",
       "client_id": "Client ID",
-      "scope": "Scope"
+      "scope": "Scope",
+      "username": "User name",
+      "token_id": "Token ID"
     },
     "secret": {
       "token": "API token",
@@ -517,7 +519,9 @@
     "netbox": "NetBox",
     "meraki": "Meraki",
     "msgraph": "Microsoft Graph",
-    "gcp": "Google Cloud"
+    "gcp": "Google Cloud",
+    "vcenter": "vCenter",
+    "proxmox": "Proxmox VE"
   },
   "observed": {
     "hostname": "Host name",

@@ -40,6 +40,8 @@ pub(super) struct Request<'a> {
     pub(super) query: &'a [(&'a str, String)],
     pub(super) headers: Vec<(header::HeaderName, header::HeaderValue)>,
     pub(super) body: Option<Vec<u8>>,
+    /// Whether a busy answer (503, 429) is waited out and tried again.
+    pub(super) retry: bool,
 }
 
 impl<'a> Request<'a> {
@@ -50,6 +52,7 @@ impl<'a> Request<'a> {
             query,
             headers: Vec::new(),
             body: None,
+            retry: true,
         }
     }
 
@@ -63,6 +66,7 @@ impl<'a> Request<'a> {
                 header::HeaderValue::from_static("application/json"),
             )],
             body: Some(serde_json::to_vec(body).unwrap_or_default()),
+            retry: true,
         }
     }
 
@@ -81,6 +85,7 @@ impl<'a> Request<'a> {
                 header::HeaderValue::from_static("application/x-www-form-urlencoded"),
             )],
             body: Some(body.into_bytes()),
+            retry: true,
         }
     }
 
@@ -221,7 +226,7 @@ impl Client {
     pub(super) async fn json(&self, req: Request<'_>) -> Result<Value, FetchError> {
         let url = self.url_of(req.path, req.query)?;
         let res = self
-            .send_url(req.method, url, req.headers, req.body)
+            .send_url(req.method, url, req.headers, req.body, req.retry)
             .await?;
         check(res.status())?;
         read_json(res).await
@@ -231,7 +236,7 @@ impl Client {
     pub(super) async fn json_if_any(&self, req: Request<'_>) -> Result<Option<Value>, FetchError> {
         let url = self.url_of(req.path, req.query)?;
         let res = self
-            .send_url(req.method, url, req.headers, req.body)
+            .send_url(req.method, url, req.headers, req.body, req.retry)
             .await?;
         if matches!(res.status().as_u16(), 400 | 403 | 404) {
             return Ok(None);
@@ -240,15 +245,31 @@ impl Client {
         read_json(res).await.map(Some)
     }
 
+    /// As `json`, but any refusal from the tool (a non-2xx answer, or one that is not JSON) is
+    /// `None`: a detail that may be missing (a VM without guest tools, a node that is down). A
+    /// refused credential and a lost connection still end the read.
+    pub(super) async fn json_or_none(
+        &self,
+        mut req: Request<'_>,
+    ) -> Result<Option<Value>, FetchError> {
+        // A missing detail is not waited for: a guest without its tools answers 503 at once.
+        req.retry = false;
+        match self.json(req).await {
+            Ok(v) => Ok(Some(v)),
+            Err(FetchError::Http(_) | FetchError::BadResponse) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     /// As `json`, with the answer's headers (a session id that comes back in one).
-    #[allow(dead_code)] // vCenter (ADR-024)
+    #[allow(dead_code)] // the session-based adapters (ADR-024)
     pub(super) async fn json_and_headers(
         &self,
         req: Request<'_>,
     ) -> Result<(Value, header::HeaderMap), FetchError> {
         let url = self.url_of(req.path, req.query)?;
         let res = self
-            .send_url(req.method, url, req.headers, req.body)
+            .send_url(req.method, url, req.headers, req.body, req.retry)
             .await?;
         check(res.status())?;
         let headers = res.headers().clone();
@@ -263,7 +284,7 @@ impl Client {
             return Err(FetchError::BadResponse);
         }
         let res = self
-            .send_url(reqwest::Method::GET, url, Vec::new(), None)
+            .send_url(reqwest::Method::GET, url, Vec::new(), None, true)
             .await?;
         check(res.status())?;
         read_json(res).await
@@ -321,7 +342,7 @@ impl Client {
         query: &[(&str, String)],
     ) -> Result<reqwest::Response, FetchError> {
         let url = self.url_of(path, query)?;
-        self.send_url(reqwest::Method::GET, url, Vec::new(), None)
+        self.send_url(reqwest::Method::GET, url, Vec::new(), None, true)
             .await
     }
 
@@ -332,9 +353,11 @@ impl Client {
         url: Url,
         headers: Vec<(header::HeaderName, header::HeaderValue)>,
         body: Option<Vec<u8>>,
+        retry: bool,
     ) -> Result<reqwest::Response, FetchError> {
+        let retries = if retry { RETRIES } else { 0 };
         let mut wait = Duration::from_secs(1);
-        for attempt in 0..=RETRIES {
+        for attempt in 0..=retries {
             let mut req = self
                 .http
                 .request(method.clone(), url.clone())
@@ -352,7 +375,7 @@ impl Client {
             let status = res.status();
             let busy = status == StatusCode::SERVICE_UNAVAILABLE
                 || status == StatusCode::TOO_MANY_REQUESTS;
-            if busy && attempt < RETRIES {
+            if busy && attempt < retries {
                 let asked = res
                     .headers()
                     .get(header::RETRY_AFTER)
