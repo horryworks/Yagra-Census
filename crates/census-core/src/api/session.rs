@@ -117,7 +117,9 @@ struct LocalUser {
 /// Where a sign-in came from, for the throttle. The WebUI's nginx sets `X-Real-IP` to the
 /// address it was reached from (overwriting any the client sent). The header is believed only
 /// from a peer on this host or a private network (nginx beside census-core); a peer anywhere else
-/// is taken as the client itself. Without the header (`cargo run`) the TCP peer is used.
+/// is taken as the client itself. Without the header (`cargo run`), or with one that is not an
+/// address, the TCP peer is used. census-core's port is never published beyond the host and the
+/// Compose network, so a private peer is nginx or a process on the box, not a LAN client.
 fn client_address(headers: &HeaderMap, peer: Option<ConnectInfo<SocketAddr>>) -> String {
     let peer = peer.map(|ConnectInfo(a)| a.ip());
     let trusted = peer.is_none_or(|ip| match ip {
@@ -128,9 +130,9 @@ fn client_address(headers: &HeaderMap, peer: Option<ConnectInfo<SocketAddr>>) ->
         .get("x-real-ip")
         .filter(|_| trusted)
         .and_then(|v| v.to_str().ok())
-        .map(|v| v.trim().to_owned())
-        .filter(|v| !v.is_empty())
-        .or_else(|| peer.map(|ip| ip.to_string()))
+        .and_then(|v| v.trim().parse::<IpAddr>().ok())
+        .or(peer)
+        .map(|ip| ip.to_string())
         .unwrap_or_else(|| "unknown".to_owned())
 }
 
