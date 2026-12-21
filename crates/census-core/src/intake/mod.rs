@@ -10,6 +10,7 @@
 //! on the running rows refuses a second.
 
 pub(crate) mod adapters;
+mod gcp;
 mod http;
 mod ingest;
 mod meraki;
@@ -251,9 +252,14 @@ pub(crate) struct PullTarget {
 async fn fetch(target: &PullTarget) -> Result<Fetched, FetchError> {
     let url = target.url.as_deref().unwrap_or_default();
     let ca = target.ca_cert.as_deref();
-    if target.adapter == "msgraph" {
+    // The adapters that sign each request, or trade their secret for a token first.
+    if matches!(target.adapter.as_str(), "msgraph" | "gcp") {
         let bare = http::Client::bare(url, ca, &target.outbound)?;
-        return msgraph::fetch(&bare, url, &target.token, &target.options).await;
+        let (token, options) = (&target.token, &target.options);
+        return match target.adapter.as_str() {
+            "msgraph" => msgraph::fetch(&bare, url, token, options).await,
+            _ => gcp::fetch(&bare, url, token, options).await,
+        };
     }
     let client = http::Client::new(url, &target.token, &target.adapter, ca, &target.outbound)?;
     match target.adapter.as_str() {

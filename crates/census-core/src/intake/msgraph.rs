@@ -20,6 +20,7 @@ use reqwest::Url;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
+use super::adapters::plain_id;
 use super::http::{Client, Request};
 use super::{
     CloudFacts, ContractObservation, EntitlementObservation, FetchError, Fetched, Observation,
@@ -73,14 +74,6 @@ pub(super) fn hosts(url: &str) -> Vec<Url> {
 const SCOPE_GRAPH: &str = "https://graph.microsoft.com/.default";
 const SCOPE_DEFENDER: &str = "https://api.securitycenter.microsoft.com/.default";
 const SCOPE_MANAGEMENT: &str = "https://management.azure.com/.default";
-
-/// A tenant or client id: letters, digits, dots and hyphens (a GUID or a domain).
-fn plain_id(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 200
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
-}
 
 pub(super) async fn fetch(
     bare: &Client,

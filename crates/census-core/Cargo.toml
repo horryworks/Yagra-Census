@@ -34,6 +34,7 @@ sha2 = { workspace = true }
 rand = { workspace = true }
 data-encoding = { workspace = true }
 openidconnect = { workspace = true }
+ring = { workspace = true }
 
 [dev-dependencies]
 tower = { workspace = true, features = ["util"] }

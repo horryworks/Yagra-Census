@@ -39,6 +39,8 @@ pub(crate) struct Opt {
     pub(crate) shape: Shape,
     /// The secret is sent to what this names: changing it takes the secret again.
     pub(crate) target: bool,
+    /// A further rule the value must meet, beyond its shape.
+    pub(crate) check: Option<fn(&str) -> bool>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -56,7 +58,23 @@ const fn word(key: &'static str) -> Opt {
         required: true,
         shape: Shape::Word,
         target: false,
+        check: None,
     }
+}
+
+const fn checked(key: &'static str, check: fn(&str) -> bool) -> Opt {
+    Opt {
+        check: Some(check),
+        ..word(key)
+    }
+}
+
+/// A tenant or client id: letters, digits, dots and hyphens (a GUID or a domain).
+pub(crate) fn plain_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 200
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
 }
 
 /// The most BMCs one Redfish source reads.
@@ -86,7 +104,16 @@ pub(crate) const SPECS: &[Spec] = &[
         name: "msgraph",
         url: true,
         secret: Secret::Token,
-        options: &[word("tenant_id"), word("client_id")],
+        options: &[
+            checked("tenant_id", plain_id),
+            checked("client_id", plain_id),
+        ],
+    },
+    Spec {
+        name: "gcp",
+        url: true,
+        secret: Secret::ServiceAccountKey,
+        options: &[checked("scope", super::gcp::valid_scope)],
     },
 ];
 
@@ -134,6 +161,11 @@ pub(crate) fn clean_options(spec: &Spec, raw: &Value) -> Result<Value, OptionErr
                 .map_err(|c| refuse(o.key, c))?
                 .map(|h| Value::Array(h.into_iter().map(Value::String).collect())),
         };
+        if let (Some(check), Some(Value::String(v))) = (o.check, &cleaned) {
+            if !check(v) {
+                return Err(refuse(o.key, "invalid_value"));
+            }
+        }
         match cleaned {
             Some(c) => {
                 out.insert(o.key.to_owned(), c);
@@ -235,15 +267,13 @@ pub(crate) fn moves_target(spec: &Spec, before: &Value, after: &Value) -> bool {
 /// Every URL a source reaches: its own, and those its adapter derives from it (ADR-024), for
 /// Settings › Outbound connections.
 pub(crate) fn destinations(adapter: &str, url: Option<&str>, options: &Value) -> Vec<String> {
+    let urls = |hosts: fn(&str) -> Vec<Url>| -> Vec<String> {
+        url.map(|u| hosts(u).into_iter().map(|h| h.to_string()).collect())
+            .unwrap_or_default()
+    };
     match adapter {
-        "msgraph" => url
-            .map(|u| {
-                super::msgraph::hosts(u)
-                    .into_iter()
-                    .map(|h| h.to_string())
-                    .collect()
-            })
-            .unwrap_or_default(),
+        "msgraph" => urls(super::msgraph::hosts),
+        "gcp" => urls(super::gcp::hosts),
         _ => {
             let _ = options;
             url.map(|u| vec![u.to_owned()]).unwrap_or_default()

@@ -1466,3 +1466,162 @@ async fn msgraph_fills_people_pcs_licences_and_azure(pool: sqlx::PgPool) {
         "{r}"
     );
 }
+
+/// A fake Google: its token endpoint takes a signed assertion from the right account, and Cloud
+/// Asset Inventory answers two pages for one organisation.
+fn fake_google() -> Router {
+    async fn token(body: String) -> Response {
+        let assertion = body
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("assertion="))
+            .unwrap_or_default()
+            .to_owned();
+        let claims = assertion
+            .split('.')
+            .nth(1)
+            .and_then(|c| data_encoding::BASE64URL_NOPAD.decode(c.as_bytes()).ok())
+            .and_then(|c| serde_json::from_slice::<Value>(&c).ok())
+            .unwrap_or_default();
+        if !body.contains("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer")
+            || claims["iss"] != "census@example-project.iam.gserviceaccount.com"
+            || assertion.split('.').count() != 3
+        {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error": "invalid_grant"})),
+            )
+                .into_response();
+        }
+        Json(json!({"access_token": "ya29.test", "expires_in": 3599, "token_type": "Bearer"}))
+            .into_response()
+    }
+    async fn search(
+        axum::extract::Path(scope): axum::extract::Path<String>,
+        h: HeaderMap,
+        axum::extract::RawQuery(q): axum::extract::RawQuery,
+    ) -> Response {
+        if !authorized(&h, "Bearer ya29.test") {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        if scope != "123456:searchAllResources" {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        let q = q.unwrap_or_default();
+        assert!(
+            q.contains("assetTypes=compute.googleapis.com%2FInstance"),
+            "{q}"
+        );
+        if q.contains("pageToken=p2") {
+            return Json(json!({"results": [
+                {"name": "//storage.googleapis.com/shop-assets", "assetType": "storage.googleapis.com/Bucket",
+                 "project": "projects/111", "displayName": "shop-assets", "location": "asia-northeast1"}
+            ]}))
+            .into_response();
+        }
+        Json(json!({"results": [
+            {"name": "//cloudresourcemanager.googleapis.com/projects/shop-prod",
+             "assetType": "cloudresourcemanager.googleapis.com/Project", "project": "projects/111",
+             "displayName": "Shop production"},
+            {"name": "//compute.googleapis.com/projects/shop-prod/zones/asia-northeast1-b/instances/web-1",
+             "assetType": "compute.googleapis.com/Instance", "project": "projects/111",
+             "displayName": "web-1", "location": "asia-northeast1-b", "labels": {"service": "shop"}}
+        ], "nextPageToken": "p2"}))
+        .into_response()
+    }
+    Router::new()
+        .route("/g/token", axum::routing::post(token))
+        .route("/g/v1/organizations/:scope", get(search))
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs DATABASE_URL"]
+async fn gcp_fills_cloud_resources(pool: sqlx::PgPool) {
+    let url = serve(fake_google()).await;
+    let key = json!({
+        "type": "service_account", "project_id": "example-project", "private_key_id": "k1",
+        "private_key": include_str!("../intake/testdata/fake-gcp.key"),
+        "client_email": "census@example-project.iam.gserviceaccount.com",
+        "token_uri": "https://attacker.example.com/token"
+    })
+    .to_string();
+    let (s, e) = call(
+        &pool,
+        "POST",
+        "/api/v1/sources",
+        Some(
+            json!({"adapter": "gcp", "name": "GCP", "url": format!("{url}/g"), "token": key,
+                    "options": {"scope": "123456"}}),
+        ),
+    )
+    .await;
+    assert_eq!(
+        (s, e["field"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("options.scope")),
+        "{e}"
+    );
+    let (s, e) = call(
+        &pool,
+        "POST",
+        "/api/v1/sources",
+        Some(
+            json!({"adapter": "gcp", "name": "GCP", "url": format!("{url}/g"), "token": "not json",
+                    "options": {"scope": "organizations/123456"}}),
+        ),
+    )
+    .await;
+    assert_eq!(
+        (s, e["field"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("token")),
+        "{e}"
+    );
+    let (s, src) = call(
+        &pool,
+        "POST",
+        "/api/v1/sources",
+        Some(
+            json!({"adapter": "gcp", "name": "GCP", "url": format!("{url}/g"), "token": key,
+                    "options": {"scope": "organizations/123456"}}),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{src}");
+    let id = src["id"].as_str().unwrap().to_owned();
+    let r = run(&pool, &id).await;
+    assert_eq!(r["status"], "ok", "{r}");
+    assert_eq!(
+        (r["seen"].as_i64(), r["created_cis"].as_i64()),
+        (Some(2), Some(2)),
+        "{r}"
+    );
+
+    let (_, res) = call(&pool, "GET", "/api/v1/cloud/gcp/resources", None).await;
+    let web = res
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["name"] == "web-1")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (
+            web["account"].as_str(),
+            web["account_name"].as_str(),
+            web["region"].as_str(),
+            web["zone"].as_str()
+        ),
+        (
+            Some("111"),
+            Some("Shop production"),
+            Some("asia-northeast1"),
+            Some("asia-northeast1-b")
+        )
+    );
+    let (_, ci) = call(
+        &pool,
+        "GET",
+        &format!("/api/v1/cis/{}", web["ci_id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(ci["kind"], "cloud_resource", "{ci}");
+}

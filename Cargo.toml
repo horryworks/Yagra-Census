@@ -53,3 +53,6 @@ sha2 = "0.10"
 rand = "0.8"
 data-encoding = "2"
 openidconnect = { version = "4", default-features = false, features = ["reqwest", "rustls-tls"] }
+# Signing for the cloud sources (ADR-024): RS256 for a Google service-account assertion, HMAC-SHA256
+# for AWS SigV4 and Huawei's SDK signature. The `ring` rustls already brings in; no new crate.
+ring = "0.17"

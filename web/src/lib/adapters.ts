@@ -35,6 +35,13 @@ export const ADAPTER_FORMS = {
     ],
     secret: 'clientSecret',
   },
+  gcp: {
+    url: true,
+    urlDefault: 'https://cloudasset.googleapis.com',
+    urlHint: 'https://cloudasset.googleapis.com',
+    options: [{ key: 'scope', hint: 'organizations/123456789012' }],
+    secret: 'serviceAccountKey',
+  },
 } satisfies Record<string, AdapterForm>;
 
 export type Adapter = keyof typeof ADAPTER_FORMS;

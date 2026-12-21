@@ -450,7 +450,8 @@
     "foundContracts_other": "契約 {{count}}",
     "options": {
       "tenant_id": "テナント ID",
-      "client_id": "クライアント ID"
+      "client_id": "クライアント ID",
+      "scope": "範囲"
     },
     "secret": {
       "token": "API トークン",
@@ -515,7 +516,8 @@
     "yagra": "Yagra",
     "netbox": "NetBox",
     "meraki": "Meraki",
-    "msgraph": "Microsoft Graph"
+    "msgraph": "Microsoft Graph",
+    "gcp": "Google Cloud"
   },
   "observed": {
     "hostname": "ホスト名",

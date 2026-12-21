@@ -450,7 +450,8 @@
     "foundContracts_other": "{{count}} contracts",
     "options": {
       "tenant_id": "Tenant ID",
-      "client_id": "Client ID"
+      "client_id": "Client ID",
+      "scope": "Scope"
     },
     "secret": {
       "token": "API token",
@@ -515,7 +516,8 @@
     "yagra": "Yagra",
     "netbox": "NetBox",
     "meraki": "Meraki",
-    "msgraph": "Microsoft Graph"
+    "msgraph": "Microsoft Graph",
+    "gcp": "Google Cloud"
   },
   "observed": {
     "hostname": "Host name",
