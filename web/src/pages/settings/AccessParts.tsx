@@ -10,6 +10,7 @@ import { DataTable } from '../../components/ui/DataTable';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Field, Fields, FormError, FormFooter } from '../../components/ui/Form';
 import { Modal } from '../../components/ui/Modal';
+import { MIN_PASSWORD, NewPasswordField } from '../../components/ui/NewPasswordField';
 import { useCan, useSession } from '../../components/shell/sessionContext';
 import { saveError } from '../../lib/ciForm';
 import { ago } from '../../lib/freshness';
@@ -230,7 +231,8 @@ function UserModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => v
       .catch(() => setPeople([]));
   }, []);
   const set = (k: keyof typeof d) => (v: string) => setD((x) => ({ ...x, [k]: v }));
-  const ready = d.username.trim() !== '' && d.display_name.trim() !== '' && d.password.length >= 12;
+  const ready =
+    d.username.trim() !== '' && d.display_name.trim() !== '' && d.password.length >= MIN_PASSWORD;
   const submit = async () => {
     setBusy(true);
     setError(null);
@@ -300,16 +302,11 @@ function UserModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => v
             ))}
           </select>
         </Field>
-        <Field label={t('settings.users.password')}>
-          <input
-            className="field"
-            type="password"
-            autoComplete="new-password"
-            placeholder={t('account.passwordRule')}
-            value={d.password}
-            onChange={(e) => set('password')(e.target.value)}
-          />
-        </Field>
+        <NewPasswordField
+          label={t('settings.users.password')}
+          value={d.password}
+          onChange={set('password')}
+        />
         <Field label={t('settings.users.person')}>
           <select
             className="field"
@@ -360,7 +357,7 @@ function ResetModal({
       footer={
         <FormFooter
           busy={busy}
-          canSubmit={password.length >= 12}
+          canSubmit={password.length >= MIN_PASSWORD}
           onClose={onClose}
           onSubmit={() => void submit()}
           submitLabel={t('settings.users.resetPassword')}
@@ -368,16 +365,11 @@ function ResetModal({
       }
     >
       <Fields>
-        <Field label={t('settings.users.password')}>
-          <input
-            className="field"
-            type="password"
-            autoComplete="new-password"
-            placeholder={t('account.passwordRule')}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </Field>
+        <NewPasswordField
+          label={t('settings.users.password')}
+          value={password}
+          onChange={setPassword}
+        />
         <p className="muted">{t('settings.users.resetSignsOut')}</p>
         <FormError error={error} />
       </Fields>

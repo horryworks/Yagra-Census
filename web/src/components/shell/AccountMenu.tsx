@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Field, Fields, FormError, FormFooter } from '../ui/Form';
 import { Modal } from '../ui/Modal';
+import { MIN_PASSWORD, NewPasswordField } from '../ui/NewPasswordField';
 import { saveError } from '../../lib/ciForm';
 import { ApiError, changePassword, type Preferences } from '../../services/api';
 import { useSession } from './sessionContext';
@@ -133,7 +134,7 @@ function PasswordModal({ onClose }: { onClose: () => void }) {
     new?: string;
     form?: string;
   }>({});
-  const ready = current !== '' && next.length >= 12;
+  const ready = current !== '' && next.length >= MIN_PASSWORD;
   const submit = async () => {
     setBusy(true);
     setErrors({});
@@ -179,16 +180,12 @@ function PasswordModal({ onClose }: { onClose: () => void }) {
               onChange={(e) => setCurrent(e.target.value)}
             />
           </Field>
-          <Field label={t('account.newPassword')} error={errors.new}>
-            <input
-              className="field"
-              type="password"
-              autoComplete="new-password"
-              placeholder={t('account.passwordRule')}
-              value={next}
-              onChange={(e) => setNext(e.target.value)}
-            />
-          </Field>
+          <NewPasswordField
+            label={t('account.newPassword')}
+            value={next}
+            onChange={setNext}
+            error={errors.new}
+          />
           <FormError error={errors.form ?? null} />
         </Fields>
       </form>

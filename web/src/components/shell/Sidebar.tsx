@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The left menu (the mock's shell): the seal and word mark, the screens in their groups, and
-// Settings at the foot (ADR-022).
+// Settings after the menu, set apart by a rule (ADR-022).
 
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, useLocation } from 'react-router-dom';

@@ -279,16 +279,11 @@ impl Throttle {
         name.trim().to_lowercase()
     }
 
-    /// `Err(seconds)` while the name has to wait.
-    pub(crate) fn check(&self, name: &str, now: Instant) -> Result<(), u64> {
-        let map = self.inner.lock().expect("throttle mutex");
-        match map.get(&Self::key(name)).and_then(|f| f.locked_until) {
-            Some(until) if until > now => Err((until - now).as_secs().max(1)),
-            _ => Ok(()),
-        }
-    }
-
-    pub(crate) fn failed(&self, name: &str, now: Instant) {
+    /// Reserves one sign-in attempt for `name`: `Err(seconds)` while it has to wait. The attempt
+    /// counts as a failure from the moment it is reserved, under the same lock as the check, so
+    /// requests sent side by side cannot all slip past the limit before any of them fails.
+    /// A good password then calls [`Throttle::succeeded`], which forgets the name.
+    pub(crate) fn attempt(&self, name: &str, now: Instant) -> Result<(), u64> {
         let mut map = self.inner.lock().expect("throttle mutex");
         map.retain(|_, f| now.duration_since(f.last) < FORGET_AFTER);
         let f = map.entry(Self::key(name)).or_insert(Failures {
@@ -296,6 +291,9 @@ impl Throttle {
             locked_until: None,
             last: now,
         });
+        if let Some(until) = f.locked_until.filter(|u| *u > now) {
+            return Err((until - now).as_secs().max(1));
+        }
         f.count += 1;
         f.last = now;
         if f.count > FREE_FAILURES {
@@ -303,6 +301,7 @@ impl Throttle {
             let wait = FIRST_WAIT.saturating_mul(1 << doublings).min(MAX_WAIT);
             f.locked_until = Some(now + wait);
         }
+        Ok(())
     }
 
     pub(crate) fn succeeded(&self, name: &str) {
@@ -416,15 +415,24 @@ mod tests {
     fn the_throttle_waits_after_five_failures_and_doubles() {
         let t = Throttle::default();
         let now = Instant::now();
-        for _ in 0..5 {
-            t.failed("Admin", now);
+        // Five free attempts, and the sixth is let through but starts the wait.
+        for _ in 0..6 {
+            assert!(t.attempt("Admin", now).is_ok());
         }
-        assert!(t.check("admin", now).is_ok());
-        t.failed("admin", now);
-        assert_eq!(t.check(" ADMIN ", now), Err(2));
-        t.failed("admin", now);
-        assert_eq!(t.check("admin", now), Err(4));
+        assert_eq!(t.attempt(" ADMIN ", now), Err(2));
+        let later = now + Duration::from_secs(2);
+        assert!(t.attempt("admin", later).is_ok());
+        assert_eq!(t.attempt("admin", later), Err(4));
         t.succeeded("admin");
-        assert!(t.check("admin", now).is_ok());
+        assert!(t.attempt("admin", later).is_ok());
+    }
+
+    #[test]
+    fn attempts_sent_side_by_side_cannot_pass_the_limit() {
+        // Nothing has failed yet when the requests arrive: each reservation counts at once.
+        let t = Throttle::default();
+        let now = Instant::now();
+        let let_through = (0..50).filter(|_| t.attempt("admin", now).is_ok()).count();
+        assert_eq!(let_through, 6);
     }
 }

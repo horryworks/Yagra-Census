@@ -120,7 +120,7 @@ async fn sign_in(
     use axum::response::IntoResponse;
     let b: SignIn = typed(body_object(body)?, &["username", "password"])?;
     let name = b.username.trim().to_owned();
-    if let Err(secs) = st.throttle.check(&name, Instant::now()) {
+    if let Err(secs) = st.throttle.attempt(&name, Instant::now()) {
         return Err(ApiError::TooMany(secs));
     }
     let a: AuthSettings = settings::load(&st.pool).await?;
@@ -138,7 +138,6 @@ async fn sign_in(
         .and_then(|u| u.password_hash.as_deref());
     let matched = auth::verify_password(&b.password, phc);
     let Some(u) = user.filter(|_| matched) else {
-        st.throttle.failed(&name, Instant::now());
         return Ok(refused());
     };
     // With local passwords switched off, an Admin can still sign in: the way back in when the
@@ -146,7 +145,6 @@ async fn sign_in(
     let allowed = u.enabled && (a.local_enabled || u.role == Role::Admin.as_str());
     if !allowed {
         tracing::info!(user = %u.username, "sign-in refused: account disabled or local sign-in off");
-        st.throttle.failed(&name, Instant::now());
         return Ok(refused());
     }
     st.throttle.succeeded(&name);
@@ -267,7 +265,7 @@ async fn change_password(
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
     let b: PasswordChange = typed(body_object(body)?, &["current", "new"])?;
-    if let Err(secs) = st.throttle.check(&c.username, Instant::now()) {
+    if let Err(secs) = st.throttle.attempt(&c.username, Instant::now()) {
         return Err(ApiError::TooMany(secs));
     }
     let phc: Option<String> = sqlx::query_scalar(
@@ -278,7 +276,6 @@ async fn change_password(
     .await?
     .flatten();
     if !auth::verify_password(&b.current, phc.as_deref()) {
-        st.throttle.failed(&c.username, Instant::now());
         return Err(ApiError::invalid_field("wrong_password", "current"));
     }
     st.throttle.succeeded(&c.username);

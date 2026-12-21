@@ -71,9 +71,10 @@ html[data-viewport='mobile'] .sidebar {
   border-bottom: var(--border-width) solid var(--border-color);
 }
 
-/* Settings sits apart at the foot of the menu (ADR-022). */
+/* Settings follows the menu, set apart by a rule. It is not pushed to the bottom of the window:
+   on a tall screen it was too far from everything else to be found. */
 .sidebar-foot {
-  margin-top: auto;
+  margin-top: var(--space-2);
   padding-top: var(--space-2);
   border-top: var(--border-width) solid var(--border-color);
   display: flex;

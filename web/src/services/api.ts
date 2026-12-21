@@ -885,12 +885,27 @@ export async function signOut(): Promise<void> {
 }
 
 /** The IdP's sign-in address for a new attempt. */
+const SSO_STATE_KEY = 'census.ssoState';
+
+/** Starts an IdP sign-in. The state is remembered in this tab so that only the browser which
+ *  started a sign-in can finish it (a callback link sent from elsewhere is refused: login CSRF). */
 export async function beginSso(): Promise<string> {
-  return (
+  const url = (
     await call<{ url: string }>('/api/v1/session/oidc/begin', {
       method: 'POST',
     })
   ).url;
+  const state = new URL(url).searchParams.get('state');
+  if (!state) throw new Error('the IdP address carries no state');
+  sessionStorage.setItem(SSO_STATE_KEY, state);
+  return url;
+}
+
+/** True when `state` is the one this tab's own sign-in started; forgets it either way. */
+export function takeSsoState(state: string): boolean {
+  const mine = sessionStorage.getItem(SSO_STATE_KEY);
+  sessionStorage.removeItem(SSO_STATE_KEY);
+  return mine !== null && mine === state;
 }
 
 export async function completeSso(code: string, state: string): Promise<void> {

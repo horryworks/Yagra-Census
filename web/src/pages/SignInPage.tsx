@@ -2,7 +2,7 @@
 // Signing in (ADR-022): the organisation's sign-in (SSO) when it is set up, a local password
 // otherwise or as well. The SSO round trip comes back to /sign-in/callback.
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../components/ui/Button';
 import { Field, Fields, FormError } from '../components/ui/Form';
@@ -11,6 +11,7 @@ import {
   ApiError,
   beginSso,
   completeSso,
+  takeSsoState,
   getSignInOptions,
   signIn,
   type SignInOptions,
@@ -128,11 +129,15 @@ export function SignInPage({ onSignedIn }: { onSignedIn: () => void }) {
 export function SsoCallbackPage({ onSignedIn }: { onSignedIn: () => void }) {
   const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);
+  // A code and its state are good for one exchange: never run twice (StrictMode re-runs effects).
+  const started = useRef(false);
   useEffect(() => {
+    if (started.current) return;
+    started.current = true;
     const q = new URLSearchParams(window.location.search);
     const code = q.get('code');
     const state = q.get('state');
-    if (!code || !state) {
+    if (!code || !state || !takeSsoState(state)) {
       setError(t('signin.refused'));
       return;
     }
