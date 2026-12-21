@@ -438,7 +438,8 @@
         "password": "Enter the password.",
         "serviceAccountKey": "Paste the whole JSON key file Google gave for the service account.",
         "secretKey": "Paste the secret key without spaces."
-      }
+      },
+      "optionHosts": "One host name or address per line, with an optional port; up to 500."
     },
     "tokenForUrl": "Enter the token again for the new URL.",
     "caCert": "Trusted certificate",
@@ -459,7 +460,8 @@
       "aggregator": "Config aggregator",
       "access_key": "Access key (AK)",
       "domain_id": "Account ID",
-      "aggregator_id": "Aggregator ID (optional)"
+      "aggregator_id": "Aggregator ID (optional)",
+      "hosts": "BMC addresses"
     },
     "secret": {
       "token": "API token",
@@ -529,7 +531,8 @@
     "vcenter": "vCenter",
     "proxmox": "Proxmox VE",
     "aws": "AWS",
-    "huawei": "Huawei Cloud"
+    "huawei": "Huawei Cloud",
+    "redfish": "Redfish (BMC)"
   },
   "observed": {
     "hostname": "Host name",
@@ -1089,8 +1092,14 @@
       "owner": "Owner"
     },
     "empty": {
-      "resources": "No {{provider}} resources yet. They arrive from a {{provider}} source.",
+      "resources": "No {{provider}} resources yet. They come from the {{source}} source.",
       "accounts": "No {{provider}} accounts yet. They arrive with its resources."
+    },
+    "sourceOf": {
+      "aws": "AWS",
+      "gcp": "Google Cloud",
+      "azure": "Microsoft Graph",
+      "huawei": "Huawei Cloud"
     }
   },
   "licences": {

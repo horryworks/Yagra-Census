@@ -72,6 +72,15 @@ export const ADAPTER_FORMS = {
     options: [{ key: 'access_key' }, { key: 'domain_id' }, { key: 'aggregator_id' }],
     secret: 'secretKey',
   },
+  redfish: {
+    url: false,
+    urlHint: '',
+    options: [
+      { key: 'username', hint: 'census-ro' },
+      { key: 'hosts', hint: 'bmc-01.example.com\n192.0.2.21', multiline: true },
+    ],
+    secret: 'password',
+  },
 } satisfies Record<string, AdapterForm>;
 
 export type Adapter = keyof typeof ADAPTER_FORMS;

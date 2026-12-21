@@ -278,7 +278,7 @@ struct Pc {
 }
 
 /// Serials a maker leaves unset read as no serial: matching on them would join unrelated PCs.
-fn real_serial(s: &str) -> bool {
+pub(super) fn real_serial(s: &str) -> bool {
     let t = s.trim().to_ascii_lowercase();
     !(t.is_empty()
         || t.chars().all(|c| c == '0')

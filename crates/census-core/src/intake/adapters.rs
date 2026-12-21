@@ -10,8 +10,6 @@ use reqwest::Url;
 use serde_json::{Map, Value};
 
 /// What the one secret is.
-// The adapters ADR-024 adds one by one take the other shapes.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Secret {
     /// A token or key: printable, no spaces, at most 1000 characters.
@@ -23,7 +21,6 @@ pub(crate) enum Secret {
 }
 
 /// What one option holds.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Shape {
     /// One short value: printable, no spaces, at most 200 characters.
@@ -147,6 +144,19 @@ pub(crate) const SPECS: &[Spec] = &[
             Opt {
                 required: false,
                 ..checked("aggregator_id", super::huawei::valid_id)
+            },
+        ],
+    },
+    Spec {
+        name: "redfish",
+        url: false,
+        secret: Secret::Password,
+        options: &[
+            word("username"),
+            Opt {
+                shape: Shape::Hosts,
+                target: true,
+                ..word("hosts")
             },
         ],
     },
@@ -309,10 +319,11 @@ pub(crate) fn destinations(adapter: &str, url: Option<&str>, options: &Value) ->
     match adapter {
         "msgraph" => urls(super::msgraph::hosts),
         "gcp" => urls(super::gcp::hosts),
-        _ => {
-            let _ = options;
-            url.map(|u| vec![u.to_owned()]).unwrap_or_default()
-        }
+        "redfish" => super::redfish::hosts(options)
+            .into_iter()
+            .map(|h| h.to_string())
+            .collect(),
+        _ => url.map(|u| vec![u.to_owned()]).unwrap_or_default(),
     }
 }
 

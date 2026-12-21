@@ -2012,3 +2012,187 @@ async fn aws_and_huawei_fill_cloud_resources(pool: sqlx::PgPool) {
         "{r}"
     );
 }
+
+/// A fake BMC over TLS with the test certificate: one system whose serial is on its chassis. It
+/// answers only the account `census-ro` / `bmc pass`.
+async fn serve_tls_bmc() -> String {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let certs =
+        vec![
+            CertificateDer::from_pem_slice(include_bytes!("../intake/testdata/fake-yagra.pem"))
+                .unwrap(),
+        ];
+    let key =
+        PrivateKeyDer::from_pem_slice(include_bytes!("../intake/testdata/fake-yagra.key")).unwrap();
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(certs, key)
+        .unwrap();
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let Ok((tcp, _)) = listener.accept().await else {
+                return;
+            };
+            let acceptor = acceptor.clone();
+            tokio::spawn(async move {
+                let Ok(mut tls) = acceptor.accept(tcp).await else {
+                    return;
+                };
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match tls.read(&mut chunk).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                    }
+                }
+                let head = String::from_utf8_lossy(&buf).to_lowercase();
+                let path = head.split_whitespace().nth(1).unwrap_or("").to_owned();
+                // census-ro:bmc pass
+                let (status, body) = if !head
+                    .contains("authorization: basic y2vuc3vzlxjvomjtyybwyxnz")
+                {
+                    ("401 Unauthorized", json!({}))
+                } else if path == "/redfish/v1/systems" {
+                    (
+                        "200 OK",
+                        json!({"Members": [{"@odata.id": "/redfish/v1/Systems/1"}]}),
+                    )
+                } else if path == "/redfish/v1/systems/1" {
+                    (
+                        "200 OK",
+                        json!({"Id": "1", "Manufacturer": "HPE", "Model": "ProLiant DL360 Gen10",
+                                      "SerialNumber": "", "HostName": "srv-01",
+                                      "Links": {"Chassis": [{"@odata.id": "/redfish/v1/Chassis/1"}]}}),
+                    )
+                } else if path == "/redfish/v1/chassis/1" {
+                    ("200 OK", json!({"SerialNumber": "CZJ0000001"}))
+                } else {
+                    ("404 Not Found", json!({}))
+                };
+                let body = body.to_string();
+                let res = format!(
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\
+                     connection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = tls.write_all(res.as_bytes()).await;
+                let _ = tls.shutdown().await;
+            });
+        }
+    });
+    addr.to_string()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs DATABASE_URL"]
+async fn redfish_reads_each_bmc_and_links_by_serial(pool: sqlx::PgPool) {
+    let bmc = serve_tls_bmc().await;
+    // A port nothing listens on: a BMC that is down.
+    let down = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().to_string()
+    };
+    let pem = include_str!("../intake/testdata/fake-yagra.pem");
+
+    // The same server, already known from Yagra by its serial.
+    let yagra_url = serve(fake_yagra(Arc::new(AtomicBool::new(false)))).await;
+    let (_, y) = call(
+        &pool,
+        "POST",
+        "/api/v1/sources",
+        Some(json!({"adapter": "yagra", "name": "Yagra", "url": yagra_url, "token": "yat_test"})),
+    )
+    .await;
+    let r = run(&pool, y["id"].as_str().unwrap()).await;
+    assert_eq!(r["status"], "ok", "{r}");
+    sqlx::query("UPDATE observed_objects SET serials = '{CZJ0000001}', vendor = 'HPE' WHERE external_id = (SELECT external_id FROM observed_objects ORDER BY external_id LIMIT 1)")
+        .execute(&pool).await.unwrap();
+
+    // Redfish takes no URL; its hosts are a list.
+    let (s, e) = call(&pool, "POST", "/api/v1/sources",
+        Some(json!({"adapter": "redfish", "name": "BMCs", "url": "https://x.example.com", "token": "bmc pass",
+                    "options": {"username": "census-ro", "hosts": bmc}}))).await;
+    assert_eq!(
+        (s, e["field"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("url")),
+        "{e}"
+    );
+    let (s, src) = call(
+        &pool,
+        "POST",
+        "/api/v1/sources",
+        Some(
+            json!({"adapter": "redfish", "name": "BMCs", "token": "bmc pass", "ca_cert": pem,
+                    "options": {"username": "census-ro", "hosts": format!("{bmc}\n{down}\n")}}),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{src}");
+    assert_eq!(src["options"]["hosts"], json!([bmc, down]));
+    assert!(src["url"].is_null());
+    let id = src["id"].as_str().unwrap().to_owned();
+    let r = run(&pool, &id).await;
+    assert_eq!(r["status"], "ok", "{r}");
+    // One server read and linked by serial to Yagra's; the BMC that is down is skipped.
+    assert_eq!(
+        (
+            r["seen"].as_i64(),
+            r["linked"].as_i64(),
+            r["skipped"].as_i64()
+        ),
+        (Some(1), Some(1), Some(1)),
+        "{r}"
+    );
+
+    // Every BMC is a destination of its own.
+    let (_, out) = call(&pool, "GET", "/api/v1/outbound", None).await;
+    let dests: Vec<String> = out["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["used_by"]["name"] == "BMCs")
+        .map(|i| i["destination"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(dests, vec![bmc.clone(), down.clone()], "{out}");
+
+    // A new host list sends the password elsewhere: it takes the password again.
+    let (s, e) = call(
+        &pool,
+        "PATCH",
+        &format!("/api/v1/sources/{id}"),
+        Some(json!({"options": {"username": "census-ro", "hosts": bmc}})),
+    )
+    .await;
+    assert_eq!(
+        (s, e["field"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("token")),
+        "{e}"
+    );
+
+    // Only BMCs that are down: the read fails with their reason.
+    let (s, _) = call(
+        &pool,
+        "PATCH",
+        &format!("/api/v1/sources/{id}"),
+        Some(json!({"options": {"username": "census-ro", "hosts": down}, "token": "bmc pass"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let r = run(&pool, &id).await;
+    assert_eq!(
+        (r["status"].as_str(), r["error"].as_str()),
+        (Some("failed"), Some("refused")),
+        "{r}"
+    );
+}

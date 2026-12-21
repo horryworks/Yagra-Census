@@ -20,6 +20,7 @@ mod msgraph;
 mod netbox;
 mod proxmox;
 mod records;
+mod redfish;
 mod retire;
 mod sign;
 pub(crate) mod tls;
@@ -257,6 +258,12 @@ pub(crate) struct PullTarget {
 async fn fetch(target: &PullTarget) -> Result<Fetched, FetchError> {
     let url = target.url.as_deref().unwrap_or_default();
     let ca = target.ca_cert.as_deref();
+    if target.adapter == "redfish" {
+        // No URL of its own: each BMC in the list is its own base.
+        let bare = http::Client::bare("https://localhost/", ca, &target.outbound)?;
+        let user = target.options["username"].as_str().unwrap_or_default();
+        return redfish::fetch(&bare, user, &target.token, &target.options).await;
+    }
     // The adapters that sign each request, or trade their secret for a token first.
     if matches!(
         target.adapter.as_str(),

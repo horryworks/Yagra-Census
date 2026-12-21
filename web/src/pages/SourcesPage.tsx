@@ -311,7 +311,13 @@ function SourceModal({ source, onClose, onSaved }: { source?: Source; onClose: (
       onSaved();
     } catch (e) {
       if (e instanceof ApiError && e.field?.startsWith('options.')) {
-        setErrors({ [e.field]: t(e.code === 'required' ? 'sources.bad.optionRequired' : 'sources.bad.option') });
+        const message =
+          e.code === 'required'
+            ? t('sources.bad.optionRequired')
+            : e.field === 'options.hosts'
+              ? t('sources.bad.optionHosts')
+              : t('sources.bad.option');
+        setErrors({ [e.field]: message });
       } else if (e instanceof ApiError && e.field && ['url', 'token', 'interval_hours', 'ca_cert'].includes(e.field)) {
         const message =
           e.field === 'token' && e.code === 'required'

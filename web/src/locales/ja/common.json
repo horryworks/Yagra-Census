@@ -438,7 +438,8 @@
         "password": "パスワードを入れてください。",
         "serviceAccountKey": "Google が出したサービスアカウントの JSON 鍵を、ファイルの中身のまま全部貼ってください。",
         "secretKey": "空白を含めずに貼り付けてください。"
-      }
+      },
+      "optionHosts": "1 行に 1 つ、ホスト名かアドレスを入れてください（ポートは任意、500 まで）。"
     },
     "tokenForUrl": "URL を変えたときは、トークンも入れ直してください。",
     "caCert": "信頼する証明書",
@@ -459,7 +460,8 @@
       "aggregator": "Config のアグリゲーター",
       "access_key": "アクセスキー（AK）",
       "domain_id": "アカウント ID",
-      "aggregator_id": "アグリゲーター ID（任意）"
+      "aggregator_id": "アグリゲーター ID（任意）",
+      "hosts": "BMC のアドレス"
     },
     "secret": {
       "token": "API トークン",
@@ -529,7 +531,8 @@
     "vcenter": "vCenter",
     "proxmox": "Proxmox VE",
     "aws": "AWS",
-    "huawei": "Huawei Cloud"
+    "huawei": "Huawei Cloud",
+    "redfish": "Redfish（BMC）"
   },
   "observed": {
     "hostname": "ホスト名",
@@ -1089,8 +1092,14 @@
       "owner": "担当"
     },
     "empty": {
-      "resources": "{{provider}} の資源はまだありません。{{provider}} の観測元から届きます。",
+      "resources": "{{provider}} の資源はまだありません。{{source}} の取り込み元から届きます。",
       "accounts": "{{provider}} のアカウントはまだありません。資源と一緒に届きます。"
+    },
+    "sourceOf": {
+      "aws": "AWS",
+      "gcp": "Google Cloud",
+      "azure": "Microsoft Graph",
+      "huawei": "Huawei Cloud"
     }
   },
   "licences": {

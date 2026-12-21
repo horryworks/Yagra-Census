@@ -177,7 +177,7 @@ export function CloudPage({ provider }: { provider: Provider }) {
     />
   ) : loaded === null ? null : (
     <EmptyState
-      text={t(`cloud.empty.${pane}`, { provider: t(`nav.items.${provider}`) })}
+      text={t(`cloud.empty.${pane}`, { provider: t(`nav.items.${provider}`), source: t(`cloud.sourceOf.${provider}`) })}
       action={<Link to="/sources">{t('nav.items.sources')}</Link>}
     />
   );
