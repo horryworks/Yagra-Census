@@ -85,6 +85,7 @@ export function ReviewPage({ part = 'queue' }: { part?: ReviewPart }) {
         width: 'minmax(150px, 1fr)',
         cell: (r) => when.format(new Date(r.created_at)),
         text: (r) => when.format(new Date(r.created_at)),
+        sortValue: (r) => r.created_at,
       },
     ],
     [t, when],

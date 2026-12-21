@@ -8,11 +8,15 @@ import { Button } from '../components/ui/Button';
 import type { Column } from '../components/ui/DataTable';
 import { EmptyState } from '../components/ui/EmptyState';
 import { applyFilter, EMPTY_FILTER, isFiltering, type ColumnCondition, type FilterState } from './tableFilter';
+import { nextSort, sortRows, UNSORTED, type SortState, type SortValues } from './tableSort';
 
-/** What `DataTable` needs to draw the funnels. */
+/** What `DataTable` needs to draw the funnels and the sort buttons. */
 export interface TableFilterBinding {
   conditions: Record<string, ColumnCondition>;
   onChange: (key: string, next: ColumnCondition) => void;
+  sort: SortState;
+  /** A press on a column's header. */
+  onSort: (key: string) => void;
 }
 
 export interface ListFilter<T> {
@@ -20,6 +24,7 @@ export interface ListFilter<T> {
   rows: T[];
   total: number;
   filtering: boolean;
+  sort: SortState;
   setQ: (q: string) => void;
   clearAll: () => void;
   table: TableFilterBinding;
@@ -33,9 +38,26 @@ export function columnLabel<T>(c: Column<T>): string {
   return c.label ?? (typeof c.header === 'string' ? c.header : c.key);
 }
 
+/** What each column orders by: its `sortValue`, or else the text it is searched by. A column with
+ *  neither is not sortable. */
+export function sortValues<T>(columns: Column<T>[]): SortValues<T> {
+  const out: SortValues<T> = {};
+  for (const c of columns) {
+    const v = c.sortValue ?? c.text;
+    if (v) out[c.key] = v;
+  }
+  return out;
+}
+
 export function useListFilter<T>(columns: Column<T>[], rows: readonly T[]): ListFilter<T> {
   const [state, setState] = useState<FilterState>(EMPTY_FILTER);
-  const shown = useMemo(() => applyFilter(rows, columns, state), [rows, columns, state]);
+  const [sort, setSort] = useState<SortState>(UNSORTED);
+  const values = useMemo(() => sortValues(columns), [columns]);
+  // "Clear all filters" keeps the order: a sort hides no row, so it is not a filter.
+  const shown = useMemo(
+    () => sortRows(applyFilter(rows, columns, state), sort, values),
+    [rows, columns, state, sort, values],
+  );
   const setCondition = (key: string, next: ColumnCondition) =>
     setState((s) => ({ ...s, conditions: { ...s.conditions, [key]: next } }));
   return {
@@ -43,9 +65,15 @@ export function useListFilter<T>(columns: Column<T>[], rows: readonly T[]): List
     rows: shown,
     total: rows.length,
     filtering: isFiltering(state),
+    sort,
     setQ: (q) => setState((s) => ({ ...s, q })),
     clearAll: () => setState(EMPTY_FILTER),
-    table: { conditions: state.conditions, onChange: setCondition },
+    table: {
+      conditions: state.conditions,
+      onChange: setCondition,
+      sort,
+      onSort: (key) => setSort((s) => nextSort(s, key)),
+    },
     labels: Object.fromEntries(columns.map((c) => [c.key, columnLabel(c)])),
     setCondition,
   };

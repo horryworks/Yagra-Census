@@ -62,8 +62,8 @@ export function LicencesPage() {
         cell: (r) => t(`contracts.metrics.${r.metric}`, { defaultValue: r.metric }),
         text: (r) => t(`contracts.metrics.${r.metric}`, { defaultValue: r.metric }),
       },
-      { key: 'quantity', header: t('contracts.quantity'), width: 'minmax(90px, 1fr)', cell: (r) => num(r.quantity), text: (r) => num(r.quantity) },
-      { key: 'inUse', header: t('contracts.inUse'), width: 'minmax(90px, 1fr)', cell: (r) => num(r.in_use), text: (r) => num(r.in_use) },
+      { key: 'quantity', header: t('contracts.quantity'), width: 'minmax(90px, 1fr)', cell: (r) => num(r.quantity), text: (r) => num(r.quantity), sortValue: (r) => r.quantity },
+      { key: 'inUse', header: t('contracts.inUse'), width: 'minmax(90px, 1fr)', cell: (r) => num(r.in_use), text: (r) => num(r.in_use), sortValue: (r) => r.in_use },
       {
         key: 'ends',
         header: t('contracts.endsOn'),

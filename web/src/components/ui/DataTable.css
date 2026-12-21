@@ -96,3 +96,50 @@
   color: var(--accent-color);
   text-decoration: underline;
 }
+
+/* A sortable header: its name is a button (ADR-023). Faint ▲▼ until it is the sorted column, then
+   the one arrow in the accent colour. */
+.dt-h-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0 calc(-1 * var(--space-1));
+  padding: 2px var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.dt-h-sort:hover {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+.dt-h-sort:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 1px;
+}
+
+.dt-h-arrow {
+  flex: none;
+  color: var(--text-tertiary);
+  opacity: 0.6;
+}
+
+.dt-h-sort.on {
+  color: var(--text-primary);
+}
+
+.dt-h-sort:hover .dt-h-arrow,
+.dt-h-sort.on .dt-h-arrow {
+  opacity: 1;
+}
+
+.dt-h-sort.on .dt-h-arrow {
+  color: var(--accent-color);
+}

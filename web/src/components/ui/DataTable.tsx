@@ -3,8 +3,10 @@
 //
 // The same v2 look as Yagra's `DataTable` (same class names, same CSS), without its windowing and
 // resizing. A column with `text` gets Yagra's funnel beside its header when the screen passes
-// `filter` (ADR-023, `ListFilter.tsx`). Census pages its lists from the server instead ("Load more"), so
-// a page never holds more rows than it asked for; windowing comes back if that stops being true.
+// `filter` (ADR-023, `ListFilter.tsx`), and its name becomes a sort button (`lib/tableSort.ts`); the
+// rows arrive already sorted, since `useListFilter` sorts them. Census pages its lists from the
+// server instead ("Load more"), so a page never holds more rows than it asked for; windowing comes
+// back if that stops being true.
 
 import type { ReactNode } from 'react';
 import { columnLabel, type TableFilterBinding } from '../../lib/listFilter';
@@ -24,6 +26,9 @@ export interface Column<T> {
   text?: (row: T) => string | null | undefined;
   /** The column's name as text, when `header` is not a plain string. */
   label?: string;
+  /** What the column orders by, when its `text` would order wrongly: a date drawn for people, a
+   *  number drawn with separators. Without it the column sorts by `text`. */
+  sortValue?: (row: T) => string | number | null | undefined;
 }
 
 export function DataTable<T>({
@@ -52,8 +57,19 @@ export function DataTable<T>({
     <div className="dt" id={id} role="table">
       <div className="dt-head" role="row" style={grid}>
         {columns.map((c, i) => (
-          <div key={c.key} className="dt-h" role="columnheader">
-            <span className="dt-h-label">{c.header}</span>
+          <div key={c.key} className="dt-h" role="columnheader" aria-sort={ariaSort(filter, c)}>
+            {filter && (c.sortValue || c.text) ? (
+              <button
+                type="button"
+                className={filter.sort.by === c.key ? 'dt-h-sort on' : 'dt-h-sort'}
+                onClick={() => filter.onSort(c.key)}
+              >
+                <span className="dt-h-label">{c.header}</span>
+                <SortArrow dir={filter.sort.by === c.key ? filter.sort.dir : null} />
+              </button>
+            ) : (
+              <span className="dt-h-label">{c.header}</span>
+            )}
             {filter && c.text && (
               <HeaderFilter
                 label={columnLabel(c)}
@@ -81,6 +97,22 @@ export function DataTable<T>({
         )}
       </div>
     </div>
+  );
+}
+
+function ariaSort<T>(filter: TableFilterBinding | undefined, c: Column<T>) {
+  if (!filter || !(c.sortValue || c.text)) return undefined;
+  if (filter.sort.by !== c.key) return 'none';
+  return filter.sort.dir === 'asc' ? 'ascending' : 'descending';
+}
+
+/** ▲ or ▼ on the sorted column; both, faint, on one that can be sorted. */
+function SortArrow({ dir }: { dir: 'asc' | 'desc' | null }) {
+  const d = dir === 'asc' ? 'M5 2 9 8H1z' : dir === 'desc' ? 'M5 8 1 2h8z' : 'M5 0 8.5 4h-7zM5 10 1.5 6h7z';
+  return (
+    <svg className="dt-h-arrow" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+      <path d={d} fill="currentColor" />
+    </svg>
   );
 }
 

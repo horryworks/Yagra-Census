@@ -103,6 +103,7 @@ export function RenewalsPage() {
               width: 'minmax(110px, 1fr)',
               cell: (c) => (c.ends_on ? <DaysLeft days={daysBetween(now, c.ends_on)} /> : '—'),
               text: (c) => (c.ends_on ? String(daysBetween(now, c.ends_on)) : null),
+              sortValue: (c) => (c.ends_on ? daysBetween(now, c.ends_on) : null),
             },
             {
               key: 'name',

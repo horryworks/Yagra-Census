@@ -507,7 +507,7 @@ function HistoryPart({ ci, places, teams }: { ci: Ci; places: Place[]; teams: Te
       rows={rows ?? []}
       rowKey={(h) => h.at + h.action}
       columns={[
-        { key: 'at', header: t('ci.when'), width: 'minmax(150px, 1fr)', cell: (h) => when.format(new Date(h.at)) },
+        { key: 'at', header: t('ci.when'), width: 'minmax(150px, 1fr)', cell: (h) => when.format(new Date(h.at)), sortValue: (h) => h.at },
         { key: 'who', header: t('ci.who'), width: 'minmax(100px, 1fr)', cell: (h) => h.actor },
         {
           key: 'what',

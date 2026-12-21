@@ -173,6 +173,7 @@ export function CisPage({ kind }: { kind?: string }) {
         width: 'minmax(150px, 1fr)',
         cell: (c) => <span className="muted">{when.format(new Date(c.updated_at))}</span>,
         text: (c) => when.format(new Date(c.updated_at)),
+        sortValue: (c) => c.updated_at,
       },
     };
     const name: Column<Ci> = {

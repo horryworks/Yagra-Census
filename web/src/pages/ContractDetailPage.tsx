@@ -162,8 +162,9 @@ export function ContractDetailPage() {
                 header: t('contracts.quantity'),
                 width: 'minmax(80px, 1fr)',
                 cell: (e) => count(e.quantity),
+                sortValue: (e) => e.quantity,
               },
-              { key: 'in_use', header: t('contracts.inUse'), width: 'minmax(80px, 1fr)', cell: (e) => count(e.in_use) },
+              { key: 'in_use', header: t('contracts.inUse'), width: 'minmax(80px, 1fr)', cell: (e) => count(e.in_use), sortValue: (e) => e.in_use },
               {
                 key: 'ends',
                 header: t('contracts.endsOn'),
