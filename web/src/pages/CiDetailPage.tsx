@@ -9,7 +9,7 @@ import { Link, useParams } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Chip, ChipRow } from '../components/ui/Chip';
-import { DataTable } from '../components/ui/DataTable';
+import { FilteredTable } from '../components/ui/FilteredTable';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Facts, type Fact } from '../components/ui/Facts';
 import { Page } from '../components/ui/Page';
@@ -44,6 +44,7 @@ import {
   type Team,
 } from '../services/api';
 import { fieldsFor } from '../lib/customFields';
+import { KIND_LIST } from '../nav';
 import { EditCiModal } from './EditCiModal';
 import './CiDetailPage.css';
 import { useCan } from '../components/shell/sessionContext';
@@ -101,12 +102,16 @@ export function CiDetailPage() {
     };
   }, [id, attempt]);
 
-  const trail = [{ label: t('nav.cis'), to: '/cis' }];
+  // Back to the list of the item's kind (ADR-023); "All items" until the kind is known.
+  const kind = load.state === 'ready' ? load.ci.kind : null;
+  const trail = kind && KIND_LIST[kind]
+    ? [{ label: t(`kindLists.${kind}`), to: KIND_LIST[kind] }]
+    : [{ label: t('cis.allItems'), to: '/cis' }];
 
   if (load.state !== 'ready') {
     return (
       <Page layout="sections">
-        <PageHeader title={load.state === 'loading' ? '' : t('nav.cis')} trail={trail} />
+        <PageHeader title={load.state === 'loading' ? '' : t('cis.allItems')} trail={trail} />
         {load.state === 'missing' && (
           <EmptyState text={t('ci.missing')} action={<Link to="/cis">{t('ci.backToList')}</Link>} />
         )}
@@ -367,8 +372,6 @@ function ServicesPart({ data, onChanged }: { data: Data; onChanged: () => void }
   const mine = new Set(data.memberOf.filter((s) => s.relation === 'member').map((s) => s.id));
   // A CI goes into an application or a platform; it reaches business services through them.
   const candidates = data.services.filter((s) => takesMembers(s.tier) && !mine.has(s.id));
-  // A PC belongs to a person, not to a service (ADR-002): the screen offers no way in.
-  const canJoin = canEdit && data.ci.kind !== 'pc';
 
   const act = async (fn: () => Promise<void>) => {
     setError(null);
@@ -383,7 +386,8 @@ function ServicesPart({ data, onChanged }: { data: Data; onChanged: () => void }
 
   return (
     <>
-      {canJoin && (
+      {/* Every kind may join a service; a PC joins one such as "Employee PCs" (ADR-023). */}
+      {canEdit && (
         <div className="ci-inline-form">
           <select
             className="field"
@@ -408,7 +412,7 @@ function ServicesPart({ data, onChanged }: { data: Data; onChanged: () => void }
           {error}
         </p>
       )}
-      <DataTable
+      <FilteredTable
         id="ci-services"
         rows={data.memberOf}
         rowKey={(s) => s.id}
@@ -422,6 +426,7 @@ function ServicesPart({ data, onChanged }: { data: Data; onChanged: () => void }
                 {s.name}
               </Link>
             ),
+            text: (s) => s.name,
           },
           {
             key: 'relation',
@@ -489,8 +494,15 @@ function HistoryPart({ ci, places, teams }: { ci: Ci; places: Place[]; teams: Te
     if (field === 'place_id' || field === 'owner_team_id') return names.get(String(v)) ?? '—';
     return String(v);
   };
+  const changes = (h: HistoryEntry) =>
+    fieldChanges(h.before, h.after)
+      .map(
+        (c) =>
+          `${t(`ci.fields.${c.field}`)}: ${h.action === 'create' ? '' : `${show(c.field, c.before)} → `}${show(c.field, c.after)}`,
+      )
+      .join(' · ');
   return (
-    <DataTable
+    <FilteredTable
       id="ci-history"
       rows={rows ?? []}
       rowKey={(h) => h.at + h.action}
@@ -505,14 +517,10 @@ function HistoryPart({ ci, places, teams }: { ci: Ci; places: Place[]; teams: Te
           cell: (h) => (
             <span>
               {h.action === 'create' && <strong>{t('ci.created')} </strong>}
-              {fieldChanges(h.before, h.after)
-                .map(
-                  (c) =>
-                    `${t(`ci.fields.${c.field}`)}: ${h.action === 'create' ? '' : `${show(c.field, c.before)} → `}${show(c.field, c.after)}`,
-                )
-                .join(' · ')}
+              {changes(h)}
             </span>
           ),
+          text: (h) => `${h.action === 'create' ? `${t('ci.created')} ` : ''}${changes(h)}`,
         },
       ]}
       empty={rows === null ? null : <EmptyState text={t('ci.noHistory')} />}

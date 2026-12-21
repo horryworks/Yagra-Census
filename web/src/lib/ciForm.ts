@@ -70,7 +70,6 @@ const KNOWN_CODES = [
   'kind_is_observed',
   'field_not_writable',
   'duplicate',
-  'kind_not_allowed',
   'wrong_tier',
   'tier_takes_no_members',
   'place_is_observed',

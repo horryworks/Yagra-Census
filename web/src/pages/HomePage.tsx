@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom';
 import { Card } from '../components/ui/Card';
 import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
+import { KIND_LIST } from '../nav';
 import { coveragePercent } from '../lib/overview';
 import { getAbout, getOverview, isReady, type Overview } from '../services/api';
 import './HomePage.css';
@@ -84,7 +85,7 @@ export function HomePage() {
             ) : (
               <div className="home-bars">
                 {ov.kinds.map((k) => (
-                  <Link key={k.kind} to={`/cis?kind=${k.kind}`} className="home-bar">
+                  <Link key={k.kind} to={KIND_LIST[k.kind] ?? '/cis'} className="home-bar">
                     <span className="home-bar-label">{t(`kinds.${k.kind}`)}</span>
                     <span className="home-bar-track">
                       <span

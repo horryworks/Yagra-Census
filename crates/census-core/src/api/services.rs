@@ -8,7 +8,8 @@
 //! - `PUT|DELETE /services/{id}/dependencies/{other}`: `other` (one tier down) supports `id`.
 //! - `GET /services/{id}/members`, `PUT|DELETE /services/{id}/members/{ci_id}`: the CIs an
 //!   application or a platform runs on. A business service has none (it reaches its CIs through
-//!   what supports it), and a PC is never a member (ADR-002).
+//!   what supports it). Any kind may be a member: a PC joins a platform such as "Employee PCs"
+//!   (ADR-023, which reversed ADR-002's "a PC belongs to a person, not to a service").
 
 use axum::{
     extract::{rejection::JsonRejection, Path, State},
@@ -310,11 +311,8 @@ async fn add_member(
         .bind(ci_id)
         .fetch_optional(&mut *tx)
         .await?;
-    match kind.as_deref() {
-        None => return Err(ApiError::invalid("unknown_reference")),
-        // A PC belongs to a person, not to a service (ADR-002).
-        Some("pc") => return Err(ApiError::invalid_field("kind_not_allowed", "ci_id")),
-        Some(_) => {}
+    if kind.is_none() {
+        return Err(ApiError::invalid("unknown_reference"));
     }
     let added = sqlx::query(
         "INSERT INTO service_members (service_id, ci_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",

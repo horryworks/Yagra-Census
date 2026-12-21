@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { Chip, ChipRow } from '../components/ui/Chip';
-import { DataTable } from '../components/ui/DataTable';
+import { FilteredTable } from '../components/ui/FilteredTable';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Field, Fields, FormError, FormFooter } from '../components/ui/Form';
 import { Modal } from '../components/ui/Modal';
@@ -54,8 +54,8 @@ export function PeoplePage() {
 
   return (
     <Page layout="list">
-      <PageHeader title={t('nav.people')} actions={canEdit ? addButton : undefined} />
-      <DataTable
+      <PageHeader title={t('nav.items.people')} actions={canEdit ? addButton : undefined} />
+      <FilteredTable
         id="people"
         rows={people ?? []}
         rowKey={(p) => p.id}
@@ -72,6 +72,7 @@ export function PeoplePage() {
               ) : (
                 p.name
               ),
+            text: (p) => p.name,
           },
           {
             key: 'local',
@@ -96,6 +97,7 @@ export function PeoplePage() {
                   ))}
                 </ChipRow>
               ),
+            text: (p) => p.team_ids.map((id) => teamNames.get(id) ?? '').join(' '),
           },
         ]}
         empty={

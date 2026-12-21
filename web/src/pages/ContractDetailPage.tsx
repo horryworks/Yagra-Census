@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
-import { DataTable } from '../components/ui/DataTable';
+import { FilteredTable } from '../components/ui/FilteredTable';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Facts } from '../components/ui/Facts';
 import { Field, Fields, FormError, FormFooter } from '../components/ui/Form';
@@ -139,7 +139,7 @@ export function ContractDetailPage() {
           />
         </Card>
         <Card title={t('contracts.entitlements')}>
-          <DataTable
+          <FilteredTable
             id="entitlements"
             rows={c.entitlements}
             rowKey={(e) => e.id}
@@ -169,6 +169,7 @@ export function ContractDetailPage() {
                 header: t('contracts.endsOn'),
                 width: 'minmax(110px, 1fr)',
                 cell: (e) => <span className="mono">{e.ends_on ?? c.ends_on ?? '—'}</span>,
+                text: (e) => e.ends_on ?? c.ends_on,
               },
               { key: 'scope', header: t('contracts.scope'), width: 'minmax(120px, 1fr)', cell: (e) => e.scope ?? '—' },
             ]}

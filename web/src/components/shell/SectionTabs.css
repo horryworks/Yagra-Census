@@ -1,0 +1,44 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The top row of a section's parts (ADR-023): underlined tabs, as Yagra's `Tabs`, spanning the
+   content column under the top bar. */
+
+.section-tabs {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+  padding: 0 var(--space-5);
+  border-bottom: var(--border-width) solid var(--border-color);
+  background: var(--bg-primary);
+}
+
+.section-tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-0-5);
+  border-bottom: 2px solid transparent;
+  color: var(--text-secondary);
+  font-size: var(--font-md);
+  transition: color var(--transition);
+}
+
+.section-tab:hover {
+  color: var(--text-primary);
+}
+
+.section-tab.active {
+  color: var(--text-primary);
+  border-bottom-color: var(--accent-color);
+  font-weight: var(--weight-medium);
+}
+
+.section-tab:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: -2px;
+}
+
+html[data-viewport='mobile'] .section-tabs {
+  padding: 0 var(--space-3);
+  gap: var(--space-3);
+}

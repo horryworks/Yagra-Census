@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
-import { DataTable } from '../components/ui/DataTable';
+import { FilteredTable } from '../components/ui/FilteredTable';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Facts } from '../components/ui/Facts';
 import { Page } from '../components/ui/Page';
@@ -134,7 +134,7 @@ export function NetworkPage() {
 
   return (
     <Page layout="sections">
-      <PageHeader title={t('nav.network')} actions={prefixes && prefixes.length > 0 && addButton} />
+      <PageHeader title={t('nav.items.prefixes')} actions={prefixes && prefixes.length > 0 && addButton} />
       {body}
       {dialog?.kind === 'prefix' && (
         <PrefixModal
@@ -314,7 +314,7 @@ function PrefixDetail({
         {failed ? (
           <EmptyState text={t('ipam.addressesFailed')} />
         ) : (
-          <DataTable
+          <FilteredTable
             id="addresses"
             rows={addresses ?? []}
             rowKey={(a) => a.id}
@@ -324,18 +324,21 @@ function PrefixDetail({
                 header: t('ipam.address'),
                 width: family === 6 ? 'minmax(220px, 2fr)' : 'minmax(140px, 1fr)',
                 cell: (a) => <span className="mono">{`${a.address}/${a.prefix_length}`}</span>,
+                text: (a) => `${a.address}/${a.prefix_length}`,
               },
               {
                 key: 'dns',
                 header: t('ipam.dnsName'),
                 width: 'minmax(160px, 2fr)',
                 cell: (a) => <span className="mono">{a.dns_name ?? '—'}</span>,
+                text: (a) => a.dns_name,
               },
               {
                 key: 'ci',
                 header: t('ipam.assignedTo'),
                 width: 'minmax(120px, 1fr)',
                 cell: (a) => (a.ci_id ? <Link to={`/cis/${a.ci_id}`}>{a.ci_name}</Link> : '—'),
+                text: (a) => a.ci_name,
               },
               {
                 key: 'status',
@@ -348,6 +351,7 @@ function PrefixDetail({
                 header: t('ipam.source'),
                 width: 'minmax(110px, 1fr)',
                 cell: (a) => <RecordSourceTag source={a.source} when={false} />,
+                text: (a) => a.source?.name ?? t('ipam.enteredHere'),
               },
               {
                 key: 'actions',

@@ -10,7 +10,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Chip, ChipRow } from '../components/ui/Chip';
-import { DataTable } from '../components/ui/DataTable';
+import { FilteredTable } from '../components/ui/FilteredTable';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Facts } from '../components/ui/Facts';
 import { Page } from '../components/ui/Page';
@@ -345,8 +345,8 @@ function Members({ service, onChanged }: { service: Service; onChanged: () => vo
   }, [service.id, attempt, t]);
 
   const memberIds = new Set(members?.map((m) => m.id));
-  // A PC belongs to a person, not to a service (ADR-002).
-  const choices = cis.filter((c) => c.kind !== 'pc' && !memberIds.has(c.id));
+  // Every kind may join, a PC included (ADR-023).
+  const choices = cis.filter((c) => !memberIds.has(c.id));
   const act = async (fn: () => Promise<void>) => {
     setError(null);
     try {
@@ -386,7 +386,7 @@ function Members({ service, onChanged }: { service: Service; onChanged: () => vo
           {error}
         </p>
       )}
-      <DataTable
+      <FilteredTable
         id="service-members"
         rows={members ?? []}
         rowKey={(m) => m.id}
@@ -400,6 +400,7 @@ function Members({ service, onChanged }: { service: Service; onChanged: () => vo
                 {m.name}
               </Link>
             ),
+            text: (m) => m.name,
           },
           { key: 'kind', header: t('cis.columns.kind'), width: 'minmax(120px, 1fr)', cell: (m) => t(`kinds.${m.kind}`) },
           { key: 'site', header: t('cis.columns.site'), width: 'minmax(120px, 1fr)', cell: (m) => pickName(m.place_name, m.place_name_local, mode) ?? '—' },

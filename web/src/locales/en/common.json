@@ -18,35 +18,98 @@
   },
   "nav": {
     "home": "Overview",
-    "cis": "Configuration items",
-    "cisDesc": "Devices, circuits, certificates and domains in the ledger",
+    "settings": "Settings",
+    "settingsDesc": "How Census itself is set up",
+    "cis": "Items",
     "services": "Services",
-    "servicesDesc": "Business and systems, tied to real devices and resources",
-    "places": "Sites",
-    "placesDesc": "Regions, countries, states, sites, buildings and rooms",
-    "review": "Review queue",
-    "reviewDesc": "Where observations and the ledger disagree",
     "sources": "Sources",
-    "sourcesDesc": "Where Census gets device facts from",
+    "review": "Review queue",
     "teams": "Teams",
-    "teamsDesc": "Who owns configuration items and services, and who is in each",
     "people": "People",
-    "peopleDesc": "The people in teams",
     "vendors": "Vendors",
-    "vendorsDesc": "Carriers, maintenance vendors, resellers and makers",
+    "places": "Sites",
+    "contracts": "Contracts",
     "groups": {
-      "ledger": "Ledger",
+      "inventory": "Inventory",
+      "business": "Business",
       "operations": "Operations",
       "intake": "Intake"
     },
-    "network": "Network",
-    "networkDesc": "Prefixes and IP addresses",
-    "contracts": "Contracts & licences",
-    "contractsDesc": "Contracts and what they entitle",
-    "renewals": "Contract renewals",
-    "renewalsDesc": "What ends soon, and what to do about it",
-    "settings": "Settings",
-    "settingsDesc": "How Census itself is set up"
+    "sections": {
+      "home": "Overview",
+      "devices": "Devices",
+      "cloud": "Cloud",
+      "sites": "Sites",
+      "ipam": "IPAM",
+      "circuits": "Circuits",
+      "certificates": "Certificates",
+      "services": "Services",
+      "contracts": "Contracts",
+      "organisation": "Organisation",
+      "review": "Review",
+      "renewals": "Renewals",
+      "sources": "Sources"
+    },
+    "items": {
+      "home": "Overview",
+      "homeDesc": "Every asset, its owner and the services it serves.",
+      "networkDevices": "Network devices",
+      "networkDevicesDesc": "Switches, routers, firewalls and access points",
+      "stacks": "Stacks",
+      "stacksDesc": "Switches stacked into one, and their members",
+      "servers": "Servers",
+      "serversDesc": "Physical servers, hypervisor hosts included",
+      "vms": "Virtual machines",
+      "vmsDesc": "On premises; a VM in a public cloud is under Cloud",
+      "pcs": "PCs",
+      "pcsDesc": "Arrive from an MDM or EDR",
+      "aws": "AWS",
+      "awsDesc": "Resources and accounts in AWS",
+      "gcp": "GCP",
+      "gcpDesc": "Resources and projects in Google Cloud",
+      "azure": "Azure",
+      "azureDesc": "Resources and subscriptions in Azure",
+      "huawei": "Huawei Cloud",
+      "huaweiDesc": "Resources and accounts in Huawei Cloud",
+      "sites": "Sites",
+      "sitesDesc": "Regions, countries, states, sites, buildings and rooms",
+      "prefixes": "Prefixes",
+      "prefixesDesc": "Address ranges and what each is for",
+      "addresses": "IP addresses",
+      "addressesDesc": "Every address, reserved or in use",
+      "vlans": "VLANs",
+      "vlansDesc": "Number, name and what each is for",
+      "circuits": "Circuits",
+      "circuitsDesc": "Leased lines, internet, cloud VPNs and interconnects",
+      "certificates": "Certificates",
+      "certificatesDesc": "SSL / TLS certificates and where they are used",
+      "domains": "Domains",
+      "domainsDesc": "Registered domain names",
+      "services": "Services",
+      "servicesDesc": "Business and systems, tied to real devices and resources",
+      "contracts": "Contracts",
+      "contractsDesc": "Maintenance, licences and subscriptions",
+      "licences": "Licences",
+      "licencesDesc": "What each contract entitles, and how much is in use",
+      "costs": "Costs",
+      "costsDesc": "By service, department and site",
+      "teams": "Teams",
+      "teamsDesc": "Who owns items and services, and who is in each",
+      "people": "People",
+      "peopleDesc": "The people in teams",
+      "vendors": "Vendors",
+      "vendorsDesc": "Carriers, maintenance vendors, resellers and makers",
+      "queue": "Review queue",
+      "queueDesc": "Where observations and the ledger disagree",
+      "unclassified": "Unclassified",
+      "unclassifiedDesc": "Found by a source, not in the ledger yet",
+      "retire": "Retire candidates",
+      "retireDesc": "Not seen for a long time",
+      "renewals": "Renewals",
+      "renewalsDesc": "What ends soon, and what to do about it",
+      "sources": "Sources",
+      "sourcesDesc": "Where Census gets device facts from"
+    }
   },
   "actions": {
     "add": "+ Add",
@@ -82,13 +145,10 @@
     "unclassified": "Unclassified"
   },
   "cis": {
-    "new": "New configuration item",
-    "allKinds": "All kinds",
+    "new": "New item",
     "count_one": "<b>{{count}}</b> item",
     "count_other": "<b>{{count}}</b> items",
-    "countMore_one": "First <b>{{count}}</b> item",
-    "countMore_other": "First <b>{{count}}</b> items",
-    "empty": "No configuration items yet.",
+    "empty": "Nothing in the ledger yet.",
     "failed": "The list could not be read.",
     "columns": {
       "name": "Name",
@@ -99,10 +159,11 @@
       "site": "Site",
       "owner": "Owner"
     },
-    "all": "All",
-    "clearFilters": "Clear filters",
-    "emptyFiltered": "No configuration items match.",
-    "searchName": "Name contains"
+    "allItems": "All items",
+    "searchedFor": "Names containing <b>{{q}}</b>",
+    "scoped": "Narrowed by the link you followed",
+    "showAll": "Show all",
+    "noneNamed": "Nothing is named like “{{q}}”."
   },
   "errors": {
     "generic": "The server refused the change.",
@@ -114,7 +175,6 @@
     "kind_is_observed": "This kind is added by an observation source, not by hand.",
     "field_not_writable": "This field comes from the device and cannot be changed here.",
     "duplicate": "That name is already taken.",
-    "kind_not_allowed": "This kind cannot be added here.",
     "wrong_tier": "Only the tier directly below can support a service.",
     "tier_takes_no_members": "A business service reaches its configuration items through the applications that support it.",
     "place_is_observed": "This place comes from a source and cannot be changed here.",
@@ -134,7 +194,7 @@
     "breadcrumb": "Breadcrumb",
     "menu": "Menu",
     "search": "Search",
-    "searchPlaceholder": "Search configuration items by name"
+    "searchPlaceholder": "Search all items by name"
   },
   "ci": {
     "edit": "Edit configuration item",
@@ -308,8 +368,12 @@
     "item": "Item",
     "field": "Field",
     "since": "Since",
-    "empty": "Nothing to review. Items arrive once a source sends observations.",
-    "failed": "The review queue could not be read."
+    "failed": "The review queue could not be read.",
+    "count_one": "<b>{{count}}</b> item",
+    "count_other": "<b>{{count}}</b> items",
+    "empty_queue": "Nothing to review. Items arrive once a source sends observations.",
+    "empty_unclassified": "Nothing unclassified. A source puts here what the ledger does not have yet.",
+    "empty_retire_candidate": "No retire candidates. An item not seen for long lands here."
   },
   "reviewKinds": {
     "unclassified": "Unclassified",
@@ -494,7 +558,8 @@
     "addressTaken": "This address is already recorded.",
     "deleteTitle": "Delete {{name}}?",
     "deletePrefixConsequence": "The prefix is removed. The addresses in it stay.",
-    "deleteAddressConsequence": "The address is removed. This cannot be undone."
+    "deleteAddressConsequence": "The address is removed. This cannot be undone.",
+    "noAddressesAtAll": "No IP addresses yet. Add them within a prefix."
   },
   "contracts": {
     "failed": "Could not load the contracts.",
@@ -923,5 +988,81 @@
       },
       "none": "Nothing in this range."
     }
+  },
+  "kindLists": {
+    "network_device": "Network devices",
+    "empty": {
+      "network_device": "No network devices yet.",
+      "device_stack": "No stacks yet.",
+      "server": "No servers yet.",
+      "vm": "No virtual machines yet. They arrive from a source such as vCenter.",
+      "pc": "No PCs yet. They arrive from an MDM or EDR.",
+      "cloud_resource": "No cloud resources yet.",
+      "circuit": "No circuits yet.",
+      "certificate": "No certificates yet.",
+      "domain": "No domains yet."
+    },
+    "device_stack": "Stacks",
+    "server": "Servers",
+    "vm": "Virtual machines",
+    "pc": "PCs",
+    "cloud_resource": "Cloud resources",
+    "circuit": "Circuits",
+    "certificate": "Certificates",
+    "domain": "Domains"
+  },
+  "filter": {
+    "search": "Search this list",
+    "clearSearch": "Clear the search",
+    "clearAll": "Clear all filters",
+    "removeChip": "Remove filter {{filter}}",
+    "count": "<b>{{shown}}</b> of {{total}}",
+    "nothing": "Nothing matches.",
+    "open": "Filter {{column}}",
+    "term": "Type to filter…",
+    "exclude": "Exclude",
+    "excludeHint": "Exclude the rows that match, instead of keeping them"
+  },
+  "cloud": {
+    "resources": "Resources",
+    "accounts": "Accounts",
+    "unit": {
+      "aws": "Account",
+      "gcp": "Project",
+      "azure": "Subscription",
+      "huawei": "Account"
+    },
+    "unitId": "{{unit}} ID",
+    "parent": {
+      "aws": "OU",
+      "gcp": "Folder",
+      "azure": "Management group",
+      "huawei": "Organisation unit"
+    },
+    "columns": {
+      "name": "Name",
+      "type": "Type",
+      "region": "Region",
+      "tags": "Tags",
+      "services": "Services",
+      "lastSeen": "Last seen",
+      "resources": "Resources",
+      "owner": "Owner"
+    },
+    "empty": {
+      "resources": "No {{provider}} resources yet. They arrive from a {{provider}} source.",
+      "accounts": "No {{provider}} accounts yet. They arrive with its resources."
+    }
+  },
+  "licences": {
+    "contract": "Contract",
+    "failed": "The licences could not be read.",
+    "count_one": "<b>{{count}}</b> licence",
+    "count_other": "<b>{{count}}</b> licences",
+    "empty": "No licences yet. They arrive with contracts from a source such as Meraki."
+  },
+  "notYet": {
+    "vlans": "No VLANs yet. VLANs come with the next IPAM slice.",
+    "costs": "No costs yet. Amounts come with contract prices."
   }
 }

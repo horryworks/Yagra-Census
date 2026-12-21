@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Renewals (ADR-021): contracts ending within 3, 6 or 12 months, and those past their end that
+// Renewals (ADR-021; in Operations since ADR-023): contracts ending within 3, 6 or 12 months, and those past their end that
 // are not cancelled, soonest first. The decision is set right here; the rest is on the contract.
 
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
-import { DataTable } from '../components/ui/DataTable';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Segmented } from '../components/ui/Segmented';
-import { ResultCount, TableSpacer, TableToolbar } from '../components/ui/TableToolbar';
+import { FilteredTable } from '../components/ui/FilteredTable';
+import { ResultCount } from '../components/ui/TableToolbar';
 import { saveError } from '../lib/ciForm';
 import { daysBetween, noticeBy, today } from '../lib/renewals';
 import { DECISIONS, listRenewals, updateContract, type Contract, type Decision } from '../services/api';
@@ -71,24 +71,23 @@ export function RenewalsPage() {
   } else if (rows) {
     body = (
       <>
-        <TableToolbar>
-          <Segmented
-            label={t('renewals.window')}
-            value={months}
-            options={WINDOWS.map((w) => ({ value: w, label: t('renewals.months', { count: Number(w) }) }))}
-            onChange={(w) => setParams({ months: w }, { replace: true })}
-          />
-          <TableSpacer />
-          <ResultCount text={t('contracts.count', { count: rows.length })} />
-        </TableToolbar>
         {error && (
           <p className="form-error" role="alert">
             {error}
           </p>
         )}
-        <DataTable
+        <FilteredTable
           id="renewals"
           rows={rows}
+          tools={
+            <Segmented
+              label={t('renewals.window')}
+              value={months}
+              options={WINDOWS.map((w) => ({ value: w, label: t('renewals.months', { count: Number(w) }) }))}
+              onChange={(w) => setParams({ months: w }, { replace: true })}
+            />
+          }
+          count={<ResultCount text={t('contracts.count', { count: rows.length })} />}
           rowKey={(c) => c.id}
           columns={[
             {
@@ -96,18 +95,21 @@ export function RenewalsPage() {
               header: t('contracts.endsOn'),
               width: 'minmax(110px, 1fr)',
               cell: (c) => <span className="mono">{c.ends_on}</span>,
+              text: (c) => c.ends_on,
             },
             {
               key: 'left',
               header: t('renewals.left'),
               width: 'minmax(110px, 1fr)',
               cell: (c) => (c.ends_on ? <DaysLeft days={daysBetween(now, c.ends_on)} /> : '—'),
+              text: (c) => (c.ends_on ? String(daysBetween(now, c.ends_on)) : null),
             },
             {
               key: 'name',
               header: t('cis.columns.name'),
               width: 'minmax(220px, 3fr)',
               cell: (c) => <Link to={`/contracts/${c.id}`}>{c.name}</Link>,
+              text: (c) => c.name,
             },
             {
               key: 'decision',
@@ -130,6 +132,7 @@ export function RenewalsPage() {
                     ))}
                   </select>
                 ),
+              text: (c) => t(`contracts.decisions.${c.decision}`),
             },
             {
               key: 'kind',
@@ -153,6 +156,7 @@ export function RenewalsPage() {
                 ) : (
                   '—'
                 ),
+              text: (c) => (c.notice_days !== null && c.ends_on ? noticeBy(c.ends_on, c.notice_days) : null),
             },
           ]}
           empty={<EmptyState text={t('renewals.empty', { count: Number(months) })} />}
@@ -163,7 +167,7 @@ export function RenewalsPage() {
 
   return (
     <Page layout="list">
-      <PageHeader title={t('nav.renewals')} />
+      <PageHeader title={t('nav.items.renewals')} />
       {body}
     </Page>
   );

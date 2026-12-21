@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
-import { DataTable } from '../components/ui/DataTable';
+import { FilteredTable } from '../components/ui/FilteredTable';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Facts } from '../components/ui/Facts';
 import { Field, Fields, FormError, FormFooter } from '../components/ui/Form';
@@ -225,7 +225,7 @@ function TeamDetail({
             {error}
           </p>
         )}
-        <DataTable
+        <FilteredTable
           id="team-members"
           rows={members}
           rowKey={(p) => p.id}

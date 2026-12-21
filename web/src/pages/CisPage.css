@@ -1,41 +1,4 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* What only the CI list draws: the row of kind buttons and the labelled filters. */
-.cis-kinds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.cis-kind {
-  height: 28px;
-  padding: 0 var(--space-3);
-  border: var(--border-width) solid var(--border-color);
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: var(--font-sm);
-  cursor: pointer;
-}
-
-.cis-kind[aria-pressed='true'] {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: var(--brand-mark);
-}
-
-.table-toolbar .cis-search {
-  width: 240px;
-}
-
-.cis-filter {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  font-size: var(--font-sm);
-  color: var(--text-secondary);
-}
-
 /* The mark on an observed column's header (ADR-010): a sign, not a colour alone. */
 .observed-mark {
   font-size: var(--font-xs);

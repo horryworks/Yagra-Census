@@ -35,6 +35,13 @@
   font-weight: var(--weight-medium);
 }
 
+.dt-h-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .dt-scroll {
   flex: 1;
   min-height: 0;

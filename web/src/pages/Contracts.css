@@ -1,18 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Contracts & licences and Renewals (ADR-021). */
 
-.contracts-filter {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  font-size: var(--font-sm);
-  color: var(--text-secondary);
-}
-
-.contracts-filter select.field {
-  width: auto;
-}
-
 .contract-cards {
   display: flex;
   flex-direction: column;

@@ -1,0 +1,97 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* From Yagra web/src/components/ui/SearchField.css; keep the two in step. */
+
+.sfield {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.sfield-input {
+  width: 100%;
+  height: var(--control-h);
+  padding: 0 var(--space-2);
+  background: var(--bg-secondary);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius);
+  color: var(--text-primary);
+  font-family: var(--ui-font-family);
+  font-size: var(--font-sm);
+}
+
+.sfield-input::placeholder {
+  color: var(--text-tertiary);
+}
+
+.sfield-input:focus {
+  outline: none;
+  border-color: var(--accent-color);
+}
+
+.sfield > .sfield-input {
+  padding-right: 26px; /* ui-allow: room for the clear button, right 4px + 20px + 2px */
+}
+
+.sfield-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+.sfield-icon {
+  width: 240px;
+  max-width: 100%;
+}
+
+.sfield-icon > svg {
+  position: absolute;
+  left: 9px;
+  width: 14px;
+  height: 14px;
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+
+.sfield-icon > .sfield-input {
+  padding-left: 28px; /* ui-allow: room for the magnifier, left 9px + 14px + 5px */
+}
+
+.sfield-clear {
+  position: absolute;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--text-tertiary);
+  font-size: var(--font-xs);
+  cursor: pointer;
+}
+
+.sfield-clear:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.sfield-clear:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 var(--border-width) var(--accent-color);
+}
+
+@media (hover: none) {
+  .sfield-clear {
+    right: 0;
+    width: 40px;
+    height: 100%;
+    border-radius: var(--radius);
+  }
+
+  .sfield > .sfield-input {
+    padding-right: 44px; /* ui-allow: room for the 40px touch clear button + 4px */
+  }
+}

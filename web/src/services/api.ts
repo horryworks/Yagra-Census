@@ -728,6 +728,11 @@ export function listAddressesWithin(cidr: string, vrf: string | null): Promise<I
   return call<IpAddress[]>(`/api/v1/ip-addresses?${q}`);
 }
 
+/** Every address, in every VRF (the IPAM › IP addresses list). */
+export function listAddresses(): Promise<IpAddress[]> {
+  return call<IpAddress[]>('/api/v1/ip-addresses');
+}
+
 export function createAddress(a: AddressFields & { address: string }): Promise<IpAddress> {
   return call<IpAddress>('/api/v1/ip-addresses', sendJson('POST', a));
 }

@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DataTable } from '../components/ui/DataTable';
+import { FilteredTable } from '../components/ui/FilteredTable';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -29,7 +29,7 @@ export function VendorsPage() {
 
   return (
     <Page layout="list">
-      <PageHeader title={t('nav.vendors')} />
+      <PageHeader title={t('nav.items.vendors')} />
       {canEdit && (
         <AddByName
           label={t('vendors.name')}
@@ -45,7 +45,7 @@ export function VendorsPage() {
           {error}
         </p>
       )}
-      <DataTable
+      <FilteredTable
         id="vendors"
         rows={rows ?? []}
         rowKey={(r) => r.id}
@@ -64,6 +64,7 @@ export function VendorsPage() {
                 }}
               />
             ),
+            text: (r) => r.name,
           },
           {
             key: 'support',
@@ -80,6 +81,7 @@ export function VendorsPage() {
                 }}
               />
             ),
+            text: (r) => r.support,
           },
         ]}
         empty={rows === null ? null : <EmptyState text={t('vendors.none')} />}

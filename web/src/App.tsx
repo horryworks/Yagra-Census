@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { BrowserRouter, Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
 import { AppShell } from './components/shell/AppShell';
+import { AddressesPage } from './pages/AddressesPage';
+import { CloudPage } from './pages/CloudPage';
+import { LicencesPage } from './pages/LicencesPage';
+import { NotYetPage } from './pages/NotYetPage';
 import { SessionGate } from './components/shell/Session';
 import { CiDetailPage } from './pages/CiDetailPage';
 import { CisPage } from './pages/CisPage';
@@ -54,16 +58,40 @@ function SignedIn() {
       <Route path="sign-in/callback" element={<Navigate to="/" replace />} />
       <Route element={<AppShell />}>
         <Route index element={<HomePage />} />
+        {/* "All items": where the top bar's search lands (ADR-023). */}
         <Route path="cis" element={<CisPage />} />
         <Route path="cis/:id" element={<CiDetailPage />} />
+        <Route path="devices" element={<Navigate to="/devices/network" replace />} />
+        <Route path="devices/network" element={<CisPage key="network_device" kind="network_device" />} />
+        <Route path="devices/stacks" element={<CisPage key="device_stack" kind="device_stack" />} />
+        <Route path="devices/servers" element={<CisPage key="server" kind="server" />} />
+        <Route path="devices/vms" element={<CisPage key="vm" kind="vm" />} />
+        <Route path="devices/pcs" element={<CisPage key="pc" kind="pc" />} />
+        <Route path="cloud" element={<Navigate to="/cloud/aws" replace />} />
+        <Route path="cloud/aws" element={<CloudPage key="aws" provider="aws" />} />
+        <Route path="cloud/gcp" element={<CloudPage key="gcp" provider="gcp" />} />
+        <Route path="cloud/azure" element={<CloudPage key="azure" provider="azure" />} />
+        <Route path="cloud/huawei" element={<CloudPage key="huawei" provider="huawei" />} />
+        <Route path="circuits" element={<CisPage key="circuit" kind="circuit" />} />
+        <Route path="certificates" element={<CisPage key="certificate" kind="certificate" />} />
+        <Route path="certificates/domains" element={<CisPage key="domain" kind="domain" />} />
         <Route path="services" element={<ServicesPage />} />
         <Route path="sites" element={<PlacesPage />} />
         {/* The screen was called Places until 2026-12-19; old links still land on it. */}
         <Route path="places" element={<Navigate to="/sites" replace />} />
-        <Route path="network" element={<NetworkPage />} />
+        {/* IPAM was called Network until 2026-12-21 (ADR-023); old links still land on it. */}
+        <Route path="network" element={<Navigate to="/ipam/prefixes" replace />} />
+        <Route path="ipam" element={<Navigate to="/ipam/prefixes" replace />} />
+        <Route path="ipam/prefixes" element={<NetworkPage />} />
+        <Route path="ipam/addresses" element={<AddressesPage />} />
+        <Route path="ipam/vlans" element={<NotYetPage titleKey="nav.items.vlans" textKey="notYet.vlans" />} />
         <Route path="contracts" element={<ContractsPage />} />
+        <Route path="contracts/licences" element={<LicencesPage />} />
+        <Route path="contracts/costs" element={<NotYetPage titleKey="nav.items.costs" textKey="notYet.costs" />} />
         <Route path="contracts/:id" element={<ContractDetailPage />} />
-        <Route path="review" element={<ReviewPage />} />
+        <Route path="review" element={<ReviewPage key="queue" />} />
+        <Route path="review/unclassified" element={<ReviewPage key="unclassified" part="unclassified" />} />
+        <Route path="review/retire" element={<ReviewPage key="retire" part="retire_candidate" />} />
         <Route path="renewals" element={<RenewalsPage />} />
         <Route path="sources" element={<SourcesPage />} />
         <Route path="teams" element={<TeamsPage />} />

@@ -364,21 +364,21 @@ async fn services_link_one_tier_down_take_members_and_feed_the_overview(pool: sq
     assert_eq!(s, StatusCode::NO_CONTENT);
     call(&pool, "PUT", &member, None).await;
 
-    // A PC is never a service member.
+    // A PC joins a platform like any other CI (ADR-023).
     let pc = uuid::Uuid::now_v7();
     sqlx::query("INSERT INTO config_items (id, kind, name) VALUES ($1, 'pc', 'pc-01')")
         .bind(pc)
         .execute(&pool)
         .await
         .unwrap();
-    let (_, v) = call(
+    let (s, _) = call(
         &pool,
         "PUT",
         &format!("/api/v1/services/{}/members/{pc}", id(&lan)),
         None,
     )
     .await;
-    assert_eq!(v, json!({"error": "kind_not_allowed", "field": "ci_id"}));
+    assert_eq!(s, StatusCode::NO_CONTENT);
 
     let (_, list) = call(&pool, "GET", "/api/v1/services", None).await;
     let row = |name: &str| {
@@ -389,7 +389,7 @@ async fn services_link_one_tier_down_take_members_and_feed_the_overview(pool: sq
             .unwrap()
             .clone()
     };
-    assert_eq!(row("LAN")["member_count"], 1);
+    assert_eq!(row("LAN")["member_count"], 2);
     assert_eq!(row("LAN")["owner_team_name"], "Network");
     assert_eq!(row("LAN")["supports"], json!([id(&erp)]));
     assert_eq!(row("ERP")["supported_by"], json!([id(&lan)]));
@@ -445,7 +445,9 @@ async fn services_link_one_tier_down_take_members_and_feed_the_overview(pool: sq
         None,
     )
     .await;
-    assert_eq!(members, json!([]));
+    // The PC stays: only the switch was taken out.
+    assert_eq!(members.as_array().unwrap().len(), 1);
+    assert_eq!(members[0]["kind"], "pc");
 
     let (_, hist) = call(
         &pool,

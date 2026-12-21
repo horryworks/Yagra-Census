@@ -18,35 +18,98 @@
   },
   "nav": {
     "home": "概要",
-    "cis": "構成アイテム",
-    "cisDesc": "台帳に載っている機器・回線・証明書・ドメイン名",
+    "settings": "設定",
+    "settingsDesc": "Census そのものの設定",
+    "cis": "アイテム",
     "services": "サービス",
-    "servicesDesc": "業務とシステムを、実際の機器・資源に結ぶ",
-    "places": "拠点",
-    "placesDesc": "地域・国・州・拠点・建物・部屋",
-    "review": "確認待ち",
-    "reviewDesc": "観測と台帳が食い違っているもの",
     "sources": "観測元",
-    "sourcesDesc": "機器の事実を Census に届ける相手",
+    "review": "確認待ち",
     "teams": "チーム",
-    "teamsDesc": "構成アイテムとサービスの担当、それぞれのメンバー",
     "people": "人",
-    "peopleDesc": "チームに入る人",
     "vendors": "取引先",
-    "vendorsDesc": "回線事業者・保守ベンダー・販売店・メーカー",
+    "places": "拠点",
+    "contracts": "契約",
     "groups": {
-      "ledger": "台帳",
+      "inventory": "資産",
+      "business": "業務",
       "operations": "運用",
       "intake": "取り込み"
     },
-    "network": "ネットワーク",
-    "networkDesc": "プレフィックスと IP アドレス",
-    "contracts": "契約とライセンス",
-    "contractsDesc": "契約と、それで使えるもの",
-    "renewals": "契約の更新",
-    "renewalsDesc": "近く終わるものと、その判断",
-    "settings": "設定",
-    "settingsDesc": "Census そのものの設定"
+    "sections": {
+      "home": "概要",
+      "devices": "機器",
+      "cloud": "クラウド",
+      "sites": "拠点",
+      "ipam": "IPAM",
+      "circuits": "回線",
+      "certificates": "証明書",
+      "services": "サービス",
+      "contracts": "契約",
+      "organisation": "組織",
+      "review": "確認",
+      "renewals": "更新",
+      "sources": "観測元"
+    },
+    "items": {
+      "home": "概要",
+      "homeDesc": "すべての資産と、その担当、支えるサービス",
+      "networkDevices": "ネットワーク機器",
+      "networkDevicesDesc": "スイッチ・ルーター・ファイアウォール・アクセスポイント",
+      "stacks": "スタック",
+      "stacksDesc": "1 台にまとめたスイッチと、そのメンバー",
+      "servers": "サーバー",
+      "serversDesc": "物理サーバー。仮想基盤のホストも含む",
+      "vms": "仮想マシン",
+      "vmsDesc": "オンプレミスのもの。パブリッククラウドの VM は Cloud に",
+      "pcs": "PC",
+      "pcsDesc": "MDM や EDR から届く",
+      "aws": "AWS",
+      "awsDesc": "AWS の資源とアカウント",
+      "gcp": "GCP",
+      "gcpDesc": "Google Cloud の資源とプロジェクト",
+      "azure": "Azure",
+      "azureDesc": "Azure の資源とサブスクリプション",
+      "huawei": "Huawei Cloud",
+      "huaweiDesc": "Huawei Cloud の資源とアカウント",
+      "sites": "拠点",
+      "sitesDesc": "地域・国・州・拠点・建物・部屋",
+      "prefixes": "プレフィックス",
+      "prefixesDesc": "アドレスの範囲と、それぞれの用途",
+      "addresses": "IP アドレス",
+      "addressesDesc": "予約したもの・使っているもの、すべてのアドレス",
+      "vlans": "VLAN",
+      "vlansDesc": "番号・名前・用途",
+      "circuits": "回線",
+      "circuitsDesc": "専用線・インターネット・クラウドの VPN と専用接続",
+      "certificates": "証明書",
+      "certificatesDesc": "SSL／TLS 証明書と、使っている場所",
+      "domains": "ドメイン名",
+      "domainsDesc": "登録しているドメイン名",
+      "services": "サービス",
+      "servicesDesc": "業務とシステムを、実際の機器・資源に結ぶ",
+      "contracts": "契約",
+      "contractsDesc": "保守・ライセンス・サブスクリプション",
+      "licences": "ライセンス",
+      "licencesDesc": "契約ごとの権利と、使っている数",
+      "costs": "費用",
+      "costsDesc": "サービス・部署・拠点ごと",
+      "teams": "チーム",
+      "teamsDesc": "アイテムとサービスの担当、それぞれのメンバー",
+      "people": "人",
+      "peopleDesc": "チームに入る人",
+      "vendors": "取引先",
+      "vendorsDesc": "回線事業者・保守ベンダー・販売店・メーカー",
+      "queue": "確認待ち",
+      "queueDesc": "観測と台帳が食い違っているもの",
+      "unclassified": "未分類",
+      "unclassifiedDesc": "観測元が見つけ、まだ台帳に無いもの",
+      "retire": "撤去候補",
+      "retireDesc": "長く観測されていないもの",
+      "renewals": "更新",
+      "renewalsDesc": "近く終わるものと、その判断",
+      "sources": "観測元",
+      "sourcesDesc": "機器の事実を Census に届ける相手"
+    }
   },
   "actions": {
     "add": "+ 登録",
@@ -82,13 +145,10 @@
     "unclassified": "未分類"
   },
   "cis": {
-    "new": "構成アイテムの登録",
-    "allKinds": "すべての種類",
+    "new": "アイテムの登録",
     "count_one": "<b>{{count}}</b> 件",
     "count_other": "<b>{{count}}</b> 件",
-    "countMore_one": "最初の <b>{{count}}</b> 件",
-    "countMore_other": "最初の <b>{{count}}</b> 件",
-    "empty": "構成アイテムはまだありません。",
+    "empty": "台帳にはまだ何もありません。",
     "failed": "一覧を読めませんでした。",
     "columns": {
       "name": "名前",
@@ -99,10 +159,11 @@
       "site": "拠点",
       "owner": "担当"
     },
-    "all": "すべて",
-    "clearFilters": "絞り込みを解除",
-    "emptyFiltered": "当てはまる構成アイテムはありません。",
-    "searchName": "名前に含む"
+    "allItems": "すべてのアイテム",
+    "searchedFor": "名前に <b>{{q}}</b> を含むもの",
+    "scoped": "たどったリンクで絞り込み中",
+    "showAll": "すべて表示",
+    "noneNamed": "「{{q}}」を名前に含むものはありません。"
   },
   "errors": {
     "generic": "サーバーが変更を受け付けませんでした。",
@@ -114,7 +175,6 @@
     "kind_is_observed": "この種類は観測元から入ります。手では登録できません。",
     "field_not_writable": "この項目は実機の値なので、ここでは変えられません。",
     "duplicate": "その名前はもう使われています。",
-    "kind_not_allowed": "この種類はここに追加できません。",
     "wrong_tier": "サービスを支えられるのは、1 つ下の段だけです。",
     "tier_takes_no_members": "業務サービスには構成アイテムを直接付けません。支えているアプリを通してつながります。",
     "place_is_observed": "この場所は観測元から入るので、ここでは変えられません。",
@@ -134,7 +194,7 @@
     "breadcrumb": "パンくずリスト",
     "menu": "メニュー",
     "search": "検索",
-    "searchPlaceholder": "構成アイテムを名前で探す"
+    "searchPlaceholder": "すべてのアイテムを名前で検索"
   },
   "ci": {
     "edit": "構成アイテムの編集",
@@ -308,8 +368,12 @@
     "item": "対象",
     "field": "項目",
     "since": "いつから",
-    "empty": "確認するものはありません。観測元が観測を送ると、ここに積まれます。",
-    "failed": "確認待ちを読めませんでした。"
+    "failed": "確認待ちを読めませんでした。",
+    "count_one": "<b>{{count}}</b> 件",
+    "count_other": "<b>{{count}}</b> 件",
+    "empty_queue": "確認するものはありません。観測元が観測を送ると、ここに積まれます。",
+    "empty_unclassified": "未分類のものはありません。台帳に無いものを観測元が見つけると、ここに積まれます。",
+    "empty_retire_candidate": "撤去候補はありません。長く観測されないものが、ここに積まれます。"
   },
   "reviewKinds": {
     "unclassified": "未分類",
@@ -494,7 +558,8 @@
     "addressTaken": "このアドレスはもう登録されています。",
     "deleteTitle": "{{name}} を削除しますか？",
     "deletePrefixConsequence": "プレフィックスを消します。中のアドレスは残ります。",
-    "deleteAddressConsequence": "アドレスを消します。元に戻せません。"
+    "deleteAddressConsequence": "アドレスを消します。元に戻せません。",
+    "noAddressesAtAll": "IP アドレスはまだありません。プレフィックスの中で追加します。"
   },
   "contracts": {
     "failed": "契約を読み込めませんでした。",
@@ -923,5 +988,81 @@
       },
       "none": "この期間には何もありません。"
     }
+  },
+  "kindLists": {
+    "network_device": "ネットワーク機器",
+    "empty": {
+      "network_device": "ネットワーク機器はまだありません。",
+      "device_stack": "スタックはまだありません。",
+      "server": "サーバーはまだありません。",
+      "vm": "仮想マシンはまだありません。vCenter などの観測元から届きます。",
+      "pc": "PC はまだありません。MDM や EDR から届きます。",
+      "cloud_resource": "クラウド資源はまだありません。",
+      "circuit": "回線はまだありません。",
+      "certificate": "証明書はまだありません。",
+      "domain": "ドメイン名はまだありません。"
+    },
+    "device_stack": "スタック",
+    "server": "サーバー",
+    "vm": "仮想マシン",
+    "pc": "PC",
+    "cloud_resource": "クラウド資源",
+    "circuit": "回線",
+    "certificate": "証明書",
+    "domain": "ドメイン名"
+  },
+  "filter": {
+    "search": "この一覧を検索",
+    "clearSearch": "検索を消す",
+    "clearAll": "絞り込みをすべて外す",
+    "removeChip": "絞り込み「{{filter}}」を外す",
+    "count": "{{total}} 件中 <b>{{shown}}</b> 件",
+    "nothing": "当てはまるものはありません。",
+    "open": "{{column}} で絞り込む",
+    "term": "入力して絞り込む…",
+    "exclude": "除外",
+    "excludeHint": "当てはまる行を残すのではなく、隠す"
+  },
+  "cloud": {
+    "resources": "資源",
+    "accounts": "アカウント",
+    "unit": {
+      "aws": "アカウント",
+      "gcp": "プロジェクト",
+      "azure": "サブスクリプション",
+      "huawei": "アカウント"
+    },
+    "unitId": "{{unit}} ID",
+    "parent": {
+      "aws": "OU",
+      "gcp": "フォルダ",
+      "azure": "管理グループ",
+      "huawei": "組織単位"
+    },
+    "columns": {
+      "name": "名前",
+      "type": "種類",
+      "region": "リージョン",
+      "tags": "タグ",
+      "services": "サービス",
+      "lastSeen": "最終確認",
+      "resources": "資源の数",
+      "owner": "担当"
+    },
+    "empty": {
+      "resources": "{{provider}} の資源はまだありません。{{provider}} の観測元から届きます。",
+      "accounts": "{{provider}} のアカウントはまだありません。資源と一緒に届きます。"
+    }
+  },
+  "licences": {
+    "contract": "契約",
+    "failed": "ライセンスを読めませんでした。",
+    "count_one": "<b>{{count}}</b> 件",
+    "count_other": "<b>{{count}}</b> 件",
+    "empty": "ライセンスはまだありません。Meraki などの観測元から契約と一緒に届きます。"
+  },
+  "notYet": {
+    "vlans": "VLAN はまだありません。IPAM の次の段で入れられるようになります。",
+    "costs": "費用はまだありません。契約の金額が入るようになると出ます。"
   }
 }

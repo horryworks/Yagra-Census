@@ -1,28 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Contracts & licences (ADR-021): every contract a source has filled, narrowed by kind and
-// decision (kept in the URL). Each opens its own page with what it entitles.
+// Contracts (ADR-021, ADR-023): every contract a source has filled, narrowed with the search box
+// and the column funnels. Each opens its own page with what it entitles.
 
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
-import { DataTable } from '../components/ui/DataTable';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
-import { ResultCount, TableSpacer, TableToolbar } from '../components/ui/TableToolbar';
-import { CONTRACT_KINDS, DECISIONS, listContracts, type Contract } from '../services/api';
+import { FilteredTable } from '../components/ui/FilteredTable';
+import { ResultCount } from '../components/ui/TableToolbar';
+import { listContracts, type Contract } from '../services/api';
 import { RecordSourceTag } from './RecordSource';
 import './Contracts.css';
 
 export function ContractsPage() {
   const { t } = useTranslation();
-  const [params, setParams] = useSearchParams();
   const [rows, setRows] = useState<Contract[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const kind = params.get('kind') ?? '';
-  const decision = params.get('decision') ?? '';
 
   useEffect(() => {
     let live = true;
@@ -38,14 +35,6 @@ export function ContractsPage() {
       live = false;
     };
   }, [attempt]);
-
-  const setFilter = (key: string, value: string) => {
-    const next = new URLSearchParams(params);
-    if (value) next.set(key, value);
-    else next.delete(key);
-    setParams(next, { replace: true });
-  };
-  const shown = (rows ?? []).filter((c) => (!kind || c.kind === kind) && (!decision || c.decision === decision));
 
   let body;
   if (failed) {
@@ -64,35 +53,10 @@ export function ContractsPage() {
   } else if (rows) {
     body = (
       <>
-        <TableToolbar>
-          <label className="contracts-filter">
-            {t('contracts.kind')}
-            <select className="field" value={kind} onChange={(e) => setFilter('kind', e.target.value)}>
-              <option value="">{t('cis.all')}</option>
-              {CONTRACT_KINDS.map((k) => (
-                <option key={k} value={k}>
-                  {t(`contracts.kinds.${k}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="contracts-filter">
-            {t('contracts.decision')}
-            <select className="field" value={decision} onChange={(e) => setFilter('decision', e.target.value)}>
-              <option value="">{t('cis.all')}</option>
-              {DECISIONS.map((d) => (
-                <option key={d} value={d}>
-                  {t(`contracts.decisions.${d}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <TableSpacer />
-          <ResultCount text={t('contracts.count', { count: shown.length })} />
-        </TableToolbar>
-        <DataTable
+        <FilteredTable
           id="contracts"
-          rows={shown}
+          rows={rows}
+          count={<ResultCount text={t('contracts.count', { count: rows.length })} />}
           rowKey={(c) => c.id}
           columns={[
             {
@@ -100,6 +64,7 @@ export function ContractsPage() {
               header: t('cis.columns.name'),
               width: 'minmax(220px, 3fr)',
               cell: (c) => <Link to={`/contracts/${c.id}`}>{c.name}</Link>,
+              text: (c) => c.name,
             },
             {
               key: 'kind',
@@ -118,6 +83,7 @@ export function ContractsPage() {
               header: t('contracts.endsOn'),
               width: 'minmax(110px, 1fr)',
               cell: (c) => <span className="mono">{c.ends_on ?? '—'}</span>,
+              text: (c) => c.ends_on,
             },
             {
               key: 'decision',
@@ -130,6 +96,7 @@ export function ContractsPage() {
               header: t('ipam.source'),
               width: 'minmax(120px, 1fr)',
               cell: (c) => <RecordSourceTag source={c.source} when={false} />,
+              text: (c) => c.source?.name ?? t('ipam.enteredHere'),
             },
           ]}
           empty={<EmptyState text={t('contracts.noneMatch')} />}
@@ -140,7 +107,7 @@ export function ContractsPage() {
 
   return (
     <Page layout="list">
-      <PageHeader title={t('nav.contracts')} />
+      <PageHeader title={t('nav.items.contracts')} />
       {body}
     </Page>
   );

@@ -7,6 +7,7 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Chip } from '../../components/ui/Chip';
 import { DataTable } from '../../components/ui/DataTable';
+import { FilteredTable } from '../../components/ui/FilteredTable';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Field, Fields, FormError, FormFooter } from '../../components/ui/Form';
 import { Modal } from '../../components/ui/Modal';
@@ -99,7 +100,7 @@ export function UsersPart() {
         </Button>
       </div>
       <FormError error={error} />
-      <DataTable
+      <FilteredTable
         id="users"
         rows={users ?? []}
         rowKey={(u) => u.id}
@@ -113,6 +114,7 @@ export function UsersPart() {
                 {u.display_name} <span className="muted">{u.username}</span>
               </>
             ),
+            text: (u) => `${u.display_name} ${u.username}`,
           },
           {
             key: 'email',
@@ -140,6 +142,7 @@ export function UsersPart() {
                 ))}
               </select>
             ),
+            text: (u) => t(`roles.${u.role}`),
           },
           {
             key: 'auth',
@@ -694,7 +697,7 @@ export function ApiTokensPart() {
         </Button>
       </div>
       <FormError error={error} />
-      <DataTable
+      <FilteredTable
         id="api-tokens"
         rows={tokens ?? []}
         rowKey={(k) => k.id}
@@ -710,6 +713,7 @@ export function ApiTokensPart() {
             header: t('settings.tokens.can'),
             width: '160px',
             cell: (k) => <Chip>{t(`settings.tokens.access.${k.access}`)}</Chip>,
+            text: (k) => t(`settings.tokens.access.${k.access}`),
           },
           {
             key: 'owner',

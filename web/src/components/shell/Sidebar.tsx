@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The left menu (the mock's shell): the seal and word mark, the screens in their groups, and
-// Settings after the menu, set apart by a rule (ADR-022).
+// The left menu (ADR-023): the seal and word mark, the sections in their groups, and Settings after
+// the menu, set apart by a rule (ADR-022). A section's link lands on its first part; the parts are
+// the top row (`SectionTabs`).
 
 import { useTranslation } from 'react-i18next';
-import { Link, NavLink, useLocation } from 'react-router-dom';
-import { NAV, SETTINGS_ITEM } from '../../nav';
+import { Link, useLocation } from 'react-router-dom';
+import { NAV, SETTINGS_ITEM, sectionForPath } from '../../nav';
 import { settingsLanding } from '../../settingsNav';
 import { useSession } from './sessionContext';
 import { Logo } from './Logo';
@@ -13,8 +14,10 @@ import './Sidebar.css';
 export function Sidebar() {
   const { t } = useTranslation();
   const { can } = useSession();
+  const { pathname } = useLocation();
   // Every Settings page lights the one Settings link.
-  const inSettings = useLocation().pathname.startsWith('/settings');
+  const inSettings = pathname.startsWith('/settings');
+  const current = sectionForPath(pathname)?.id;
   return (
     <nav className="sidebar" aria-label={t('shell.menu')}>
       <Link to="/" className="sidebar-home">
@@ -25,11 +28,19 @@ export function Sidebar() {
       {NAV.map((g, i) => (
         <div className="sidebar-group" key={g.labelKey ?? `g${i}`}>
           {g.labelKey && <div className="sidebar-group-label">{t(g.labelKey)}</div>}
-          {g.items.map((n) => (
-            <NavLink key={n.path} to={n.path} end={n.path === '/'} className="sidebar-link">
-              {t(n.labelKey)}
-            </NavLink>
-          ))}
+          {g.sections.map((s) => {
+            const on = s.id === current;
+            return (
+              <Link
+                key={s.id}
+                to={s.items[0].path}
+                className={`sidebar-link${on ? ' active' : ''}`}
+                aria-current={on ? 'page' : undefined}
+              >
+                {t(s.labelKey)}
+              </Link>
+            );
+          })}
         </div>
       ))}
       <div className="sidebar-foot">

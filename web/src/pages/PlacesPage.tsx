@@ -9,7 +9,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Chip, ChipRow } from '../components/ui/Chip';
-import { DataTable } from '../components/ui/DataTable';
+import { FilteredTable } from '../components/ui/FilteredTable';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Facts, type Fact } from '../components/ui/Facts';
 import { Page } from '../components/ui/Page';
@@ -295,7 +295,7 @@ function PlaceDetail({
             onChanged();
           }}
         />
-        <DataTable
+        <FilteredTable
           id="racks"
           rows={here}
           rowKey={(r) => r.id}
