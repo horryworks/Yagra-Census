@@ -50,6 +50,8 @@ async fn main() -> anyhow::Result<()> {
         .await
         .with_context(|| format!("binding {}", cfg.api_addr))?;
     tracing::info!(addr = %cfg.api_addr, version = env!("CARGO_PKG_VERSION"), "census-core listening");
+    // The peer address feeds the sign-in throttle when no proxy names the client.
+    let app = app.into_make_service_with_connect_info::<std::net::SocketAddr>();
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;

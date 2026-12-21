@@ -11,10 +11,11 @@
 //!
 //! Every refusal of a sign-in is the same 401 `invalid_credentials`; why is in the log.
 
+use std::net::{IpAddr, SocketAddr};
 use std::time::Instant;
 
 use axum::{
-    extract::{rejection::JsonRejection, State},
+    extract::{rejection::JsonRejection, ConnectInfo, State},
     http::{header, HeaderMap, StatusCode},
     routing::{get, patch, post, put},
     Extension, Json, Router,
@@ -113,14 +114,37 @@ struct LocalUser {
     password_hash: Option<String>,
 }
 
+/// Where a sign-in came from, for the throttle. The WebUI's nginx sets `X-Real-IP` to the
+/// address it was reached from (overwriting any the client sent). The header is believed only
+/// from a peer on this host or a private network (nginx beside census-core); a peer anywhere else
+/// is taken as the client itself. Without the header (`cargo run`) the TCP peer is used.
+fn client_address(headers: &HeaderMap, peer: Option<ConnectInfo<SocketAddr>>) -> String {
+    let peer = peer.map(|ConnectInfo(a)| a.ip());
+    let trusted = peer.is_none_or(|ip| match ip {
+        IpAddr::V4(v4) => v4.is_loopback() || v4.is_private(),
+        IpAddr::V6(v6) => v6.is_loopback() || v6.is_unique_local(),
+    });
+    headers
+        .get("x-real-ip")
+        .filter(|_| trusted)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+        .or_else(|| peer.map(|ip| ip.to_string()))
+        .unwrap_or_else(|| "unknown".to_owned())
+}
+
 async fn sign_in(
     State(st): State<AppState>,
+    headers: HeaderMap,
+    peer: Option<ConnectInfo<SocketAddr>>,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<axum::response::Response, ApiError> {
     use axum::response::IntoResponse;
     let b: SignIn = typed(body_object(body)?, &["username", "password"])?;
     let name = b.username.trim().to_owned();
-    if let Err(secs) = st.throttle.attempt(&name, Instant::now()) {
+    let client = client_address(&headers, peer);
+    if let Err(secs) = st.throttle.attempt(&name, &client, Instant::now()) {
         return Err(ApiError::TooMany(secs));
     }
     let a: AuthSettings = settings::load(&st.pool).await?;
@@ -147,7 +171,7 @@ async fn sign_in(
         tracing::info!(user = %u.username, "sign-in refused: account disabled or local sign-in off");
         return Ok(refused());
     }
-    st.throttle.succeeded(&name);
+    st.throttle.succeeded(&name, &client);
     let token = open_session(&st, u.id, &u.username, "password").await?;
     Ok((StatusCode::OK, Json(json!({ "token": token }))).into_response())
 }
@@ -262,10 +286,12 @@ async fn change_password(
     State(st): State<AppState>,
     Extension(c): Extension<Caller>,
     headers: HeaderMap,
+    peer: Option<ConnectInfo<SocketAddr>>,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
     let b: PasswordChange = typed(body_object(body)?, &["current", "new"])?;
-    if let Err(secs) = st.throttle.attempt(&c.username, Instant::now()) {
+    let client = client_address(&headers, peer);
+    if let Err(secs) = st.throttle.attempt(&c.username, &client, Instant::now()) {
         return Err(ApiError::TooMany(secs));
     }
     let phc: Option<String> = sqlx::query_scalar(
@@ -278,7 +304,7 @@ async fn change_password(
     if !auth::verify_password(&b.current, phc.as_deref()) {
         return Err(ApiError::invalid_field("wrong_password", "current"));
     }
-    st.throttle.succeeded(&c.username);
+    st.throttle.succeeded(&c.username, &client);
     check_new_password(&b.new, "new")?;
     let hash = auth::hash_password(&b.new).map_err(|e| {
         tracing::error!(error = %e, "hashing a password");

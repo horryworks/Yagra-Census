@@ -253,13 +253,27 @@ pub(crate) fn is_well_formed(bearer: &str) -> bool {
     bearer.len() == 64 && bearer.bytes().all(|c| c.is_ascii_hexdigit())
 }
 
-// --- Sign-in throttle (Yagra's LoginThrottle, per name only) ---
+// --- Sign-in throttle (Yagra's LoginThrottle, plus a per-name ceiling) ---
+//
+// Two counts, both reserved before the password is checked:
+//  - per name *and client address*: five free failures, then waits that double up to 15 minutes.
+//    Someone failing on purpose from one machine only slows that machine, so they cannot keep the
+//    Admin out of their own (the break-glass account must stay reachable).
+//  - per name, across every address: a ceiling of failures per hour, so guesses spread over many
+//    machines still stop. It is high enough that one person mistyping never meets it. An address
+//    that has signed in as that name before (within 30 days) is not held by the ceiling, only by
+//    its own count: otherwise a few machines failing on purpose could still keep the Admin out.
 
-/// Failures allowed before a name waits.
+/// Failures allowed from one address before it waits.
 const FREE_FAILURES: u32 = 5;
 const FIRST_WAIT: Duration = Duration::from_secs(2);
 const MAX_WAIT: Duration = Duration::from_secs(15 * 60);
 const FORGET_AFTER: Duration = Duration::from_secs(60 * 60);
+/// Failures one name may take in an hour from all addresses together.
+const NAME_CEILING: u32 = 50;
+const NAME_WINDOW: Duration = Duration::from_secs(60 * 60);
+/// How long a good sign-in exempts its address from the name's ceiling.
+const KNOWN_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 struct Failures {
     count: u32,
@@ -267,11 +281,26 @@ struct Failures {
     last: Instant,
 }
 
-/// Slows down guessing one name's password. Names that do not exist are tracked the same way,
+struct Window {
+    started: Instant,
+    count: u32,
+}
+
+#[derive(Default)]
+struct Counts {
+    /// Keyed by name and client address.
+    pairs: HashMap<(String, String), Failures>,
+    /// Keyed by name.
+    names: HashMap<String, Window>,
+    /// Name and address pairs that last signed in at the given time.
+    known: HashMap<(String, String), Instant>,
+}
+
+/// Slows down guessing a name's password. Names that do not exist are tracked the same way,
 /// so the throttle says nothing about which names do.
 #[derive(Default)]
 pub(crate) struct Throttle {
-    inner: Mutex<HashMap<String, Failures>>,
+    inner: Mutex<Counts>,
 }
 
 impl Throttle {
@@ -279,21 +308,42 @@ impl Throttle {
         name.trim().to_lowercase()
     }
 
-    /// Reserves one sign-in attempt for `name`: `Err(seconds)` while it has to wait. The attempt
-    /// counts as a failure from the moment it is reserved, under the same lock as the check, so
-    /// requests sent side by side cannot all slip past the limit before any of them fails.
-    /// A good password then calls [`Throttle::succeeded`], which forgets the name.
-    pub(crate) fn attempt(&self, name: &str, now: Instant) -> Result<(), u64> {
-        let mut map = self.inner.lock().expect("throttle mutex");
-        map.retain(|_, f| now.duration_since(f.last) < FORGET_AFTER);
-        let f = map.entry(Self::key(name)).or_insert(Failures {
+    /// Reserves one sign-in attempt for `name` from `client`: `Err(seconds)` while it has to
+    /// wait. The attempt counts as a failure from the moment it is reserved, under the same lock
+    /// as the check, so requests sent side by side cannot all slip past the limit before any of
+    /// them fails. A good password then calls [`Throttle::succeeded`], which takes it back.
+    pub(crate) fn attempt(&self, name: &str, client: &str, now: Instant) -> Result<(), u64> {
+        let mut c = self.inner.lock().expect("throttle mutex");
+        c.pairs
+            .retain(|_, f| now.duration_since(f.last) < FORGET_AFTER);
+        c.names
+            .retain(|_, w| now.duration_since(w.started) < NAME_WINDOW);
+        c.known.retain(|_, at| now.duration_since(*at) < KNOWN_FOR);
+        let name = Self::key(name);
+        let pair = (name.clone(), client.to_owned());
+        if let Some(until) = c.pairs.get(&pair).and_then(|f| f.locked_until) {
+            if until > now {
+                return Err((until - now).as_secs().max(1));
+            }
+        }
+        let known = c.known.contains_key(&pair);
+        if let Some(w) = c.names.get(&name).filter(|_| !known) {
+            if w.count >= NAME_CEILING {
+                return Err((w.started + NAME_WINDOW - now).as_secs().max(1));
+            }
+        }
+        c.names
+            .entry(name)
+            .or_insert(Window {
+                started: now,
+                count: 0,
+            })
+            .count += 1;
+        let f = c.pairs.entry(pair).or_insert(Failures {
             count: 0,
             locked_until: None,
             last: now,
         });
-        if let Some(until) = f.locked_until.filter(|u| *u > now) {
-            return Err((until - now).as_secs().max(1));
-        }
         f.count += 1;
         f.last = now;
         if f.count > FREE_FAILURES {
@@ -304,11 +354,17 @@ impl Throttle {
         Ok(())
     }
 
-    pub(crate) fn succeeded(&self, name: &str) {
-        self.inner
-            .lock()
-            .expect("throttle mutex")
-            .remove(&Self::key(name));
+    /// The password was right: forgets this address's failures and takes the reserved attempt
+    /// back off the name's hourly count.
+    pub(crate) fn succeeded(&self, name: &str, client: &str) {
+        let mut c = self.inner.lock().expect("throttle mutex");
+        let name = Self::key(name);
+        let pair = (name.clone(), client.to_owned());
+        c.pairs.remove(&pair);
+        c.known.insert(pair, Instant::now());
+        if let Some(w) = c.names.get_mut(&name) {
+            w.count = w.count.saturating_sub(1);
+        }
     }
 }
 
@@ -417,14 +473,14 @@ mod tests {
         let now = Instant::now();
         // Five free attempts, and the sixth is let through but starts the wait.
         for _ in 0..6 {
-            assert!(t.attempt("Admin", now).is_ok());
+            assert!(t.attempt("Admin", "a", now).is_ok());
         }
-        assert_eq!(t.attempt(" ADMIN ", now), Err(2));
+        assert_eq!(t.attempt(" ADMIN ", "a", now), Err(2));
         let later = now + Duration::from_secs(2);
-        assert!(t.attempt("admin", later).is_ok());
-        assert_eq!(t.attempt("admin", later), Err(4));
-        t.succeeded("admin");
-        assert!(t.attempt("admin", later).is_ok());
+        assert!(t.attempt("admin", "a", later).is_ok());
+        assert_eq!(t.attempt("admin", "a", later), Err(4));
+        t.succeeded("admin", "a");
+        assert!(t.attempt("admin", "a", later).is_ok());
     }
 
     #[test]
@@ -432,7 +488,49 @@ mod tests {
         // Nothing has failed yet when the requests arrive: each reservation counts at once.
         let t = Throttle::default();
         let now = Instant::now();
-        let let_through = (0..50).filter(|_| t.attempt("admin", now).is_ok()).count();
+        let let_through = (0..50)
+            .filter(|_| t.attempt("admin", "a", now).is_ok())
+            .count();
         assert_eq!(let_through, 6);
+    }
+
+    #[test]
+    fn failing_on_purpose_from_one_machine_does_not_lock_the_name_out_of_another() {
+        let t = Throttle::default();
+        let now = Instant::now();
+        for _ in 0..10 {
+            let _ = t.attempt("admin", "attacker", now);
+        }
+        assert!(t.attempt("admin", "attacker", now).is_err());
+        assert!(t.attempt("admin", "admin-desk", now).is_ok());
+    }
+
+    #[test]
+    fn guesses_spread_over_many_machines_stop_at_the_hourly_ceiling() {
+        let t = Throttle::default();
+        let now = Instant::now();
+        let let_through = (0..200)
+            .filter(|i| t.attempt("admin", &format!("m{i}"), now).is_ok())
+            .count();
+        assert_eq!(let_through, NAME_CEILING as usize);
+        // A good password gives its reserved attempt back, so the right person is never what
+        // fills the ceiling.
+        let later = now + NAME_WINDOW;
+        assert!(t.attempt("admin", "desk", later).is_ok());
+        t.succeeded("admin", "desk");
+        assert_eq!(t.inner.lock().unwrap().names["admin"].count, 0);
+    }
+
+    #[test]
+    fn an_address_that_signed_in_before_is_not_held_by_the_ceiling() {
+        let t = Throttle::default();
+        let now = Instant::now();
+        assert!(t.attempt("admin", "desk", now).is_ok());
+        t.succeeded("admin", "desk");
+        for i in 0..200 {
+            let _ = t.attempt("admin", &format!("m{i}"), now);
+        }
+        assert!(t.attempt("admin", "new-machine", now).is_err());
+        assert!(t.attempt("admin", "desk", now).is_ok());
     }
 }
