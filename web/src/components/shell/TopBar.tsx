@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The band above every screen: one search box. It searches configuration items by name and opens
-// the list with the result, so the list owns what a search shows.
+// The band above every screen: one search box, and the signed-in user's own menu. The search
+// finds configuration items by name and opens the list with the result.
 
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
+import { AccountMenu } from './AccountMenu';
 import './TopBar.css';
 
 export function TopBar() {
@@ -28,6 +29,7 @@ export function TopBar() {
           onChange={(e) => setQ(e.target.value)}
         />
       </form>
+      <AccountMenu />
     </header>
   );
 }

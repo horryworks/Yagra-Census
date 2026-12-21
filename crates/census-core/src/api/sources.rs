@@ -395,6 +395,7 @@ async fn run_now(
         Ok(r) => r,
         Err(StartError::NotFound) => return Err(ApiError::NotFound),
         Err(StartError::Running) => return Err(ApiError::invalid("already_running")),
+        Err(StartError::Paused) => return Err(ApiError::invalid("sources_paused")),
         Err(StartError::Database) => {
             return Err(ApiError::Database(sqlx::Error::PoolTimedOut));
         }

@@ -96,10 +96,12 @@ struct Ci {
     updated_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339::option")]
     retired_at: Option<OffsetDateTime>,
+    /// Values of the custom fields (Settings › Fields & tags), by key.
+    custom: Value,
 }
 
 const CI_COLUMNS: &str = "id, kind, name, lifecycle, review, place_id, owner_team_id, \
-                          created_at, updated_at, retired_at";
+                          created_at, updated_at, retired_at, custom";
 
 /// A CI as the API shows it: the stored row plus the names its references point at.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -120,7 +122,7 @@ struct CiView {
 }
 
 const VIEW_SELECT: &str = "SELECT c.id, c.kind, c.name, c.lifecycle, c.review, c.place_id, \
-     c.owner_team_id, c.created_at, c.updated_at, c.retired_at, \
+     c.owner_team_id, c.created_at, c.updated_at, c.retired_at, c.custom, \
      p.name AS place_name, p.name_local AS place_name_local, t.name AS owner_team_name, \
      obs.vendor AS observed_vendor, obs.model AS observed_model, obs.os AS observed_os, \
      obs.os_version AS observed_os_version \
@@ -347,7 +349,8 @@ async fn create(
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<(StatusCode, Json<CiView>), ApiError> {
     let mut body = body_object(body)?;
-    writable_keys(&body, &["kind"])?;
+    writable_keys(&body, &["kind", "custom"])?;
+    let custom_patch = body.remove("custom");
 
     let kind_text = body.remove("kind");
     let kind = kind_text
@@ -374,10 +377,14 @@ async fn create(
     };
 
     let mut tx = st.pool.begin().await?;
+    let custom = match &custom_patch {
+        Some(p) => super::fields::apply(&mut tx, kind, &Map::new(), p).await?,
+        None => Map::new(),
+    };
     let ci: Ci = sqlx::query_as(&format!(
         "INSERT INTO config_items \
-           (id, kind, name, lifecycle, review, place_id, owner_team_id, retired_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $4 = 'retired' THEN now() END) \
+           (id, kind, name, lifecycle, review, place_id, owner_team_id, retired_at, custom) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $4 = 'retired' THEN now() END, $8) \
          RETURNING {CI_COLUMNS}"
     ))
     .bind(Uuid::now_v7())
@@ -388,6 +395,7 @@ async fn create(
     .bind(Review::Confirmed.as_str())
     .bind(f.place_id.flatten())
     .bind(f.owner_team_id.flatten())
+    .bind(Value::Object(custom))
     .fetch_one(&mut *tx)
     .await
     .map_err(ApiError::from_write)?;
@@ -410,8 +418,9 @@ async fn update(
     Path(id): Path<Uuid>,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<Json<CiView>, ApiError> {
-    let body = body_object(body)?;
-    writable_keys(&body, &[])?;
+    let mut body = body_object(body)?;
+    writable_keys(&body, &["custom"])?;
+    let custom_patch = body.remove("custom");
 
     let mut tx = st.pool.begin().await?;
     let before: Ci = sqlx::query_as(&format!(
@@ -439,8 +448,14 @@ async fn update(
     };
     let place_id = f.place_id.unwrap_or(before.place_id);
     let owner_team_id = f.owner_team_id.unwrap_or(before.owner_team_id);
+    let before_custom = before.custom.as_object().cloned().unwrap_or_default();
+    let custom = match &custom_patch {
+        Some(p) => Value::Object(super::fields::apply(&mut tx, kind, &before_custom, p).await?),
+        None => before.custom.clone(),
+    };
 
-    let unchanged = name == before.name
+    let unchanged = custom == before.custom
+        && name == before.name
         && lifecycle == before.lifecycle
         && place_id == before.place_id
         && owner_team_id == before.owner_team_id;
@@ -451,7 +466,8 @@ async fn update(
 
     let after: Ci = sqlx::query_as(&format!(
         "UPDATE config_items SET \
-           name = $2, lifecycle = $3, place_id = $4, owner_team_id = $5, updated_at = now(), \
+           name = $2, lifecycle = $3, place_id = $4, owner_team_id = $5, custom = $6, \
+           updated_at = now(), \
            retired_at = CASE WHEN $3 <> 'retired' THEN NULL ELSE coalesce(retired_at, now()) END \
          WHERE id = $1 RETURNING {CI_COLUMNS}"
     ))
@@ -460,6 +476,7 @@ async fn update(
     .bind(lifecycle)
     .bind(place_id)
     .bind(owner_team_id)
+    .bind(&custom)
     .fetch_one(&mut *tx)
     .await
     .map_err(ApiError::from_write)?;
@@ -472,7 +489,10 @@ async fn update(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{router, tests::lazy_state, AppState};
+    use super::super::{
+        tests::{lazy_state, unguarded},
+        AppState,
+    };
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use serde_json::{json, Value};
@@ -492,7 +512,7 @@ mod tests {
             None => req.body(Body::empty()),
         }
         .unwrap();
-        let res = router(state).oneshot(req).await.unwrap();
+        let res = unguarded(state).oneshot(req).await.unwrap();
         let status = res.status();
         let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
             .await
@@ -615,7 +635,7 @@ mod tests {
     // --- Against a real database: `cargo test -- --include-ignored` ---
 
     fn state(pool: sqlx::PgPool) -> AppState {
-        AppState { pool }
+        AppState::new(pool)
     }
 
     #[sqlx::test(migrations = "../../migrations")]

@@ -76,6 +76,15 @@ const KNOWN_CODES = [
   'place_is_observed',
   'already_running',
   'owned_by_source',
+  'sources_paused',
+  'last_admin',
+  'password_too_short',
+  'wrong_password',
+  'token_still_active',
+  'field_in_use',
+  'unknown_field',
+  'invalid_url',
+  'forbidden',
 ] as const;
 
 /** Where a refused save's message goes: under one field, or on the form's error line. */

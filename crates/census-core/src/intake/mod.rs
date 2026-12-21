@@ -14,10 +14,12 @@ mod ingest;
 mod meraki;
 mod netbox;
 mod records;
+mod retire;
 pub(crate) mod tls;
 mod yagra;
 
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -209,6 +211,9 @@ pub(crate) struct PullTarget {
     pub(crate) url: String,
     pub(crate) token: String,
     pub(crate) ca_cert: Option<String>,
+    /// The proxy settings at the time the run started.
+    #[sqlx(skip)]
+    pub(crate) outbound: crate::settings::OutboundSettings,
 }
 
 /// The adapters, by the name `sources.adapter` holds. The one place that names them.
@@ -220,6 +225,7 @@ async fn fetch(target: &PullTarget) -> Result<Fetched, FetchError> {
         &target.token,
         &target.adapter,
         target.ca_cert.as_deref(),
+        &target.outbound,
     )?;
     match target.adapter.as_str() {
         "yagra" => Ok(Fetched {
@@ -240,6 +246,8 @@ pub(crate) enum StartError {
     NotFound,
     /// The source is being read already.
     Running,
+    /// Settings › Outbound connections has the sources paused.
+    Paused,
     Database,
 }
 
@@ -262,7 +270,11 @@ pub(crate) async fn start_run(
     .bind(source_id)
     .fetch_optional(pool)
     .await?;
-    let target = target.ok_or(StartError::NotFound)?;
+    let mut target = target.ok_or(StartError::NotFound)?;
+    target.outbound = crate::settings::load(pool).await?;
+    if target.outbound.sources_paused {
+        return Err(StartError::Paused);
+    }
     let run_id = Uuid::now_v7();
     let inserted = sqlx::query(
         "INSERT INTO source_runs (id, source_id, trigger) VALUES ($1, $2, $3) \
@@ -370,6 +382,18 @@ async fn take_in(
 
 /// How often the scheduler looks for a source that is due.
 const TICK: Duration = Duration::from_secs(60);
+/// How often the retire-candidate sweep runs.
+const SWEEP_EVERY: Duration = Duration::from_secs(60 * 60);
+
+/// When the scheduler last looked (Unix seconds; 0 = not yet), for Census health.
+pub(crate) static LAST_TICK: AtomicI64 = AtomicI64::new(0);
+/// When the retire-candidate sweep last ran, and how many candidates it put up.
+pub(crate) static LAST_SWEEP: AtomicI64 = AtomicI64::new(0);
+pub(crate) static LAST_SWEEP_FOUND: AtomicI64 = AtomicI64::new(0);
+
+fn now_unix() -> i64 {
+    time::OffsetDateTime::now_utc().unix_timestamp()
+}
 
 /// Runs for as long as the process: ends the runs a restart cut short, then starts each source
 /// whose time has come.
@@ -384,8 +408,20 @@ pub(crate) async fn schedule(pool: PgPool) {
         tracing::warn!(error = %e, "intake: could not close interrupted runs");
     }
     let mut tick = tokio::time::interval(TICK);
+    let mut last_sweep: Option<std::time::Instant> = None;
     loop {
         tick.tick().await;
+        LAST_TICK.store(now_unix(), Ordering::Relaxed);
+        if last_sweep.is_none_or(|t| t.elapsed() >= SWEEP_EVERY) {
+            last_sweep = Some(std::time::Instant::now());
+            match retire::sweep(&pool).await {
+                Ok(n) => {
+                    LAST_SWEEP.store(now_unix(), Ordering::Relaxed);
+                    LAST_SWEEP_FOUND.store(n, Ordering::Relaxed);
+                }
+                Err(e) => tracing::warn!(error = %e, "intake: retire-candidate sweep failed"),
+            }
+        }
         let due: Result<Vec<Uuid>, _> = sqlx::query_scalar(
             "SELECT id FROM sources WHERE delivery = 'pull' AND enabled \
                AND interval_hours IS NOT NULL AND (next_run_at IS NULL OR next_run_at <= now())",
@@ -397,7 +433,7 @@ pub(crate) async fn schedule(pool: PgPool) {
                 for id in ids {
                     // A source still running from its last turn is simply skipped this minute.
                     if let Err(e) = start_run(&pool, id, "schedule").await {
-                        if e != StartError::Running {
+                        if !matches!(e, StartError::Running | StartError::Paused) {
                             tracing::warn!(source = %id, error = ?e, "intake: scheduled run did not start");
                         }
                     }

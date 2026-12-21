@@ -10,8 +10,6 @@ use uuid::Uuid;
 
 use super::ApiError;
 
-/// Who wrote a ledger change, until Census has sign-in.
-pub(crate) const ANONYMOUS: &str = "anonymous";
 pub(crate) const NAME_MAX_CHARS: usize = 200;
 
 /// The body as a JSON object, or `invalid_body`.
@@ -76,13 +74,32 @@ pub(crate) async fn audit<B: Serialize, A: Serialize>(
     before: Option<&B>,
     after: &A,
 ) -> Result<(), ApiError> {
-    audit_by(tx, ANONYMOUS, entity, entity_id, action, before, after).await
+    let (actor, via) = crate::auth::current_actor();
+    audit_as(tx, &actor, via, entity, entity_id, action, before, after).await
 }
 
-/// As `audit`, written by `actor`: the intake writes as `source:<id>` (ADR-017).
+/// As `audit`, written by the intake as `source:<id>` (ADR-017).
 pub(crate) async fn audit_by<B: Serialize, A: Serialize>(
     tx: &mut Transaction<'_, Postgres>,
     actor: &str,
+    entity: &str,
+    entity_id: Uuid,
+    action: &str,
+    before: Option<&B>,
+    after: &A,
+) -> Result<(), ApiError> {
+    audit_as(
+        tx, actor, "intake", entity, entity_id, action, before, after,
+    )
+    .await
+}
+
+/// The audit entry, with who and how said outright (a sign-in, before there is a caller).
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn audit_as<B: Serialize, A: Serialize>(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: &str,
+    via: &str,
     entity: &str,
     entity_id: Uuid,
     action: &str,
@@ -93,11 +110,12 @@ pub(crate) async fn audit_by<B: Serialize, A: Serialize>(
     let before = before.map(|b| serde_json::to_value(b).unwrap_or(Value::Null));
     let after = serde_json::to_value(after).unwrap_or(Value::Null);
     sqlx::query(
-        "INSERT INTO audit_log (id, actor, entity, entity_id, action, before, after) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        "INSERT INTO audit_log (id, actor, via, entity, entity_id, action, before, after) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(Uuid::now_v7())
     .bind(actor)
+    .bind(via)
     .bind(entity)
     .bind(entity_id)
     .bind(action)

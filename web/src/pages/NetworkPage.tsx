@@ -29,6 +29,7 @@ import { AddressModal, DeleteRecordModal, PrefixModal } from './NetworkModals';
 import { RecordSourceTag } from './RecordSource';
 import './TwoPane.css';
 import './NetworkPage.css';
+import { useCan } from '../components/shell/sessionContext';
 
 type Dialog =
   | { kind: 'prefix'; prefix?: Prefix; within?: Prefix }
@@ -38,6 +39,7 @@ type Dialog =
 
 export function NetworkPage() {
   const { t } = useTranslation();
+  const canEdit = useCan('edit_ledger');
   const [params, setParams] = useSearchParams();
   const [prefixes, setPrefixes] = useState<Prefix[] | null>(null);
   const [sites, setSites] = useState<Place[]>([]);
@@ -72,11 +74,11 @@ export function NetworkPage() {
   };
   const reload = () => setAttempt((a) => a + 1);
 
-  const addButton = (
+  const addButton = canEdit ? (
     <Button type="button" variant="primary" onClick={() => setDialog({ kind: 'prefix' })}>
       {t('ipam.addPrefix')}
     </Button>
-  );
+  ) : undefined;
 
   let body;
   if (failed) {
@@ -223,6 +225,7 @@ function PrefixDetail({
   reloadKey: number;
 }) {
   const { t, i18n } = useTranslation();
+  const canEdit = useCan('edit_ledger');
   const [addresses, setAddresses] = useState<IpAddress[] | null>(null);
   const [failed, setFailed] = useState(false);
   const owned = isOwned(prefix);
@@ -257,6 +260,7 @@ function PrefixDetail({
           </span>
         }
         actions={
+          canEdit && (
           <>
             {!owned && (
               <>
@@ -272,6 +276,7 @@ function PrefixDetail({
               {t('ipam.addChild')}
             </Button>
           </>
+          )
         }
       >
         <Facts
@@ -299,9 +304,11 @@ function PrefixDetail({
       <Card
         title={t('ipam.addresses')}
         actions={
-          <Button type="button" variant="ghost" onClick={() => onDialog({ kind: 'address', within: prefix })}>
-            {t('ipam.addAddress')}
-          </Button>
+          canEdit && (
+            <Button type="button" variant="ghost" onClick={() => onDialog({ kind: 'address', within: prefix })}>
+              {t('ipam.addAddress')}
+            </Button>
+          )
         }
       >
         {failed ? (
@@ -347,6 +354,7 @@ function PrefixDetail({
                 header: '',
                 width: 'minmax(130px, auto)',
                 cell: (a) =>
+                  canEdit &&
                   !isOwned(a) && (
                     <span className="network-row-actions">
                       <Button

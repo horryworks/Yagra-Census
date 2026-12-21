@@ -37,6 +37,7 @@ import { DeletePlaceModal } from './DeletePlaceModal';
 import { PlaceModal } from './PlaceModal';
 import { RecordSourceTag } from './RecordSource';
 import './TwoPane.css';
+import { useCan } from '../components/shell/sessionContext';
 
 /** The tree's row that holds the sites not placed yet; not a place. */
 const UNPLACED = 'unplaced';
@@ -44,6 +45,7 @@ type TreeRow = Place | { id: string; parent_id: null; unplaced: number };
 
 export function PlacesPage() {
   const { t, i18n } = useTranslation();
+  const canEdit = useCan('edit_ledger');
   const mode = useNameMode();
   const [params, setParams] = useSearchParams();
   const [places, setPlaces] = useState<Place[] | null>(null);
@@ -85,11 +87,11 @@ export function PlacesPage() {
   };
   const reload = () => setAttempt((a) => a + 1);
 
-  const addButton = (
+  const addButton = canEdit ? (
     <Button type="button" variant="primary" onClick={() => setModal('add')}>
       {t('places.add')}
     </Button>
-  );
+  ) : undefined;
 
   let body;
   if (failed) {
@@ -223,6 +225,7 @@ function PlaceDetail({
   onChanged: () => void;
 }) {
   const { t, i18n } = useTranslation();
+  const canEdit = useCan('edit_ledger');
   const lang = i18n.language;
   const mode = useNameMode();
   const parent = places.find((p) => p.id === place.parent_id);
@@ -261,6 +264,7 @@ function PlaceDetail({
       <Card
         title={placeName(place, lang, mode)}
         actions={
+          canEdit && (
           <>
             <Button type="button" variant={!parent && place.level === 'site' ? 'primary' : 'ghost'} onClick={onEdit}>
               {!parent && place.level === 'site' ? t('places.placeIt') : t('actions.edit')}
@@ -271,6 +275,7 @@ function PlaceDetail({
               </Button>
             )}
           </>
+          )
         }
       >
         <Facts items={recorded} />
@@ -312,6 +317,7 @@ function PlaceDetail({
 
 function Aliases({ place }: { place: Place }) {
   const { t } = useTranslation();
+  const canEdit = useCan('edit_ledger');
   const [aliases, setAliases] = useState<PlaceAlias[]>([]);
   const [error, setError] = useState<string | null>(null);
   const load = () => {
@@ -336,19 +342,21 @@ function Aliases({ place }: { place: Place }) {
           {aliases.map((a) => (
             <Chip key={a.id}>
               {a.alias}
-              <button
-                type="button"
-                className="chip-remove"
-                aria-label={t('places.removeAlias', { alias: a.alias })}
-                onClick={() => {
-                  setError(null);
-                  removeAlias(a.id)
-                    .then(load)
-                    .catch((e: unknown) => setError(saveError(e, t).message));
-                }}
-              >
-                ✕
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  className="chip-remove"
+                  aria-label={t('places.removeAlias', { alias: a.alias })}
+                  onClick={() => {
+                    setError(null);
+                    removeAlias(a.id)
+                      .then(load)
+                      .catch((e: unknown) => setError(saveError(e, t).message));
+                  }}
+                >
+                  ✕
+                </button>
+              )}
             </Chip>
           ))}
         </ChipRow>
@@ -373,9 +381,11 @@ export function AddByName({
   onAdd: (name: string) => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const canEdit = useCan('edit_ledger');
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  if (!canEdit) return null;
   const submit = async () => {
     const v = value.trim();
     if (!v || busy) return;

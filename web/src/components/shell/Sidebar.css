@@ -70,3 +70,12 @@ html[data-viewport='mobile'] .sidebar {
   border-right: none;
   border-bottom: var(--border-width) solid var(--border-color);
 }
+
+/* Settings sits apart at the foot of the menu (ADR-022). */
+.sidebar-foot {
+  margin-top: auto;
+  padding-top: var(--space-2);
+  border-top: var(--border-width) solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+}

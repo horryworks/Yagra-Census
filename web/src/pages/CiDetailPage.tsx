@@ -27,6 +27,7 @@ import {
   getCiHistory,
   getCiServices,
   getCiVocabulary,
+  listCustomFields,
   listObservations,
   listPlaces,
   listServices,
@@ -39,10 +40,13 @@ import {
   type Observation,
   type Place,
   type Service,
+  type CustomField,
   type Team,
 } from '../services/api';
+import { fieldsFor } from '../lib/customFields';
 import { EditCiModal } from './EditCiModal';
 import './CiDetailPage.css';
+import { useCan } from '../components/shell/sessionContext';
 
 type Part = 'overview' | 'ledger' | 'services' | 'sources' | 'history';
 
@@ -54,6 +58,8 @@ interface Data {
   places: Place[];
   teams: Team[];
   observations: Observation[];
+  /** The custom fields this CI's kind takes (Settings › Fields & tags). */
+  custom: CustomField[];
 }
 
 type Load = { state: 'loading' } | { state: 'missing' } | { state: 'failed' } | ({ state: 'ready' } & Data);
@@ -61,6 +67,7 @@ type Load = { state: 'loading' } | { state: 'missing' } | { state: 'failed' } | 
 export function CiDetailPage() {
   const { id = '' } = useParams();
   const { t } = useTranslation();
+  const canEdit = useCan('edit_ledger');
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [part, setPart] = useState<Part>('overview');
   const [editing, setEditing] = useState(false);
@@ -77,9 +84,11 @@ export function CiDetailPage() {
       listPlaces(),
       listTeams(),
       listObservations(id),
+      listCustomFields(),
     ])
-      .then(([ci, vocab, memberOf, services, places, teams, observations]) => {
-        if (live) setLoad({ state: 'ready', ci, vocab, memberOf, services, places, teams, observations });
+      .then(([ci, vocab, memberOf, services, places, teams, observations, fields]) => {
+        const custom = fieldsFor(fields, ci.kind);
+        if (live) setLoad({ state: 'ready', ci, vocab, memberOf, services, places, teams, observations, custom });
       })
       .catch((e: unknown) => {
         if (!live) return;
@@ -117,6 +126,8 @@ export function CiDetailPage() {
 
   const { ci, vocab, memberOf } = load;
   const fields = editableFields(vocab, ci.kind);
+  // Editing is drawn only for someone who may, and only when there is something to write.
+  const editable = canEdit && (fields.length > 0 || load.custom.length > 0);
   // A CI's criticality is the highest of its services' (1 = critical), worked out on read.
   const criticality = memberOf.length ? Math.min(...memberOf.map((s) => s.criticality)) : null;
   const reload = () => setAttempt((a) => a + 1);
@@ -139,7 +150,7 @@ export function CiDetailPage() {
         title={ci.name}
         trail={trail}
         actions={
-          fields.length > 0 && (
+          editable && (
             <Button type="button" onClick={() => setEditing(true)}>
               {t('actions.edit')}
             </Button>
@@ -164,7 +175,7 @@ export function CiDetailPage() {
           />
         }
       >
-        {part === 'overview' && <OverviewPart data={load} onEdit={fields.length > 0 ? () => setEditing(true) : undefined} goTo={setPart} />}
+        {part === 'overview' && <OverviewPart data={load} onEdit={editable ? () => setEditing(true) : undefined} goTo={setPart} />}
         {part === 'ledger' && <LedgerPart data={load} />}
         {part === 'services' && <ServicesPart data={load} onChanged={reload} />}
         {part === 'sources' && <SourcesPart observations={load.observations} />}
@@ -174,6 +185,7 @@ export function CiDetailPage() {
         <EditCiModal
           ci={ci}
           fields={fields}
+          custom={load.custom}
           lifecycles={vocab.lifecycles}
           places={load.places}
           teams={load.teams}
@@ -188,7 +200,7 @@ export function CiDetailPage() {
   );
 }
 
-function useLedgerFacts(ci: Ci): Fact[] {
+function useLedgerFacts(ci: Ci, custom: CustomField[] = []): Fact[] {
   const { t, i18n } = useTranslation();
   const mode = useNameMode();
   const when = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' });
@@ -203,6 +215,10 @@ function useLedgerFacts(ci: Ci): Fact[] {
   ];
   if (ci.retired_at) {
     facts.push({ key: 'retired', label: t('ci.retired'), value: when.format(new Date(ci.retired_at)) });
+  }
+  for (const f of custom) {
+    const v = ci.custom[f.key];
+    facts.push({ key: `custom.${f.key}`, label: f.label, value: v === undefined ? none : String(v) });
   }
   return facts;
 }
@@ -245,9 +261,11 @@ function OverviewPart({
       <Card
         title={t('nav.services')}
         actions={
-          <Button type="button" variant="ghost" onClick={() => goTo('services')}>
-            {t('actions.edit')}
-          </Button>
+          onEdit && (
+            <Button type="button" variant="ghost" onClick={() => goTo('services')}>
+              {t('actions.edit')}
+            </Button>
+          )
         }
       >
         {data.memberOf.length === 0 ? (
@@ -268,7 +286,7 @@ function OverviewPart({
 
 function LedgerPart({ data }: { data: Data }) {
   const { t } = useTranslation();
-  const facts = useLedgerFacts(data.ci);
+  const facts = useLedgerFacts(data.ci, data.custom);
   return (
     <>
       <Card title={t('ci.ledger')}>
@@ -343,13 +361,14 @@ function SourcesPart({ observations }: { observations: Observation[] }) {
 
 function ServicesPart({ data, onChanged }: { data: Data; onChanged: () => void }) {
   const { t } = useTranslation();
+  const canEdit = useCan('edit_ledger');
   const [pick, setPick] = useState('');
   const [error, setError] = useState<string | null>(null);
   const mine = new Set(data.memberOf.filter((s) => s.relation === 'member').map((s) => s.id));
   // A CI goes into an application or a platform; it reaches business services through them.
   const candidates = data.services.filter((s) => takesMembers(s.tier) && !mine.has(s.id));
   // A PC belongs to a person, not to a service (ADR-002): the screen offers no way in.
-  const canJoin = data.ci.kind !== 'pc';
+  const canJoin = canEdit && data.ci.kind !== 'pc';
 
   const act = async (fn: () => Promise<void>) => {
     setError(null);
@@ -424,6 +443,7 @@ function ServicesPart({ data, onChanged }: { data: Data; onChanged: () => void }
             // Only a direct membership is removed here; one reached through others is changed on
             // the Services screen.
             cell: (s) =>
+              canEdit &&
               s.relation === 'member' && (
                 <Button type="button" variant="ghost" onClick={() => void act(() => removeMember(s.id, data.ci.id))}>
                   {t('actions.remove')}

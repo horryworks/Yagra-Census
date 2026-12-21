@@ -39,6 +39,9 @@ services:
     environment:
       CENSUS_DATABASE_URL: postgres://census:census@postgres:5432/census
       RUST_LOG: ${RUST_LOG:-info}
+      # The first account's password, used only when the database has no users yet (ADR-022).
+      # Unset: census-core makes a random one and writes it once to its log.
+      CENSUS_ADMIN_PASSWORD: ${CENSUS_ADMIN_PASSWORD:-}
     restart: unless-stopped
 
   web:

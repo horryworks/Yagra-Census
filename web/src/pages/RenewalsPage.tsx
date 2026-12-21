@@ -17,12 +17,14 @@ import { daysBetween, noticeBy, today } from '../lib/renewals';
 import { DECISIONS, listRenewals, updateContract, type Contract, type Decision } from '../services/api';
 import { DaysLeft } from './ContractDetailPage';
 import './Contracts.css';
+import { useCan } from '../components/shell/sessionContext';
 
 const WINDOWS = ['3', '6', '12'] as const;
 type Window = (typeof WINDOWS)[number];
 
 export function RenewalsPage() {
   const { t } = useTranslation();
+  const canEdit = useCan('edit_contracts');
   const [params, setParams] = useSearchParams();
   const raw = params.get('months');
   const months: Window = raw === '6' || raw === '12' ? raw : '3';
@@ -111,20 +113,23 @@ export function RenewalsPage() {
               key: 'decision',
               header: t('contracts.decision'),
               width: 'minmax(140px, 1fr)',
-              cell: (c) => (
-                <select
-                  className="field"
-                  aria-label={t('renewals.decisionFor', { name: c.name })}
-                  value={c.decision}
-                  onChange={(e) => decide(c, e.target.value as Decision)}
-                >
-                  {DECISIONS.map((d) => (
-                    <option key={d} value={d}>
-                      {t(`contracts.decisions.${d}`)}
-                    </option>
-                  ))}
-                </select>
-              ),
+              cell: (c) =>
+                !canEdit ? (
+                  t(`contracts.decisions.${c.decision}`)
+                ) : (
+                  <select
+                    className="field"
+                    aria-label={t('renewals.decisionFor', { name: c.name })}
+                    value={c.decision}
+                    onChange={(e) => decide(c, e.target.value as Decision)}
+                  >
+                    {DECISIONS.map((d) => (
+                      <option key={d} value={d}>
+                        {t(`contracts.decisions.${d}`)}
+                      </option>
+                    ))}
+                  </select>
+                ),
             },
             {
               key: 'kind',

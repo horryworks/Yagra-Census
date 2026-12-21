@@ -15,7 +15,11 @@ async fn call(
     uri: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let req = Request::builder().method(method).uri(uri);
+    let bearer = super::tests::admin_bearer(pool).await;
+    let req = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("authorization", bearer);
     let req = match body {
         Some(b) => req
             .header("content-type", "application/json")
@@ -23,7 +27,7 @@ async fn call(
         None => req.body(Body::empty()),
     }
     .unwrap();
-    let res = router(AppState { pool: pool.clone() })
+    let res = router(AppState::new(pool.clone()))
         .oneshot(req)
         .await
         .unwrap();

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The one HTTP client the pull adapters share: a base URL, the token in the header the tool
 //! expects, short timeouts, and no redirects (a redirect could carry the token to another host).
-//! It honours HTTP(S)_PROXY and NO_PROXY from the environment (Suite principle: proxy-able).
+//! It takes the proxy of Settings › Outbound connections, else HTTP(S)_PROXY and NO_PROXY from
+//! the environment (Suite principle: proxy-able).
 
 use std::error::Error as _;
 use std::time::Duration;
@@ -45,6 +46,7 @@ impl Client {
         token: &str,
         adapter: &str,
         ca_cert: Option<&str>,
+        outbound: &crate::settings::OutboundSettings,
     ) -> Result<Self, FetchError> {
         // A URL is checked when it is saved; one that no longer parses reads as unreachable.
         let mut base = Url::parse(base).map_err(|_| FetchError::Unreachable)?;
@@ -54,7 +56,8 @@ impl Client {
         let mut auth = header::HeaderValue::from_str(&auth_header(adapter, token))
             .map_err(|_| FetchError::Auth(401))?;
         auth.set_sensitive(true);
-        let mut builder = reqwest::Client::builder()
+        let mut builder = outbound
+            .apply(reqwest::Client::builder())
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(REQUEST_TIMEOUT)
             .redirect(redirect::Policy::none())
@@ -264,7 +267,14 @@ mod tests {
 
     #[test]
     fn a_base_url_keeps_its_path() {
-        let c = Client::new("https://nms.example.com/yagra", "t", "yagra", None).unwrap();
+        let c = Client::new(
+            "https://nms.example.com/yagra",
+            "t",
+            "yagra",
+            None,
+            &crate::settings::OutboundSettings::default(),
+        )
+        .unwrap();
         assert_eq!(
             c.base.join("api/v1/nodes/inventory").unwrap().as_str(),
             "https://nms.example.com/yagra/api/v1/nodes/inventory"

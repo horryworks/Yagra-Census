@@ -12,11 +12,13 @@ import { treeRows } from '../components/ui/treeRows';
 import { useNameMode } from '../lib/nameMode';
 import { placeName } from '../lib/places';
 import { changedFields, saveError, type CiDraft, type EditableField } from '../lib/ciForm';
-import { updateCi, type Ci, type Place, type Team } from '../services/api';
+import { customChange, customDraft } from '../lib/customFields';
+import { updateCi, type Ci, type CustomField, type Place, type Team } from '../services/api';
 
 export function EditCiModal({
   ci,
   fields,
+  custom,
   lifecycles,
   places,
   teams,
@@ -25,6 +27,8 @@ export function EditCiModal({
 }: {
   ci: Ci;
   fields: EditableField[];
+  /** The custom fields the CI's kind takes. */
+  custom: CustomField[];
   lifecycles: string[];
   places: Place[];
   teams: Team[];
@@ -39,12 +43,17 @@ export function EditCiModal({
     place_id: ci.place_id ?? '',
     owner_team_id: ci.owner_team_id ?? '',
   });
+  const [customValues, setCustomValues] = useState(() => customDraft(ci.custom, custom));
   const [busy, setBusy] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const set = (k: keyof CiDraft) => (v: string) => setDraft((d) => ({ ...d, [k]: v }));
 
-  const change = changedFields(ci, draft, fields);
+  const customDiff = customChange(ci.custom, customValues, custom);
+  const change = {
+    ...changedFields(ci, draft, fields),
+    ...(Object.keys(customDiff).length > 0 ? { custom: customDiff } : {}),
+  };
   const ready =
     Object.keys(change).length > 0 && (!fields.includes('name') || draft.name.trim() !== '');
 
@@ -144,8 +153,36 @@ export function EditCiModal({
               </select>
             </Field>
           )}
+          {custom.map((f) => (
+            <Field key={f.key} label={f.label}>
+              {f.format === 'list' ? (
+                <select
+                  className="field"
+                  value={customValues[f.key] ?? ''}
+                  onChange={(e) => setCustomValues((c) => ({ ...c, [f.key]: e.target.value }))}
+                >
+                  <option value="">—</option>
+                  {f.choices.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  className="field"
+                  type={f.format === 'date' ? 'date' : 'text'}
+                  inputMode={f.format === 'number' ? 'decimal' : undefined}
+                  value={customValues[f.key] ?? ''}
+                  onChange={(e) => setCustomValues((c) => ({ ...c, [f.key]: e.target.value }))}
+                />
+              )}
+            </Field>
+          ))}
           <FormError error={formError} />
         </Fields>
+        {/* With more than one text field, Enter submits only through a submit button. */}
+        <button type="submit" hidden />
       </form>
     </Modal>
   );

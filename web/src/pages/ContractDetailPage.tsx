@@ -29,6 +29,7 @@ import {
 } from '../services/api';
 import { RecordSourceTag } from './RecordSource';
 import './Contracts.css';
+import { useCan } from '../components/shell/sessionContext';
 
 type Load =
   { state: 'loading' } | { state: 'missing' } | { state: 'failed' } | { state: 'ready'; contract: ContractDetail };
@@ -36,6 +37,7 @@ type Load =
 export function ContractDetailPage() {
   const { id = '' } = useParams();
   const { t, i18n } = useTranslation();
+  const canEdit = useCan('edit_contracts');
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [editing, setEditing] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -89,9 +91,11 @@ export function ContractDetailPage() {
         title={c.name}
         trail={trail}
         actions={
-          <Button type="button" onClick={() => setEditing(true)}>
-            {t('actions.edit')}
-          </Button>
+          canEdit && (
+            <Button type="button" onClick={() => setEditing(true)}>
+              {t('actions.edit')}
+            </Button>
+          )
         }
       />
       <div className="contract-cards">

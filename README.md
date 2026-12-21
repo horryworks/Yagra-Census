@@ -23,7 +23,8 @@ cargo run --bin census-core          # API on :8180
 cd web && npm ci && npm run dev      # WebUI on http://localhost:5180
 ```
 
-All ports are published on 127.0.0.1 only: there is no sign-in yet.
+The first start creates the account `admin`: its password is `CENSUS_ADMIN_PASSWORD`, or a random one
+written once to census-core's log. All ports are published on 127.0.0.1 only: there is no HTTPS yet.
 
 ## License
 

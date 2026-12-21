@@ -22,7 +22,8 @@ cargo run --bin census-core          # API は :8180
 cd web && npm ci && npm run dev      # 画面は http://localhost:5180
 ```
 
-まだサインインが無いので、ポートはすべて 127.0.0.1 にだけ開いています。
+初めて起動すると、アカウント `admin` ができます。パスワードは `CENSUS_ADMIN_PASSWORD`、無ければ乱数を作って
+census-core のログに 1 回だけ出します。まだ HTTPS が無いので、ポートはすべて 127.0.0.1 にだけ開いています。
 
 ## ライセンス
 

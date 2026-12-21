@@ -3,9 +3,15 @@
 //! gets a domain module of its own as it arrives.
 
 mod about;
+mod access;
+#[cfg(test)]
+mod access_flows_test;
+mod audit;
 mod cis;
 mod contracts;
 mod error;
+mod fields;
+mod guard;
 #[cfg(test)]
 mod intake_flows_test;
 mod ipam;
@@ -17,10 +23,15 @@ mod overview;
 mod owned;
 mod places;
 mod services;
+mod session;
 mod sources;
+mod system;
 
-use axum::{http::StatusCode, routing::get, Router};
+use std::sync::Arc;
+
+use axum::{http::StatusCode, middleware, routing::get, Router};
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use tower_http::trace::TraceLayer;
 
 pub(crate) use error::ApiError;
@@ -30,9 +41,32 @@ pub(crate) use places::{clean_site_code, match_key};
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) pool: PgPool,
+    /// Failed sign-ins per name (ADR-022).
+    pub(crate) throttle: Arc<crate::auth::Throttle>,
+    /// OIDC sign-ins between "sent to the IdP" and "came back".
+    pub(crate) flights: Arc<crate::auth::oidc::Flights>,
+    pub(crate) started_at: OffsetDateTime,
+}
+
+impl AppState {
+    pub(crate) fn new(pool: PgPool) -> Self {
+        Self {
+            pool,
+            throttle: Arc::default(),
+            flights: Arc::default(),
+            started_at: OffsetDateTime::now_utc(),
+        }
+    }
 }
 
 pub(crate) fn router(state: AppState) -> Router {
+    routes(&state)
+        .layer(middleware::from_fn_with_state(state.clone(), guard::guard))
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
+}
+
+fn routes(_: &AppState) -> Router<AppState> {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
@@ -46,10 +80,13 @@ pub(crate) fn router(state: AppState) -> Router {
                 .merge(overview::routes())
                 .merge(sources::routes())
                 .merge(ipam::routes())
-                .merge(contracts::routes()),
+                .merge(contracts::routes())
+                .merge(session::routes())
+                .merge(access::routes())
+                .merge(system::routes())
+                .merge(fields::routes())
+                .merge(audit::routes()),
         )
-        .layer(TraceLayer::new_for_http())
-        .with_state(state)
 }
 
 /// Liveness: the process answers.
@@ -74,12 +111,46 @@ mod tests {
     use tower::ServiceExt;
 
     /// A pool that never connects: enough for routes that do not touch the database.
+    /// The router without the sign-in guard, for tests of a handler's own checks that need no
+    /// database (the guard looks the bearer up in one).
+    pub(crate) fn unguarded(state: AppState) -> Router {
+        routes(&state).with_state(state)
+    }
+
     pub(crate) fn lazy_state() -> AppState {
-        AppState {
-            pool: PgPoolOptions::new()
+        AppState::new(
+            PgPoolOptions::new()
                 .connect_lazy("postgres://unused@127.0.0.1:1/unused")
                 .expect("lazy pool"),
-        }
+        )
+    }
+
+    /// A signed-in Admin for tests against a real database: the bearer to send.
+    pub(crate) async fn admin_bearer(pool: &sqlx::PgPool) -> String {
+        bearer_for(pool, "tester", "admin").await
+    }
+
+    /// A signed-in user of `role` (made on first use), and the bearer to send.
+    pub(crate) async fn bearer_for(pool: &sqlx::PgPool, username: &str, role: &str) -> String {
+        let id: uuid::Uuid = sqlx::query_scalar(
+            "INSERT INTO users (id, username, display_name, role, auth_source, password_hash) \
+             VALUES ($1, $2, $2, $3, 'local', 'x') \
+             ON CONFLICT (lower(username)) DO UPDATE SET role = EXCLUDED.role RETURNING id",
+        )
+        .bind(uuid::Uuid::now_v7())
+        .bind(username)
+        .bind(role)
+        .fetch_one(pool)
+        .await
+        .expect("test user");
+        let token = crate::auth::new_session_token();
+        sqlx::query("INSERT INTO sessions (token_hash, user_id) VALUES ($1, $2)")
+            .bind(crate::auth::token_hash(&token))
+            .bind(id)
+            .execute(pool)
+            .await
+            .expect("test session");
+        format!("Bearer {token}")
     }
 
     #[tokio::test]

@@ -5,9 +5,13 @@
 version = 2
 yanked = "warn"
 unmaintained = "workspace"
-# No ignores. (Yagra ignores RUSTSEC-2023-0071 for sqlx's MySQL driver; that crate is not even
-# resolved here, and cargo-deny warns about an ignore it never meets.)
-ignore = []
+ignore = [
+    # RUSTSEC-2023-0071 (Marvin attack, rsa 0.9): pulled in by openidconnect for RS256 ID-token
+    # signature verification only. The attack needs private-key operations (decryption/signing),
+    # which a relying party never performs. Approved by the user (ADR-022). Re-evaluate when rsa
+    # ships a fix or openidconnect drops it.
+    "RUSTSEC-2023-0071",
+]
 
 [licenses]
 version = 2

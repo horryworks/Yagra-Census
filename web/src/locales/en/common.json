@@ -44,7 +44,9 @@
     "contracts": "Contracts & licences",
     "contractsDesc": "Contracts and what they entitle",
     "renewals": "Contract renewals",
-    "renewalsDesc": "What ends soon, and what to do about it"
+    "renewalsDesc": "What ends soon, and what to do about it",
+    "settings": "Settings",
+    "settingsDesc": "How Census itself is set up"
   },
   "actions": {
     "add": "+ Add",
@@ -117,7 +119,16 @@
     "tier_takes_no_members": "A business service reaches its configuration items through the applications that support it.",
     "place_is_observed": "This place comes from a source and cannot be changed here.",
     "already_running": "This source is being read already.",
-    "owned_by_source": "A source fills this. Change it there."
+    "owned_by_source": "A source fills this. Change it there.",
+    "sources_paused": "Sources are paused under Settings › Outbound connections.",
+    "last_admin": "Census needs at least one Admin who can sign in.",
+    "password_too_short": "Use at least 12 characters.",
+    "wrong_password": "That is not the current password.",
+    "token_still_active": "Revoke the token first.",
+    "field_in_use": "Clear this field on every item first.",
+    "unknown_field": "This field is not accepted here.",
+    "invalid_url": "Enter an https address.",
+    "forbidden": "Your role cannot do this."
   },
   "shell": {
     "breadcrumb": "Breadcrumb",
@@ -561,5 +572,356 @@
     "decisionFor": "Decision for {{name}}",
     "empty_one": "Nothing ends within {{count}} month.",
     "empty_other": "Nothing ends within {{count}} months."
+  },
+  "roles": {
+    "admin": "Admin",
+    "editor": "Editor",
+    "finance": "Finance",
+    "viewer": "Viewer"
+  },
+  "privileges": {
+    "read": "Read the ledger",
+    "edit_ledger": "Edit the ledger",
+    "decide_review": "Decide review items",
+    "edit_contracts": "Edit contracts & licences",
+    "see_amounts": "See amounts and costs",
+    "manage_sources": "Manage sources",
+    "manage_settings": "Change settings",
+    "manage_access": "Manage users, sign-in & tokens",
+    "read_audit": "Read the audit log"
+  },
+  "signin": {
+    "title": "Sign in",
+    "sso": "Sign in with your organisation",
+    "or": "or",
+    "username": "User name",
+    "password": "Password",
+    "submit": "Sign in",
+    "refused": "The user name or password is wrong, or the account cannot sign in.",
+    "tooMany": "Too many attempts. Wait a moment and try again.",
+    "idpDown": "The organisation’s sign-in is not answering.",
+    "finishing": "Signing in…",
+    "again": "Back to sign-in"
+  },
+  "account": {
+    "label": "Your account",
+    "language": "Language",
+    "theme": "Theme",
+    "themes": {
+      "system": "Follow the system",
+      "light": "Light",
+      "dark": "Dark"
+    },
+    "placeNames": "Place names",
+    "changePassword": "Change password",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "passwordRule": "12 characters or more",
+    "signOut": "Sign out"
+  },
+  "settings": {
+    "groups": {
+      "system": "System",
+      "access": "Access"
+    },
+    "pages": {
+      "health": {
+        "label": "Census health",
+        "desc": "Database, scheduler and storage"
+      },
+      "intake": {
+        "label": "Intake defaults",
+        "desc": "When unseen items become retire candidates, and when a value is stale"
+      },
+      "fields": {
+        "label": "Fields & tags",
+        "desc": "Your own fields on configuration items"
+      },
+      "outbound": {
+        "label": "Outbound connections",
+        "desc": "Every connection Census opens, and the proxy"
+      },
+      "export": {
+        "label": "Export",
+        "desc": "The whole ledger as one file"
+      },
+      "about": {
+        "label": "About",
+        "desc": "Version, licence and bundled data"
+      },
+      "users": {
+        "label": "Users",
+        "desc": "Who can sign in, and with which role"
+      },
+      "roles": {
+        "label": "Roles & privileges",
+        "desc": "What each role can do"
+      },
+      "authentication": {
+        "label": "Authentication",
+        "desc": "Single sign-on, local passwords and sessions"
+      },
+      "api-tokens": {
+        "label": "API tokens",
+        "desc": "Tokens for scripts and other tools"
+      },
+      "audit": {
+        "label": "Audit log",
+        "desc": "Every change, who made it and how"
+      }
+    },
+    "viewOnly": "View only",
+    "closed": "Your role cannot open this page.",
+    "saved": "Saved",
+    "never": "Never",
+    "days": "days",
+    "actions": "Actions",
+    "health": {
+      "status": "Status",
+      "database": "Database",
+      "connected": "Connected",
+      "scheduler": "Scheduler",
+      "running": "Running",
+      "starting": "Starting",
+      "sources": "{{active}} active · {{failing}} failing",
+      "open_one": "{{count}} open",
+      "open_other": "{{count}} open",
+      "upSince": "Up since",
+      "jobs": "Background jobs",
+      "job": "Job",
+      "runs": "Runs",
+      "lastRun": "Last run",
+      "result": "Result",
+      "jobNames": {
+        "intake": "Reading sources",
+        "retire_sweep": "Retire-candidate sweep"
+      },
+      "jobRuns": {
+        "intake": "Per source",
+        "retire_sweep": "Hourly"
+      },
+      "runResult": {
+        "ok": "OK",
+        "failed": "Failed",
+        "running": "Running"
+      },
+      "candidates_one": "{{count}} new candidate",
+      "candidates_other": "{{count}} new candidates",
+      "storage": "Storage",
+      "data": "Data",
+      "rows": "Rows",
+      "size": "Size",
+      "tables": {
+        "config_items": "Configuration items",
+        "observations": "Observations",
+        "places": "Sites and places",
+        "prefixes": "Prefixes",
+        "ip_addresses": "IP addresses",
+        "contracts": "Contracts",
+        "audit_log": "Audit log",
+        "source_runs": "Source runs"
+      }
+    },
+    "intake": {
+      "retire": "Retire candidate after",
+      "notSeenFor": "Not seen for",
+      "candidatesNow": "Candidates now",
+      "daysFor": "Days for {{kind}}",
+      "freshness": "Freshness",
+      "staleAfter": "Stale after",
+      "daysNotSeen": "days not seen"
+    },
+    "fields": {
+      "custom": "Custom fields",
+      "add": "+ Field",
+      "new": "New field",
+      "edit": "Edit field",
+      "none": "No custom fields yet.",
+      "label": "Field",
+      "key": "Key",
+      "keyRule": "Lower-case letters, digits and _, starting with a letter",
+      "format": "Format",
+      "formats": {
+        "text": "Text",
+        "number": "Number",
+        "date": "Date",
+        "list": "List"
+      },
+      "choices": "Choices",
+      "choicesPlaceholder": "One per line",
+      "choiceCount_one": "{{count}} choice",
+      "choiceCount_other": "{{count}} choices",
+      "appliesTo": "Applies to",
+      "allKinds": "All kinds",
+      "inUse": "Filled in"
+    },
+    "outbound": {
+      "destinations": "Destinations",
+      "allowSources": "Allow sources to connect",
+      "destination": "Destination",
+      "usedBy": "Used by",
+      "route": "Route",
+      "routes": {
+        "direct": "Direct",
+        "proxy": "Proxy"
+      },
+      "last": "Last connected",
+      "paused": "Paused",
+      "failed": "Failed",
+      "source": "Source · {{name}}",
+      "signIn": "Sign-in · OIDC",
+      "none": "Census connects nowhere yet.",
+      "proxy": "Proxy",
+      "httpsProxy": "HTTPS proxy",
+      "fromEnvironment": "From the environment (HTTPS_PROXY)",
+      "direct": "Go direct to"
+    },
+    "export": {
+      "title": "Export",
+      "ledger": "Whole ledger",
+      "ledgerFormat": "JSON, without secrets",
+      "download": "Download"
+    },
+    "about": {
+      "product": "Census",
+      "commit": "Built from",
+      "schema": "Database schema",
+      "licence": "Licence",
+      "data": "Bundled data"
+    },
+    "users": {
+      "add": "+ User",
+      "new": "New user",
+      "name": "Name",
+      "username": "User name",
+      "email": "Email",
+      "role": "Role",
+      "roleFor": "Role for {{name}}",
+      "password": "Password",
+      "person": "Person in ledger",
+      "signsInWith": "Signs in with",
+      "auth": {
+        "local": "Password",
+        "oidc": "SSO"
+      },
+      "lastSignIn": "Last sign-in",
+      "disabled": "Disabled",
+      "disable": "Disable",
+      "enable": "Enable",
+      "resetPassword": "Reset password",
+      "resetFor": "Reset the password of {{name}}",
+      "resetSignsOut": "They are signed out everywhere.",
+      "taken": "That user name is taken."
+    },
+    "roles": {
+      "privilege": "Privilege",
+      "yes": "Yes",
+      "no": "No"
+    },
+    "auth": {
+      "sso": "Single sign-on (OIDC)",
+      "ssoOn": "On",
+      "issuer": "Issuer",
+      "clientId": "Client ID",
+      "clientSecret": "Client secret",
+      "secretSaved": "Saved · type to replace",
+      "redirect": "Redirect URI",
+      "groupsClaim": "Groups claim",
+      "group": "IdP group",
+      "everyoneElse": "Everyone else who signs in",
+      "noAccess": "No access",
+      "addGroup": "+ Group",
+      "local": "Local accounts",
+      "localOn": "Allow local passwords",
+      "adminsStill": "Admins can still sign in with a password.",
+      "sessions": "Sessions",
+      "signOutAfter": "Sign out after",
+      "hoursIdle": "hours idle",
+      "bad": {
+        "oidc_issuer": "Enter the issuer’s https address.",
+        "oidc_redirect_uri": "Enter an https address ending in /sign-in/callback.",
+        "oidc_client_id": "Enter the client ID.",
+        "oidc_groups_claim": "Enter the claim that holds the groups.",
+        "oidc_role_map": "Each group once, none empty.",
+        "idle_hours": "Enter 1 to 24."
+      }
+    },
+    "tokens": {
+      "add": "+ Token",
+      "new": "New API token",
+      "create": "Create",
+      "name": "Name",
+      "namePlaceholder": "What uses it, e.g. Yagra",
+      "can": "Can",
+      "access": {
+        "read": "Read only",
+        "write": "Read & write ledger"
+      },
+      "owner": "Owner",
+      "lastUsed": "Last used",
+      "expires": "Expires",
+      "never": "Never",
+      "revoked": "Revoked",
+      "expired": "Expired",
+      "revoke": "Revoke",
+      "revokeTitle": "Revoke {{name}}?",
+      "revokeWarning": "Anything using this token stops working at once.",
+      "madeTitle": "{{name}} is ready",
+      "onlyOnce": "This is the only time the token is shown.",
+      "copy": "Copy",
+      "done": "Done",
+      "none": "No API tokens yet."
+    },
+    "audit": {
+      "search": "Search by who or what",
+      "action": "Action",
+      "allActions": "All actions",
+      "actions": {
+        "create": "Create",
+        "update": "Update",
+        "delete": "Delete",
+        "sign_in": "Sign-in",
+        "revoke": "Revoke"
+      },
+      "range": "Time range",
+      "ranges": {
+        "24h": "Last 24 hours",
+        "7d": "Last 7 days",
+        "30d": "Last 30 days",
+        "all": "All time"
+      },
+      "exportCsv": "Export CSV",
+      "time": "Time",
+      "who": "Who",
+      "via": "Via",
+      "vias": {
+        "webui": "WebUI",
+        "api_token": "API token",
+        "intake": "Intake",
+        "system": "System"
+      },
+      "what": "What",
+      "entities": {
+        "config_item": "Configuration item",
+        "place": "Place",
+        "place_alias": "Site alias",
+        "rack": "Rack",
+        "team": "Team",
+        "person": "Person",
+        "party": "Vendor",
+        "service": "Service",
+        "source": "Source",
+        "prefix": "Prefix",
+        "ip_address": "IP address",
+        "contract": "Contract",
+        "user": "User",
+        "api_token": "API token",
+        "setting": "Setting",
+        "custom_field": "Custom field",
+        "service_member": "Service member",
+        "team_member": "Team member"
+      },
+      "none": "Nothing in this range."
+    }
   }
 }

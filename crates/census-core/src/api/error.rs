@@ -17,6 +17,18 @@ pub(crate) enum ApiError {
     Database(#[from] sqlx::Error),
     #[error("not found")]
     NotFound,
+    /// No credential, or one that no longer signs anyone in (401).
+    #[error("not signed in")]
+    Unauthenticated,
+    /// Signed in, but the role (or the token) does not allow this (403).
+    #[error("forbidden")]
+    Forbidden,
+    /// Too many failed sign-ins for this name; try again after this many seconds (429).
+    #[error("too many attempts")]
+    TooMany(u64),
+    /// Something outside Census (the IdP) did not answer as needed (502). The detail is logged.
+    #[error("upstream failed: {0}")]
+    Upstream(&'static str),
     /// The request is well-formed HTTP but Census will not accept it (422).
     #[error("invalid request: {code}")]
     Invalid {
@@ -79,6 +91,28 @@ impl IntoResponse for ApiError {
             }
             ApiError::NotFound => {
                 (StatusCode::NOT_FOUND, Json(json!({ "error": "not_found" }))).into_response()
+            }
+            ApiError::Unauthenticated => (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({ "error": "unauthenticated" })),
+            )
+                .into_response(),
+            ApiError::Forbidden => {
+                (StatusCode::FORBIDDEN, Json(json!({ "error": "forbidden" }))).into_response()
+            }
+            ApiError::TooMany(secs) => {
+                let mut res = (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    Json(json!({ "error": "too_many_attempts" })),
+                )
+                    .into_response();
+                if let Ok(v) = axum::http::HeaderValue::from_str(&secs.to_string()) {
+                    res.headers_mut().insert(axum::http::header::RETRY_AFTER, v);
+                }
+                res
+            }
+            ApiError::Upstream(code) => {
+                (StatusCode::BAD_GATEWAY, Json(json!({ "error": code }))).into_response()
             }
             ApiError::Invalid { code, field } => {
                 let body = match field {

@@ -29,6 +29,7 @@ import {
 } from '../services/api';
 import { NewCiModal } from './NewCiModal';
 import './CisPage.css';
+import { useCan } from '../components/shell/sessionContext';
 
 const PAGE_SIZE = 100;
 const FILTERS = ['kind', 'q', 'place_id', 'owner_team_id'] as const;
@@ -37,6 +38,7 @@ type Load = { state: 'loading' } | { state: 'failed' } | { state: 'ready' };
 
 export function CisPage() {
   const { t, i18n } = useTranslation();
+  const canEdit = useCan('edit_ledger');
   const mode = useNameMode();
   const [params, setParams] = useSearchParams();
   const query: CiQuery = useMemo(() => {
@@ -193,7 +195,7 @@ export function CisPage() {
   const kind = params.get('kind') ?? '';
   return (
     <Page layout="list">
-      <PageHeader title={t('nav.cis')} actions={addButton} />
+      <PageHeader title={t('nav.cis')} actions={canEdit ? addButton : undefined} />
       <div className="cis-kinds" role="group" aria-label={t('cis.columns.kind')}>
         {['', ...(vocab?.kinds.map((k) => k.kind) ?? [])].map((k) => (
           <button

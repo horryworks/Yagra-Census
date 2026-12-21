@@ -33,8 +33,56 @@ async function refused(res: Response): Promise<ApiError> {
   return new ApiError(res.status, code, field);
 }
 
+// --- Who is asking (ADR-022) ---
+// The session token is a bearer kept in this browser (as in Yagra: no cookie, so nothing for
+// another site to ride on). A 401 on any call means it no longer signs anyone in: it is dropped
+// and the app goes back to the sign-in screen.
+
+const TOKEN_KEY = 'census.token';
+let onUnauthorized: () => void = () => {};
+
+export function getToken(): string | null {
+  try {
+    return window.localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setToken(token: string | null): void {
+  try {
+    if (token) window.localStorage.setItem(TOKEN_KEY, token);
+    else window.localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // Private mode: the sign-in lasts until the page is left.
+  }
+}
+
+/** What to do when the server says the token signs no one in. */
+export function setOnUnauthorized(fn: () => void): void {
+  onUnauthorized = fn;
+}
+
+function withAuth(init?: RequestInit): RequestInit {
+  const token = getToken();
+  if (!token) return init ?? {};
+  const headers = new Headers(init?.headers);
+  headers.set('authorization', `Bearer ${token}`);
+  return { ...init, headers };
+}
+
+async function authedFetch(url: string, init?: RequestInit): Promise<Response> {
+  const hadToken = getToken() !== null;
+  const res = await fetch(url, withAuth(init));
+  if (res.status === 401 && hadToken) {
+    setToken(null);
+    onUnauthorized();
+  }
+  return res;
+}
+
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const res = await authedFetch(url, init);
   if (!res.ok) throw await refused(res);
   return (await res.json()) as T;
 }
@@ -75,7 +123,11 @@ export interface Ci {
   created_at: string;
   updated_at: string;
   retired_at: string | null;
+  /** Values of the custom fields (Settings › Fields & tags), by key. */
+  custom: Record<string, CustomValue>;
 }
+
+export type CustomValue = string | number;
 
 export interface CiPage {
   items: Ci[];
@@ -137,6 +189,8 @@ export interface CiChange {
   lifecycle?: string;
   place_id?: string | null;
   owner_team_id?: string | null;
+  /** Custom values to set; null removes one. */
+  custom?: Record<string, CustomValue | null>;
 }
 
 export function getCi(id: string): Promise<Ci> {
@@ -174,7 +228,7 @@ export function getCiHistory(id: string): Promise<HistoryEntry[]> {
 
 /** A write that answers 204 No Content. */
 async function send(url: string, method: string, body?: unknown): Promise<void> {
-  const res = await fetch(url, body === undefined ? { method } : sendJson(method, body));
+  const res = await authedFetch(url, body === undefined ? { method } : sendJson(method, body));
   if (!res.ok) throw await refused(res);
 }
 
@@ -768,4 +822,388 @@ export function updateContract(id: string, m: ContractMeaning): Promise<Contract
 /** Contracts ending within `months` (3, 6 or 12), and those past their end not cancelled. */
 export function listRenewals(months: 3 | 6 | 12): Promise<Contract[]> {
   return call<Contract[]>(`/api/v1/renewals?months=${months}`);
+}
+
+// --- Sign-in and the signed-in user (ADR-022) ---
+
+export type Privilege =
+  | 'read'
+  | 'edit_ledger'
+  | 'decide_review'
+  | 'edit_contracts'
+  | 'see_amounts'
+  | 'manage_sources'
+  | 'manage_settings'
+  | 'manage_access'
+  | 'read_audit';
+
+export type Role = 'admin' | 'editor' | 'finance' | 'viewer';
+
+export interface Preferences {
+  language?: 'en' | 'ja';
+  theme?: 'system' | 'light' | 'dark';
+  place_names?: 'english' | 'local';
+}
+
+export interface Me {
+  id: string;
+  username: string;
+  display_name: string;
+  email: string | null;
+  role: Role;
+  auth_source: 'local' | 'oidc';
+  preferences: Preferences;
+  privileges: Privilege[];
+  /** The API token's name when signed in with one. */
+  token: string | null;
+}
+
+export interface SignInOptions {
+  local: boolean;
+  sso: boolean;
+}
+
+export function getSignInOptions(): Promise<SignInOptions> {
+  return call<SignInOptions>('/api/v1/session/options');
+}
+
+/** Signs in with a local password and keeps the session token. */
+export async function signIn(username: string, password: string): Promise<void> {
+  const r = await call<{ token: string }>(
+    '/api/v1/session',
+    sendJson('POST', { username, password }),
+  );
+  setToken(r.token);
+}
+
+export async function signOut(): Promise<void> {
+  try {
+    await send('/api/v1/session', 'DELETE');
+  } finally {
+    setToken(null);
+  }
+}
+
+/** The IdP's sign-in address for a new attempt. */
+export async function beginSso(): Promise<string> {
+  return (
+    await call<{ url: string }>('/api/v1/session/oidc/begin', {
+      method: 'POST',
+    })
+  ).url;
+}
+
+export async function completeSso(code: string, state: string): Promise<void> {
+  const r = await call<{ token: string }>(
+    '/api/v1/session/oidc/callback',
+    sendJson('POST', { code, state }),
+  );
+  setToken(r.token);
+}
+
+export function getMe(): Promise<Me> {
+  return call<Me>('/api/v1/session');
+}
+
+export function savePreferences(p: Preferences): Promise<Preferences> {
+  return call<Preferences>('/api/v1/session/preferences', sendJson('PATCH', p));
+}
+
+export function changePassword(current: string, next: string): Promise<void> {
+  return send('/api/v1/session/password', 'PUT', { current, new: next });
+}
+
+export interface RoleTable {
+  privileges: Privilege[];
+  roles: { role: Role; privileges: Privilege[] }[];
+}
+
+export function getRoles(): Promise<RoleTable> {
+  return call<RoleTable>('/api/v1/roles');
+}
+
+// --- Settings › Access (ADR-022) ---
+
+export interface User {
+  id: string;
+  username: string;
+  display_name: string;
+  email: string | null;
+  role: Role;
+  auth_source: 'local' | 'oidc';
+  enabled: boolean;
+  person_id: string | null;
+  person_name: string | null;
+  last_sign_in_at: string | null;
+}
+
+export async function listUsers(): Promise<User[]> {
+  return (await call<{ items: User[] }>('/api/v1/users')).items;
+}
+
+export interface NewUser {
+  username: string;
+  display_name: string;
+  email?: string | null;
+  role: Role;
+  password: string;
+  person_id?: string | null;
+}
+
+export function addUser(u: NewUser): Promise<User> {
+  return call<User>('/api/v1/users', sendJson('POST', u));
+}
+
+export interface UserChange {
+  display_name?: string;
+  email?: string | null;
+  role?: Role;
+  enabled?: boolean;
+  person_id?: string | null;
+  password?: string;
+}
+
+export function updateUser(id: string, c: UserChange): Promise<User> {
+  return call<User>(`/api/v1/users/${encodeURIComponent(id)}`, sendJson('PATCH', c));
+}
+
+export type TokenAccess = 'read' | 'write';
+
+export interface ApiToken {
+  id: string;
+  name: string;
+  access: TokenAccess;
+  owner_user_id: string;
+  owner_name: string;
+  expires_at: string | null;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+}
+
+export async function listApiTokens(): Promise<ApiToken[]> {
+  return (await call<{ items: ApiToken[] }>('/api/v1/api-tokens')).items;
+}
+
+/** A new token, and its secret: shown this once, never again. */
+export function addApiToken(t: {
+  name: string;
+  access: TokenAccess;
+  expires_at?: string | null;
+}): Promise<ApiToken & { token: string }> {
+  return call<ApiToken & { token: string }>('/api/v1/api-tokens', sendJson('POST', t));
+}
+
+export function revokeApiToken(id: string): Promise<ApiToken> {
+  return call<ApiToken>(`/api/v1/api-tokens/${encodeURIComponent(id)}/revoke`, {
+    method: 'POST',
+  });
+}
+
+export function deleteApiToken(id: string): Promise<void> {
+  return send(`/api/v1/api-tokens/${encodeURIComponent(id)}`, 'DELETE');
+}
+
+export interface RoleMapping {
+  group: string;
+  role: Role;
+}
+
+export interface AuthSettings {
+  local_enabled: boolean;
+  idle_hours: number;
+  oidc: {
+    enabled: boolean;
+    issuer: string;
+    client_id: string;
+    has_client_secret: boolean;
+    redirect_uri: string;
+    scopes: string;
+    groups_claim: string;
+    role_map: RoleMapping[];
+    default_role: Role | null;
+  };
+}
+
+export type AuthSettingsChange = Partial<Omit<AuthSettings, 'oidc'>> & {
+  oidc?: Partial<Omit<AuthSettings['oidc'], 'has_client_secret'>> & {
+    client_secret?: string;
+  };
+};
+
+export function getAuthSettings(): Promise<AuthSettings> {
+  return call<AuthSettings>('/api/v1/settings/authentication');
+}
+
+export function saveAuthSettings(c: AuthSettingsChange): Promise<AuthSettings> {
+  return call<AuthSettings>('/api/v1/settings/authentication', sendJson('PUT', c));
+}
+
+export interface AuditEntry {
+  id: string;
+  at: string;
+  actor: string;
+  via: 'webui' | 'api_token' | 'intake' | 'system' | null;
+  entity: string;
+  entity_id: string;
+  action: 'create' | 'update' | 'delete' | 'sign_in' | 'revoke';
+  label: string | null;
+  before: unknown;
+  after: unknown;
+}
+
+export interface AuditFilter {
+  q?: string;
+  action?: string;
+  since?: string;
+  before?: string;
+}
+
+function auditQuery(f: AuditFilter): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(f)) if (v) p.set(k, v);
+  const q = p.toString();
+  return q ? `?${q}` : '';
+}
+
+export function listAudit(f: AuditFilter): Promise<{ items: AuditEntry[]; next: string | null }> {
+  return call(`/api/v1/audit${auditQuery(f)}`);
+}
+
+/** Downloads a file the API serves to signed-in callers only (a plain link would carry no token). */
+async function download(url: string, fallbackName: string): Promise<void> {
+  const res = await authedFetch(url);
+  if (!res.ok) throw await refused(res);
+  const blob = await res.blob();
+  const name =
+    /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? fallbackName;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+export function downloadAuditCsv(f: AuditFilter): Promise<void> {
+  return download(`/api/v1/audit.csv${auditQuery(f)}`, 'census-audit.csv');
+}
+
+// --- Settings › System (ADR-022) ---
+
+export interface Health {
+  database: { version: string; bytes: number };
+  scheduler: { last_tick: string | null };
+  sources: { active: number; failing: number };
+  review_open: number;
+  started_at: string;
+  jobs: {
+    key: 'intake' | 'retire_sweep';
+    last_run: string | null;
+    result?: string | null;
+    found?: number;
+  }[];
+  storage: { key: string; rows: number; bytes: number }[];
+}
+
+export function getHealth(): Promise<Health> {
+  return call<Health>('/api/v1/health');
+}
+
+export interface IntakeDefaults {
+  retire: { kind: string; days: number | null; candidates: number }[];
+  stale_days: number;
+}
+
+export function getIntakeDefaults(): Promise<IntakeDefaults> {
+  return call<IntakeDefaults>('/api/v1/settings/intake');
+}
+
+export function saveIntakeDefaults(c: {
+  retire_days?: Record<string, number>;
+  stale_days?: number;
+}): Promise<IntakeDefaults> {
+  return call<IntakeDefaults>('/api/v1/settings/intake', sendJson('PUT', c));
+}
+
+export interface OutboundSettings {
+  sources_paused: boolean;
+  /** The proxy URL without its password (write-only); sending it back unchanged keeps it. */
+  proxy: string;
+  no_proxy: string;
+  has_proxy_password?: boolean;
+}
+
+export function getOutboundSettings(): Promise<OutboundSettings> {
+  return call<OutboundSettings>('/api/v1/settings/outbound');
+}
+
+export function saveOutboundSettings(c: Partial<OutboundSettings>): Promise<OutboundSettings> {
+  return call<OutboundSettings>('/api/v1/settings/outbound', sendJson('PUT', c));
+}
+
+export interface Destination {
+  destination: string;
+  used_by: { kind: 'source'; id: string; name: string } | { kind: 'sign_in' };
+  enabled: boolean;
+  route: 'direct' | 'proxy';
+  last: string | null;
+  last_ok: boolean | null;
+}
+
+export function listOutbound(): Promise<{
+  items: Destination[];
+  proxy_from: 'environment' | 'settings';
+}> {
+  return call('/api/v1/outbound');
+}
+
+export type FieldFormat = 'text' | 'number' | 'date' | 'list';
+
+export interface CustomField {
+  id: string;
+  key: string;
+  label: string;
+  format: FieldFormat;
+  choices: string[];
+  kinds: string[];
+  in_use?: number;
+}
+
+export async function listCustomFields(): Promise<CustomField[]> {
+  return (await call<{ items: CustomField[] }>('/api/v1/custom-fields')).items;
+}
+
+export function addCustomField(f: {
+  key: string;
+  label: string;
+  format: FieldFormat;
+  choices?: string[];
+  kinds?: string[];
+}): Promise<CustomField> {
+  return call<CustomField>('/api/v1/custom-fields', sendJson('POST', f));
+}
+
+export function updateCustomField(
+  id: string,
+  f: { label?: string; choices?: string[]; kinds?: string[] },
+): Promise<CustomField> {
+  return call<CustomField>(`/api/v1/custom-fields/${encodeURIComponent(id)}`, sendJson('PATCH', f));
+}
+
+export function deleteCustomField(id: string): Promise<void> {
+  return send(`/api/v1/custom-fields/${encodeURIComponent(id)}`, 'DELETE');
+}
+
+export function downloadLedgerExport(): Promise<void> {
+  return download('/api/v1/export/ledger', 'census-ledger.json');
+}
+
+export interface Build {
+  version: string;
+  commit: string;
+  schema: number | null;
+}
+
+export function getBuild(): Promise<Build> {
+  return call<Build>('/api/v1/about/build');
 }

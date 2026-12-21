@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Whether places read in English or in the local language (ADR-015). One choice for the whole
-// WebUI, made on the Sites tree and remembered in this browser; a place with no local name reads
-// in English either way.
+// WebUI, made on the Sites tree or in Preferences. It is kept with the signed-in user (ADR-022)
+// and in this browser; a place with no local name reads in English either way.
 
 import { useSyncExternalStore } from 'react';
 
@@ -43,6 +43,11 @@ function snapshot(): NameMode {
 function subscribe(l: () => void): () => void {
   listeners.add(l);
   return () => listeners.delete(l);
+}
+
+/** Calls `l` with each new choice (the session keeps it in the signed-in user's preferences). */
+export function onNameModeChange(l: (mode: NameMode) => void): () => void {
+  return subscribe(() => l(snapshot()));
 }
 
 /** The current choice, re-rendering the caller when it changes. */

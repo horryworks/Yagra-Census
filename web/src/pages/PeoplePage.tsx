@@ -16,9 +16,11 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { saveError } from '../lib/ciForm';
 import { ApiError, addPerson, listPeople, listTeams, updatePerson, type Person, type Team } from '../services/api';
 import './TwoPane.css';
+import { useCan } from '../components/shell/sessionContext';
 
 export function PeoplePage() {
   const { t } = useTranslation();
+  const canEdit = useCan('edit_ledger');
   const [people, setPeople] = useState<Person[] | null>(null);
   const [teams, setTeams] = useState<Team[]>([]);
   const [failed, setFailed] = useState(false);
@@ -52,7 +54,7 @@ export function PeoplePage() {
 
   return (
     <Page layout="list">
-      <PageHeader title={t('nav.people')} actions={addButton} />
+      <PageHeader title={t('nav.people')} actions={canEdit ? addButton : undefined} />
       <DataTable
         id="people"
         rows={people ?? []}
@@ -62,11 +64,14 @@ export function PeoplePage() {
             key: 'name',
             header: t('people.nameEn'),
             width: 'minmax(180px, 2fr)',
-            cell: (p) => (
-              <button type="button" className="inline-edit" onClick={() => setEditing(p)}>
-                {p.name}
-              </button>
-            ),
+            cell: (p) =>
+              canEdit ? (
+                <button type="button" className="inline-edit" onClick={() => setEditing(p)}>
+                  {p.name}
+                </button>
+              ) : (
+                p.name
+              ),
           },
           {
             key: 'local',

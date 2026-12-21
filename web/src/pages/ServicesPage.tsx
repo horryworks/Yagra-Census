@@ -38,9 +38,11 @@ import {
 import { ServiceModal } from './ServiceModal';
 import './CiDetailPage.css';
 import './TwoPane.css';
+import { useCan } from '../components/shell/sessionContext';
 
 export function ServicesPage() {
   const { t } = useTranslation();
+  const canEdit = useCan('edit_ledger');
   const [params, setParams] = useSearchParams();
   const [services, setServices] = useState<Service[] | null>(null);
   const [teams, setTeams] = useState<Team[]>([]);
@@ -73,11 +75,11 @@ export function ServicesPage() {
   const select = (id: string) => setParams({ tier, id }, { replace: true });
   const reload = () => setAttempt((a) => a + 1);
 
-  const addButton = (
+  const addButton = canEdit ? (
     <Button type="button" variant="primary" onClick={() => setModal('add')}>
       {t(`services.add.${tier}`)}
     </Button>
-  );
+  ) : undefined;
 
   let body;
   if (failed) {
@@ -175,6 +177,7 @@ function ServiceDetail({
   onChanged: () => void;
 }) {
   const { t } = useTranslation();
+  const canEdit = useCan('edit_ledger');
   const [error, setError] = useState<string | null>(null);
   const names = new Map(services.map((s) => [s.id, s.name]));
   const below = tierBelow(service.tier);
@@ -195,9 +198,11 @@ function ServiceDetail({
       <Card
         title={service.name}
         actions={
-          <Button type="button" variant="ghost" onClick={onEdit}>
-            {t('actions.edit')}
-          </Button>
+          canEdit && (
+            <Button type="button" variant="ghost" onClick={onEdit}>
+              {t('actions.edit')}
+            </Button>
+          )
         }
       >
         <Facts
@@ -264,9 +269,11 @@ function LinkCard({
   onRemove: (id: string) => void;
 }) {
   const { t } = useTranslation();
+  const canEdit = useCan('edit_ledger');
   const [pick, setPick] = useState('');
   return (
     <Card title={title}>
+      {canEdit && (
       <div className="ci-inline-form">
         <select className="field" aria-label={pickLabel} value={pick} onChange={(e) => setPick(e.target.value)}>
           <option value="">{pickLabel}</option>
@@ -287,19 +294,22 @@ function LinkCard({
           {t('actions.addShort')}
         </Button>
       </div>
+      )}
       {linked.length > 0 && (
         <ChipRow>
           {linked.map((id) => (
             <Chip key={id}>
               <Link to={`/services?tier=${tierOf}&id=${id}`}>{names.get(id) ?? '—'}</Link>
-              <button
-                type="button"
-                className="chip-remove"
-                aria-label={t('services.unlink', { name: names.get(id) ?? '' })}
-                onClick={() => onRemove(id)}
-              >
-                ✕
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  className="chip-remove"
+                  aria-label={t('services.unlink', { name: names.get(id) ?? '' })}
+                  onClick={() => onRemove(id)}
+                >
+                  ✕
+                </button>
+              )}
             </Chip>
           ))}
         </ChipRow>
@@ -310,6 +320,7 @@ function LinkCard({
 
 function Members({ service, onChanged }: { service: Service; onChanged: () => void }) {
   const { t } = useTranslation();
+  const canEdit = useCan('edit_ledger');
   const mode = useNameMode();
   const [members, setMembers] = useState<ServiceMember[] | null>(null);
   const [cis, setCis] = useState<Ci[]>([]);
@@ -350,24 +361,26 @@ function Members({ service, onChanged }: { service: Service; onChanged: () => vo
 
   return (
     <Card title={t('services.members')}>
-      <div className="ci-inline-form">
-        <select
-          className="field"
-          aria-label={t('services.members')}
-          value={pick}
-          onChange={(e) => setPick(e.target.value)}
-        >
-          <option value="">{t('services.pickCi')}</option>
-          {choices.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name} · {t(`kinds.${c.kind}`)}
-            </option>
-          ))}
-        </select>
-        <Button type="button" disabled={!pick} onClick={() => void act(() => addMember(service.id, pick))}>
-          {t('actions.addShort')}
-        </Button>
-      </div>
+      {canEdit && (
+        <div className="ci-inline-form">
+          <select
+            className="field"
+            aria-label={t('services.members')}
+            value={pick}
+            onChange={(e) => setPick(e.target.value)}
+          >
+            <option value="">{t('services.pickCi')}</option>
+            {choices.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} · {t(`kinds.${c.kind}`)}
+              </option>
+            ))}
+          </select>
+          <Button type="button" disabled={!pick} onClick={() => void act(() => addMember(service.id, pick))}>
+            {t('actions.addShort')}
+          </Button>
+        </div>
+      )}
       {error && (
         <p className="form-error" role="alert">
           {error}
@@ -394,11 +407,12 @@ function Members({ service, onChanged }: { service: Service; onChanged: () => vo
             key: 'remove',
             header: '',
             width: '110px',
-            cell: (m) => (
-              <Button type="button" variant="ghost" onClick={() => void act(() => removeMember(service.id, m.id))}>
-                {t('actions.remove')}
-              </Button>
-            ),
+            cell: (m) =>
+              canEdit && (
+                <Button type="button" variant="ghost" onClick={() => void act(() => removeMember(service.id, m.id))}>
+                  {t('actions.remove')}
+                </Button>
+              ),
           },
         ]}
         empty={members === null ? null : <EmptyState text={t('services.noMembers')} />}

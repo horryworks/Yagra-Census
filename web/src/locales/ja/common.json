@@ -44,7 +44,9 @@
     "contracts": "契約とライセンス",
     "contractsDesc": "契約と、それで使えるもの",
     "renewals": "契約の更新",
-    "renewalsDesc": "近く終わるものと、その判断"
+    "renewalsDesc": "近く終わるものと、その判断",
+    "settings": "設定",
+    "settingsDesc": "Census そのものの設定"
   },
   "actions": {
     "add": "+ 登録",
@@ -117,7 +119,16 @@
     "tier_takes_no_members": "業務サービスには構成アイテムを直接付けません。支えているアプリを通してつながります。",
     "place_is_observed": "この場所は観測元から入るので、ここでは変えられません。",
     "already_running": "この観測元はいま読み込み中です。",
-    "owned_by_source": "取り込み元が入れている値です。取り込み元の側で直してください。"
+    "owned_by_source": "取り込み元が入れている値です。取り込み元の側で直してください。",
+    "sources_paused": "取り込み元は 設定 › 外への接続 で止めてあります。",
+    "last_admin": "サインインできる管理者が 1 人は必要です。",
+    "password_too_short": "12 文字以上にしてください。",
+    "wrong_password": "今のパスワードが違います。",
+    "token_still_active": "先にトークンを取り消してください。",
+    "field_in_use": "先にすべての項目からこの欄の値を消してください。",
+    "unknown_field": "この欄はここでは受け付けません。",
+    "invalid_url": "https のアドレスを入れてください。",
+    "forbidden": "この役割ではできません。"
   },
   "shell": {
     "breadcrumb": "パンくずリスト",
@@ -561,5 +572,356 @@
     "decisionFor": "{{name}} の判断",
     "empty_one": "{{count}} か月以内に終わるものはありません。",
     "empty_other": "{{count}} か月以内に終わるものはありません。"
+  },
+  "roles": {
+    "admin": "管理者",
+    "editor": "編集者",
+    "finance": "経理",
+    "viewer": "閲覧者"
+  },
+  "privileges": {
+    "read": "台帳を見る",
+    "edit_ledger": "台帳を編集する",
+    "decide_review": "確認待ちを決める",
+    "edit_contracts": "契約とライセンスを編集する",
+    "see_amounts": "金額と費用を見る",
+    "manage_sources": "取り込み元を管理する",
+    "manage_settings": "設定を変える",
+    "manage_access": "利用者・サインイン・トークンを管理する",
+    "read_audit": "監査ログを見る"
+  },
+  "signin": {
+    "title": "サインイン",
+    "sso": "組織のアカウントでサインイン",
+    "or": "または",
+    "username": "ユーザー名",
+    "password": "パスワード",
+    "submit": "サインイン",
+    "refused": "ユーザー名かパスワードが違うか、このアカウントはサインインできません。",
+    "tooMany": "試行が多すぎます。少し待ってからもう一度試してください。",
+    "idpDown": "組織のサインインが応答しません。",
+    "finishing": "サインインしています…",
+    "again": "サインインに戻る"
+  },
+  "account": {
+    "label": "あなたのアカウント",
+    "language": "言語",
+    "theme": "テーマ",
+    "themes": {
+      "system": "システムに合わせる",
+      "light": "ライト",
+      "dark": "ダーク"
+    },
+    "placeNames": "場所の名前",
+    "changePassword": "パスワードを変える",
+    "currentPassword": "今のパスワード",
+    "newPassword": "新しいパスワード",
+    "passwordRule": "12 文字以上",
+    "signOut": "サインアウト"
+  },
+  "settings": {
+    "groups": {
+      "system": "システム",
+      "access": "アクセス"
+    },
+    "pages": {
+      "health": {
+        "label": "Census の状態",
+        "desc": "データベース・予定の処理・保存量"
+      },
+      "intake": {
+        "label": "取り込みの既定",
+        "desc": "見えなくなった項目を撤去候補にする日数と、古いとみなす日数"
+      },
+      "fields": {
+        "label": "項目とタグ",
+        "desc": "構成アイテムに足す独自の項目"
+      },
+      "outbound": {
+        "label": "外への接続",
+        "desc": "Census が開くすべての接続と、プロキシ"
+      },
+      "export": {
+        "label": "書き出し",
+        "desc": "台帳を丸ごと 1 つのファイルに"
+      },
+      "about": {
+        "label": "Census について",
+        "desc": "版・ライセンス・同梱のデータ"
+      },
+      "users": {
+        "label": "利用者",
+        "desc": "サインインできる人と、その役割"
+      },
+      "roles": {
+        "label": "役割と権限",
+        "desc": "役割ごとにできること"
+      },
+      "authentication": {
+        "label": "認証",
+        "desc": "シングルサインオン・ローカルのパスワード・セッション"
+      },
+      "api-tokens": {
+        "label": "API トークン",
+        "desc": "スクリプトやほかのツールのためのトークン"
+      },
+      "audit": {
+        "label": "監査ログ",
+        "desc": "すべての変更と、誰がどの経路で行ったか"
+      }
+    },
+    "viewOnly": "閲覧のみ",
+    "closed": "この役割ではこのページを開けません。",
+    "saved": "保存しました",
+    "never": "なし",
+    "days": "日",
+    "actions": "操作",
+    "health": {
+      "status": "状態",
+      "database": "データベース",
+      "connected": "接続中",
+      "scheduler": "予定の処理",
+      "running": "動作中",
+      "starting": "起動中",
+      "sources": "有効 {{active}} · 失敗 {{failing}}",
+      "open_one": "{{count}} 件",
+      "open_other": "{{count}} 件",
+      "upSince": "起動",
+      "jobs": "裏で動く処理",
+      "job": "処理",
+      "runs": "間隔",
+      "lastRun": "前回",
+      "result": "結果",
+      "jobNames": {
+        "intake": "取り込み元を読む",
+        "retire_sweep": "撤去候補の見直し"
+      },
+      "jobRuns": {
+        "intake": "取り込み元ごと",
+        "retire_sweep": "1 時間ごと"
+      },
+      "runResult": {
+        "ok": "成功",
+        "failed": "失敗",
+        "running": "実行中"
+      },
+      "candidates_one": "新しい候補 {{count}} 件",
+      "candidates_other": "新しい候補 {{count}} 件",
+      "storage": "保存量",
+      "data": "データ",
+      "rows": "行数",
+      "size": "大きさ",
+      "tables": {
+        "config_items": "構成アイテム",
+        "observations": "観測",
+        "places": "拠点と場所",
+        "prefixes": "Prefix",
+        "ip_addresses": "IP アドレス",
+        "contracts": "契約",
+        "audit_log": "監査ログ",
+        "source_runs": "取り込みの履歴"
+      }
+    },
+    "intake": {
+      "retire": "撤去候補にするまで",
+      "notSeenFor": "見えない日数",
+      "candidatesNow": "今の候補",
+      "daysFor": "{{kind}} の日数",
+      "freshness": "鮮度",
+      "staleAfter": "古いとみなす",
+      "daysNotSeen": "日見えないとき"
+    },
+    "fields": {
+      "custom": "独自の項目",
+      "add": "+ 項目",
+      "new": "新しい項目",
+      "edit": "項目を編集",
+      "none": "独自の項目はまだありません。",
+      "label": "項目",
+      "key": "キー",
+      "keyRule": "英小文字・数字・_ で、英字から始める",
+      "format": "形式",
+      "formats": {
+        "text": "文字",
+        "number": "数値",
+        "date": "日付",
+        "list": "一覧から選ぶ"
+      },
+      "choices": "選択肢",
+      "choicesPlaceholder": "1 行に 1 つ",
+      "choiceCount_one": "選択肢 {{count}} 個",
+      "choiceCount_other": "選択肢 {{count}} 個",
+      "appliesTo": "対象",
+      "allKinds": "すべての種類",
+      "inUse": "入っている数"
+    },
+    "outbound": {
+      "destinations": "接続先",
+      "allowSources": "取り込み元の接続を許す",
+      "destination": "接続先",
+      "usedBy": "使っている所",
+      "route": "経路",
+      "routes": {
+        "direct": "直接",
+        "proxy": "プロキシ"
+      },
+      "last": "最後の接続",
+      "paused": "停止中",
+      "failed": "失敗",
+      "source": "取り込み元 · {{name}}",
+      "signIn": "サインイン · OIDC",
+      "none": "Census はまだどこにも接続していません。",
+      "proxy": "プロキシ",
+      "httpsProxy": "HTTPS プロキシ",
+      "fromEnvironment": "環境変数から（HTTPS_PROXY）",
+      "direct": "直接つなぐ先"
+    },
+    "export": {
+      "title": "書き出し",
+      "ledger": "台帳すべて",
+      "ledgerFormat": "JSON・秘密の値は含まない",
+      "download": "ダウンロード"
+    },
+    "about": {
+      "product": "Census",
+      "commit": "ビルド元",
+      "schema": "データベースの版",
+      "licence": "ライセンス",
+      "data": "同梱のデータ"
+    },
+    "users": {
+      "add": "+ 利用者",
+      "new": "新しい利用者",
+      "name": "名前",
+      "username": "ユーザー名",
+      "email": "メール",
+      "role": "役割",
+      "roleFor": "{{name}} の役割",
+      "password": "パスワード",
+      "person": "台帳の人",
+      "signsInWith": "サインインの方法",
+      "auth": {
+        "local": "パスワード",
+        "oidc": "SSO"
+      },
+      "lastSignIn": "最後のサインイン",
+      "disabled": "無効",
+      "disable": "無効にする",
+      "enable": "有効にする",
+      "resetPassword": "パスワードを再設定",
+      "resetFor": "{{name}} のパスワードを再設定",
+      "resetSignsOut": "この人はすべての場所でサインアウトされます。",
+      "taken": "そのユーザー名は使われています。"
+    },
+    "roles": {
+      "privilege": "権限",
+      "yes": "あり",
+      "no": "なし"
+    },
+    "auth": {
+      "sso": "シングルサインオン（OIDC）",
+      "ssoOn": "使う",
+      "issuer": "発行元",
+      "clientId": "クライアント ID",
+      "clientSecret": "クライアントシークレット",
+      "secretSaved": "保存済み · 入力すると置き換え",
+      "redirect": "リダイレクト URI",
+      "groupsClaim": "グループのクレーム",
+      "group": "IdP のグループ",
+      "everyoneElse": "それ以外のサインインした人",
+      "noAccess": "入れない",
+      "addGroup": "+ グループ",
+      "local": "ローカルのアカウント",
+      "localOn": "ローカルのパスワードを許す",
+      "adminsStill": "管理者はパスワードでもサインインできます。",
+      "sessions": "セッション",
+      "signOutAfter": "サインアウトまで",
+      "hoursIdle": "時間操作なし",
+      "bad": {
+        "oidc_issuer": "発行元の https のアドレスを入れてください。",
+        "oidc_redirect_uri": "/sign-in/callback で終わる https のアドレスを入れてください。",
+        "oidc_client_id": "クライアント ID を入れてください。",
+        "oidc_groups_claim": "グループが入るクレームを入れてください。",
+        "oidc_role_map": "グループは 1 つずつ、空にしないでください。",
+        "idle_hours": "1〜24 を入れてください。"
+      }
+    },
+    "tokens": {
+      "add": "+ トークン",
+      "new": "新しい API トークン",
+      "create": "作る",
+      "name": "名前",
+      "namePlaceholder": "使うもの（例：Yagra）",
+      "can": "できること",
+      "access": {
+        "read": "読むだけ",
+        "write": "台帳の読み書き"
+      },
+      "owner": "持ち主",
+      "lastUsed": "最後に使った",
+      "expires": "期限",
+      "never": "なし",
+      "revoked": "取り消し済み",
+      "expired": "期限切れ",
+      "revoke": "取り消す",
+      "revokeTitle": "{{name}} を取り消しますか？",
+      "revokeWarning": "このトークンを使っているものは、すぐに動かなくなります。",
+      "madeTitle": "{{name}} を作りました",
+      "onlyOnce": "トークンが表示されるのはこの 1 回だけです。",
+      "copy": "コピー",
+      "done": "閉じる",
+      "none": "API トークンはまだありません。"
+    },
+    "audit": {
+      "search": "誰が・何を で探す",
+      "action": "操作",
+      "allActions": "すべての操作",
+      "actions": {
+        "create": "作成",
+        "update": "変更",
+        "delete": "削除",
+        "sign_in": "サインイン",
+        "revoke": "取り消し"
+      },
+      "range": "期間",
+      "ranges": {
+        "24h": "24 時間",
+        "7d": "7 日",
+        "30d": "30 日",
+        "all": "すべて"
+      },
+      "exportCsv": "CSV で書き出す",
+      "time": "時刻",
+      "who": "誰が",
+      "via": "経路",
+      "vias": {
+        "webui": "WebUI",
+        "api_token": "API トークン",
+        "intake": "取り込み",
+        "system": "システム"
+      },
+      "what": "対象",
+      "entities": {
+        "config_item": "構成アイテム",
+        "place": "場所",
+        "place_alias": "拠点の別名",
+        "rack": "ラック",
+        "team": "チーム",
+        "person": "人",
+        "party": "取引先",
+        "service": "サービス",
+        "source": "取り込み元",
+        "prefix": "Prefix",
+        "ip_address": "IP アドレス",
+        "contract": "契約",
+        "user": "利用者",
+        "api_token": "API トークン",
+        "setting": "設定",
+        "custom_field": "独自の項目",
+        "service_member": "サービスの所属",
+        "team_member": "チームの所属"
+      },
+      "none": "この期間には何もありません。"
+    }
   }
 }

@@ -31,9 +31,11 @@ import {
 } from '../services/api';
 import './CiDetailPage.css';
 import './TwoPane.css';
+import { useCan } from '../components/shell/sessionContext';
 
 export function TeamsPage() {
   const { t } = useTranslation();
+  const canEdit = useCan('edit_ledger');
   const [params, setParams] = useSearchParams();
   const [teams, setTeams] = useState<Team[] | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
@@ -82,7 +84,7 @@ export function TeamsPage() {
       />
     );
   } else if (teams && teams.length === 0) {
-    body = <EmptyState text={t('teams.none')} action={addButton} />;
+    body = <EmptyState text={t('teams.none')} action={canEdit ? addButton : undefined} />;
   } else if (teams) {
     body = (
       <SplitPane
@@ -124,7 +126,7 @@ export function TeamsPage() {
 
   return (
     <Page layout="sections">
-      <PageHeader title={t('nav.teams')} actions={teams && teams.length > 0 && addButton} />
+      <PageHeader title={t('nav.teams')} actions={canEdit && teams && teams.length > 0 && addButton} />
       {body}
       {modal && (
         <TeamModal
@@ -153,6 +155,7 @@ function TeamDetail({
   onChanged: () => void;
 }) {
   const { t } = useTranslation();
+  const canEdit = useCan('edit_ledger');
   const mode = useNameMode();
   const [pick, setPick] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -176,9 +179,11 @@ function TeamDetail({
       <Card
         title={team.name}
         actions={
-          <Button type="button" variant="ghost" onClick={onEdit}>
-            {t('actions.edit')}
-          </Button>
+          canEdit && (
+            <Button type="button" variant="ghost" onClick={onEdit}>
+              {t('actions.edit')}
+            </Button>
+          )
         }
       >
         <Facts
@@ -193,7 +198,7 @@ function TeamDetail({
         />
       </Card>
       <Card title={t('teams.members')}>
-        {people.length === 0 ? (
+        {!canEdit ? null : people.length === 0 ? (
           <Link to="/people">{t('people.add')}</Link>
         ) : (
           <div className="ci-inline-form">
@@ -231,11 +236,12 @@ function TeamDetail({
               key: 'remove',
               header: '',
               width: '96px',
-              cell: (p) => (
-                <Button type="button" variant="ghost" onClick={() => void act(() => removeTeamMember(team.id, p.id))}>
-                  {t('actions.remove')}
-                </Button>
-              ),
+              cell: (p) =>
+                canEdit && (
+                  <Button type="button" variant="ghost" onClick={() => void act(() => removeTeamMember(team.id, p.id))}>
+                    {t('actions.remove')}
+                  </Button>
+                ),
             },
           ]}
           empty={<EmptyState text={t('teams.noMembers')} />}

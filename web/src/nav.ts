@@ -3,6 +3,8 @@
 // `PageHeader` takes the line under a screen's title from the same entry, so the two cannot
 // drift (Yagra ADR-200). Only screens that exist are listed (ADR-011).
 
+import { SETTINGS_PAGES } from './settingsNav';
+
 export interface NavItem {
   path: string;
   labelKey: string;
@@ -43,7 +45,17 @@ export const NAV: readonly NavGroup[] = [
   },
 ];
 
-const ALL: readonly NavItem[] = NAV.flatMap((g) => g.items);
+/** The settings link at the foot of the menu (ADR-022); its pages are in `settingsNav.ts`. */
+export const SETTINGS_ITEM: NavItem = {
+  path: '/settings',
+  labelKey: 'nav.settings',
+  descKey: 'nav.settingsDesc',
+};
+
+const ALL: readonly NavItem[] = [
+  ...NAV.flatMap((g) => g.items),
+  ...SETTINGS_PAGES.map((p) => ({ path: p.path, labelKey: p.labelKey, descKey: p.descKey })),
+];
 
 /** The screen the nav names at exactly this path. A drill-down under it (`/cis/<id>`) is not
  *  that screen, and takes no description from it. */

@@ -4,12 +4,14 @@
 //! running core instead (the container HEALTHCHECK).
 
 mod api;
+mod auth;
 mod config;
 mod domain;
 mod geo;
 mod healthcheck;
 mod intake;
 mod net;
+mod settings;
 
 use anyhow::Context;
 use sqlx::postgres::PgPoolOptions;
@@ -39,8 +41,11 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("applying migrations")?;
 
+    auth::ensure_first_admin(&pool)
+        .await
+        .context("creating the first account")?;
     tokio::spawn(intake::schedule(pool.clone()));
-    let app = api::router(api::AppState { pool });
+    let app = api::router(api::AppState::new(pool));
     let listener = tokio::net::TcpListener::bind(cfg.api_addr)
         .await
         .with_context(|| format!("binding {}", cfg.api_addr))?;

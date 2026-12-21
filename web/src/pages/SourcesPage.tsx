@@ -26,6 +26,7 @@ import {
   type Source,
   type SourceRun,
 } from '../services/api';
+import { useCan } from '../components/shell/sessionContext';
 
 const ADAPTERS = ['yagra', 'netbox', 'meraki'] as const;
 /** What each tool's address looks like, as a hint in the empty field. */
@@ -39,6 +40,7 @@ const POLL_MS = 2000;
 
 export function SourcesPage() {
   const { t } = useTranslation();
+  const canEdit = useCan('manage_sources');
   const [rows, setRows] = useState<Source[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -83,9 +85,11 @@ export function SourcesPage() {
       <PageHeader
         title={t('nav.sources')}
         actions={
-          <Button type="button" variant="primary" onClick={() => setEditing('new')}>
-            {t('sources.add')}
-          </Button>
+          canEdit && (
+            <Button type="button" variant="primary" onClick={() => setEditing('new')}>
+              {t('sources.add')}
+            </Button>
+          )
         }
       />
       {failed && (
@@ -122,6 +126,7 @@ export function SourcesPage() {
 
 function SourceCard({ source: s, onRun, onEdit }: { source: Source; onRun: () => void; onEdit: () => void }) {
   const { t, i18n } = useTranslation();
+  const canEdit = useCan('manage_sources');
   const when = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' });
   const pull = s.delivery === 'pull';
   const running = s.last_run?.status === 'running';
@@ -159,7 +164,8 @@ function SourceCard({ source: s, onRun, onEdit }: { source: Source; onRun: () =>
     <Card
       title={s.name}
       actions={
-        pull && (
+        pull &&
+        canEdit && (
           <>
             <Button type="button" variant="ghost" onClick={onEdit}>
               {t('actions.edit')}

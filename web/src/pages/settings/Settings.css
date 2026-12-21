@@ -1,0 +1,121 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Settings (ADR-022): its sub-menu with group headings beside the page. */
+
+.settings-nav {
+  flex: 0 0 200px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+}
+
+.settings-nav-group {
+  padding: var(--space-3) var(--space-2) var(--space-1);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
+  color: var(--text-tertiary);
+}
+
+.settings-nav-group:first-child {
+  padding-top: 0;
+}
+
+.settings-nav a.subnav-item {
+  text-decoration: none;
+}
+
+/* A card's Save row: the result of the last save, then the button. */
+.settings-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+.settings-saved {
+  font-size: var(--font-sm);
+  color: var(--status-ok);
+}
+
+.settings-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.settings-table th {
+  text-align: left;
+  font-size: var(--font-xs);
+  font-weight: var(--weight-medium);
+  color: var(--text-tertiary);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: var(--border-width) solid var(--border-color);
+}
+
+.settings-table td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: var(--border-width) solid var(--border-color);
+  vertical-align: middle;
+}
+
+.settings-table tr:last-child td {
+  border-bottom: none;
+}
+
+.settings-table .num {
+  text-align: right;
+}
+
+.settings-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 28px;
+}
+
+.settings-days {
+  width: 80px;
+  text-align: right;
+}
+
+.settings-secret {
+  font-family: var(--font-family);
+  font-size: var(--font-sm);
+  overflow-wrap: anywhere;
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-tertiary);
+  border-radius: var(--radius);
+}
+
+.yes {
+  color: var(--status-ok);
+  font-weight: var(--weight-medium);
+}
+
+/* A group of checkboxes under one label, without the browser's frame. */
+fieldset.ui-field {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+/* The audit log's filters: the search takes the room, the rest keep their width. */
+.settings-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.settings-toolbar input[type='search'] {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.settings-toolbar .btn {
+  white-space: nowrap;
+}
+
+.settings-toolbar select {
+  width: auto;
+  flex: 0 0 auto;
+}

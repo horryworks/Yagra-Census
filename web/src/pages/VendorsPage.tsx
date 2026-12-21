@@ -12,9 +12,11 @@ import { saveError } from '../lib/ciForm';
 import { addParty, listParties, updateParty, type Party } from '../services/api';
 import { AddByName } from './PlacesPage';
 import './TwoPane.css';
+import { useCan } from '../components/shell/sessionContext';
 
 export function VendorsPage() {
   const { t } = useTranslation();
+  const canEdit = useCan('edit_ledger');
   const [rows, setRows] = useState<Party[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -28,14 +30,16 @@ export function VendorsPage() {
   return (
     <Page layout="list">
       <PageHeader title={t('nav.vendors')} />
-      <AddByName
-        label={t('vendors.name')}
-        button={t('vendors.add')}
-        onAdd={async (name) => {
-          await addParty({ name });
-          reload();
-        }}
-      />
+      {canEdit && (
+        <AddByName
+          label={t('vendors.name')}
+          button={t('vendors.add')}
+          onAdd={async (name) => {
+            await addParty({ name });
+            reload();
+          }}
+        />
+      )}
       {error && (
         <p className="form-error" role="alert">
           {error}
@@ -97,9 +101,11 @@ function Rename({
   onSave: (v: string) => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const canEdit = useCan('edit_ledger');
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState<string | null>(null);
+  if (!canEdit) return value ? <>{value}</> : <span className="muted">—</span>;
   if (!editing) {
     return (
       <button

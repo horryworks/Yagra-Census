@@ -1,0 +1,370 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Sign-in through the organisation's IdP: OIDC authorization code with PKCE (ADR-022, the shape
+//! of Yagra's `yagra-auth/src/oidc.rs`). The browser is sent to the IdP; the IdP sends it back to
+//! the WebUI with `code` and `state`, which the WebUI posts to `/session/oidc/callback`.
+//!
+//! The state, nonce and PKCE verifier stay in memory for ten minutes and are used once. HTTP
+//! redirects are not followed (openidconnect asks for that, against SSRF through a redirect).
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use openidconnect::core::{
+    CoreAuthDisplay, CoreAuthPrompt, CoreErrorResponseType, CoreGenderClaim, CoreJsonWebKey,
+    CoreJweContentEncryptionAlgorithm, CoreJwsSigningAlgorithm, CoreProviderMetadata,
+    CoreResponseType, CoreRevocableToken, CoreRevocationErrorResponse,
+    CoreTokenIntrospectionResponse, CoreTokenType,
+};
+use openidconnect::{
+    AdditionalClaims, AuthenticationFlow, AuthorizationCode, Client, ClientId, ClientSecret,
+    CsrfToken, EmptyExtraTokenFields, EndpointNotSet, IdTokenFields, IssuerUrl, Nonce,
+    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope, StandardErrorResponse,
+    StandardTokenResponse,
+};
+use serde::{Deserialize, Serialize};
+
+use super::Role;
+
+const FLIGHT_TTL: Duration = Duration::from_secs(600);
+
+/// The non-standard claims of an ID token, so the configured groups claim survives.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub(crate) struct GroupsClaims {
+    #[serde(flatten)]
+    extra: HashMap<String, serde_json::Value>,
+}
+impl AdditionalClaims for GroupsClaims {}
+
+impl GroupsClaims {
+    fn groups(&self, claim: &str) -> Vec<String> {
+        match self.extra.get(claim) {
+            Some(serde_json::Value::Array(items)) => items
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect(),
+            Some(serde_json::Value::String(s)) => vec![s.clone()],
+            _ => Vec::new(),
+        }
+    }
+
+    /// The groups exist but were left out of the token (Entra's `hasgroups`, or a distributed
+    /// claim): falling back to the default role would be a guess, so the sign-in is refused.
+    fn groups_left_out(&self, claim: &str) -> bool {
+        if matches!(
+            self.extra.get(claim),
+            Some(serde_json::Value::Array(_) | serde_json::Value::String(_))
+        ) {
+            return false;
+        }
+        let named = self
+            .extra
+            .get("_claim_names")
+            .and_then(serde_json::Value::as_object)
+            .is_some_and(|n| n.contains_key(claim));
+        let has_groups = claim == "groups"
+            && self
+                .extra
+                .get("hasgroups")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
+        named || has_groups
+    }
+}
+
+type GroupsIdTokenFields = IdTokenFields<
+    GroupsClaims,
+    EmptyExtraTokenFields,
+    CoreGenderClaim,
+    CoreJweContentEncryptionAlgorithm,
+    CoreJwsSigningAlgorithm,
+>;
+type GroupsTokenResponse = StandardTokenResponse<GroupsIdTokenFields, CoreTokenType>;
+type GroupsClient<
+    HasAuthUrl = EndpointNotSet,
+    HasDeviceAuthUrl = EndpointNotSet,
+    HasIntrospectionUrl = EndpointNotSet,
+    HasRevocationUrl = EndpointNotSet,
+    HasTokenUrl = EndpointNotSet,
+    HasUserInfoUrl = EndpointNotSet,
+> = Client<
+    GroupsClaims,
+    CoreAuthDisplay,
+    CoreGenderClaim,
+    CoreJweContentEncryptionAlgorithm,
+    CoreJsonWebKey,
+    CoreAuthPrompt,
+    StandardErrorResponse<CoreErrorResponseType>,
+    GroupsTokenResponse,
+    CoreTokenIntrospectionResponse,
+    CoreRevocableToken,
+    CoreRevocationErrorResponse,
+    HasAuthUrl,
+    HasDeviceAuthUrl,
+    HasIntrospectionUrl,
+    HasRevocationUrl,
+    HasTokenUrl,
+    HasUserInfoUrl,
+>;
+
+/// One IdP group and the role it gives.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct RoleMapping {
+    pub(crate) group: String,
+    pub(crate) role: Role,
+}
+
+/// What a sign-in needs from the Authentication settings.
+#[derive(Debug, Clone)]
+pub(crate) struct Provider {
+    pub(crate) issuer: String,
+    pub(crate) client_id: String,
+    pub(crate) client_secret: String,
+    pub(crate) redirect_uri: String,
+    pub(crate) scopes: Vec<String>,
+    pub(crate) groups_claim: String,
+    pub(crate) role_map: Vec<RoleMapping>,
+    /// The role of someone in no mapped group; `None` keeps them out.
+    pub(crate) default_role: Option<Role>,
+    /// The proxy every outbound connection takes (Settings › Outbound connections).
+    pub(crate) outbound: crate::settings::OutboundSettings,
+}
+
+/// The strongest role among the groups, else the default.
+pub(crate) fn resolve_role(
+    groups: &[String],
+    map: &[RoleMapping],
+    default_role: Option<Role>,
+) -> Option<Role> {
+    map.iter()
+        .filter(|m| groups.contains(&m.group))
+        .map(|m| m.role)
+        .max()
+        .or(default_role)
+}
+
+struct Pending {
+    nonce: Nonce,
+    verifier: PkceCodeVerifier,
+    issuer: String,
+    created: Instant,
+}
+
+/// The sign-ins between "sent to the IdP" and "came back".
+#[derive(Default)]
+pub(crate) struct Flights {
+    inner: Mutex<HashMap<String, Pending>>,
+}
+
+impl Flights {
+    fn insert(&self, state: String, p: Pending) {
+        let mut map = self.inner.lock().expect("oidc flights mutex");
+        let now = Instant::now();
+        map.retain(|_, v| now.duration_since(v.created) < FLIGHT_TTL);
+        map.insert(state, p);
+    }
+
+    fn take(&self, state: &str) -> Option<Pending> {
+        let p = self
+            .inner
+            .lock()
+            .expect("oidc flights mutex")
+            .remove(state)?;
+        (p.created.elapsed() < FLIGHT_TTL).then_some(p)
+    }
+}
+
+/// Who the IdP says signed in.
+#[derive(Debug)]
+pub(crate) struct Identity {
+    pub(crate) issuer: String,
+    pub(crate) subject: String,
+    pub(crate) username: String,
+    pub(crate) display_name: String,
+    pub(crate) email: Option<String>,
+    pub(crate) role: Role,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum OidcError {
+    /// No group maps to a role and there is no default role.
+    #[error("no role for this account")]
+    NoRole,
+    #[error("the IdP left the groups out of the token")]
+    GroupsLeftOut,
+    #[error(transparent)]
+    Other(#[from] anyhow::Error),
+}
+
+fn http_client(p: &Provider) -> anyhow::Result<reqwest::Client> {
+    p.outbound
+        .apply(reqwest::Client::builder())
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| anyhow::anyhow!("building the OIDC client: {e}"))
+}
+
+async fn client_for(
+    p: &Provider,
+    http: &reqwest::Client,
+) -> anyhow::Result<
+    GroupsClient<
+        openidconnect::EndpointSet,
+        EndpointNotSet,
+        EndpointNotSet,
+        EndpointNotSet,
+        openidconnect::EndpointMaybeSet,
+        openidconnect::EndpointMaybeSet,
+    >,
+> {
+    let metadata =
+        CoreProviderMetadata::discover_async(IssuerUrl::new(p.issuer.clone())?, http).await?;
+    Ok(GroupsClient::from_provider_metadata(
+        metadata,
+        ClientId::new(p.client_id.clone()),
+        Some(ClientSecret::new(p.client_secret.clone())),
+    )
+    .set_redirect_uri(RedirectUrl::new(p.redirect_uri.clone())?))
+}
+
+/// The IdP's sign-in URL for a new attempt.
+pub(crate) async fn begin(p: &Provider, flights: &Flights) -> anyhow::Result<String> {
+    let http = http_client(p)?;
+    let client = client_for(p, &http).await?;
+    let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
+    let mut req = client
+        .authorize_url(
+            AuthenticationFlow::<CoreResponseType>::AuthorizationCode,
+            CsrfToken::new_random,
+            Nonce::new_random,
+        )
+        .set_pkce_challenge(challenge);
+    for s in &p.scopes {
+        req = req.add_scope(Scope::new(s.clone()));
+    }
+    let (url, state, nonce) = req.url();
+    flights.insert(
+        state.secret().clone(),
+        Pending {
+            nonce,
+            verifier,
+            issuer: p.issuer.clone(),
+            created: Instant::now(),
+        },
+    );
+    Ok(url.to_string())
+}
+
+/// Finishes an attempt: checks `state`, trades `code` for an ID token (signature, issuer,
+/// audience, expiry and nonce are checked by the crate) and decides the role.
+pub(crate) async fn complete(
+    p: &Provider,
+    flights: &Flights,
+    code: &str,
+    state: &str,
+) -> Result<Identity, OidcError> {
+    let pending = flights
+        .take(state)
+        .ok_or_else(|| anyhow::anyhow!("unknown or expired sign-in state"))?;
+    if pending.issuer != p.issuer {
+        return Err(anyhow::anyhow!("the sign-in began with another issuer").into());
+    }
+    let http = http_client(p)?;
+    let client = client_for(p, &http).await?;
+    let response = client
+        .exchange_code(AuthorizationCode::new(code.to_owned()))
+        .map_err(anyhow::Error::from)?
+        .set_pkce_verifier(pending.verifier)
+        .request_async(&http)
+        .await
+        .map_err(|e| anyhow::anyhow!("code exchange: {e}"))?;
+    let id_token = response
+        .extra_fields()
+        .id_token()
+        .ok_or_else(|| anyhow::anyhow!("the IdP returned no ID token"))?;
+    let claims = id_token
+        .claims(&client.id_token_verifier(), &pending.nonce)
+        .map_err(|e| anyhow::anyhow!("ID token: {e}"))?;
+    let extra = claims.additional_claims();
+    if extra.groups_left_out(&p.groups_claim) {
+        return Err(OidcError::GroupsLeftOut);
+    }
+    let role = resolve_role(&extra.groups(&p.groups_claim), &p.role_map, p.default_role)
+        .ok_or(OidcError::NoRole)?;
+    let subject = claims.subject().as_str().to_owned();
+    let email = claims.email().map(|e| e.as_str().to_owned());
+    let username = claims
+        .preferred_username()
+        .map(|u| u.as_str().to_owned())
+        .or_else(|| email.clone())
+        .unwrap_or_else(|| subject.clone());
+    let display_name = claims
+        .name()
+        .and_then(|n| n.get(None))
+        .map(|n| n.as_str().to_owned())
+        .unwrap_or_else(|| username.clone());
+    Ok(Identity {
+        issuer: p.issuer.clone(),
+        subject,
+        username,
+        display_name,
+        email,
+        role,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn map() -> Vec<RoleMapping> {
+        vec![
+            RoleMapping {
+                group: "it-staff".into(),
+                role: Role::Editor,
+            },
+            RoleMapping {
+                group: "census-admins".into(),
+                role: Role::Admin,
+            },
+            RoleMapping {
+                group: "finance".into(),
+                role: Role::Finance,
+            },
+        ]
+    }
+
+    #[test]
+    fn the_strongest_group_wins_and_no_group_takes_the_default() {
+        let g = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            resolve_role(&g(&["finance", "census-admins"]), &map(), None),
+            Some(Role::Admin)
+        );
+        assert_eq!(
+            resolve_role(&g(&["finance", "it-staff"]), &map(), None),
+            Some(Role::Editor)
+        );
+        assert_eq!(resolve_role(&g(&["sales"]), &map(), None), None);
+        assert_eq!(
+            resolve_role(&g(&[]), &map(), Some(Role::Viewer)),
+            Some(Role::Viewer)
+        );
+    }
+
+    #[test]
+    fn groups_left_out_of_the_token_are_told_apart_from_no_groups() {
+        let c = |v: serde_json::Value| GroupsClaims {
+            extra: serde_json::from_value(v).unwrap(),
+        };
+        assert!(c(serde_json::json!({"hasgroups": true})).groups_left_out("groups"));
+        assert!(
+            c(serde_json::json!({"_claim_names": {"groups": "src1"}})).groups_left_out("groups")
+        );
+        assert!(!c(serde_json::json!({"groups": []})).groups_left_out("groups"));
+        assert!(!c(serde_json::json!({})).groups_left_out("groups"));
+        assert!(!c(serde_json::json!({"hasgroups": true})).groups_left_out("roles"));
+    }
+}

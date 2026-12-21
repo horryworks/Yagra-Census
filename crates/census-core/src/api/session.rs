@@ -1,0 +1,470 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Signing in and out, and the signed-in user's own things (ADR-022).
+//!
+//! - `GET /session/options`: which ways of signing in this deployment offers (public).
+//! - `POST /session`: a local password; `DELETE /session`: sign out (public: a bad token just
+//!   signs nothing out).
+//! - `POST /session/oidc/begin` → the IdP's URL; `POST /session/oidc/callback` with `code` and
+//!   `state` → a session (both public).
+//! - `GET /session`: who I am, my privileges and preferences.
+//! - `PATCH /session/preferences`, `PUT /session/password`: mine, from a browser session only.
+//!
+//! Every refusal of a sign-in is the same 401 `invalid_credentials`; why is in the log.
+
+use std::time::Instant;
+
+use axum::{
+    extract::{rejection::JsonRejection, State},
+    http::{header, HeaderMap, StatusCode},
+    routing::{get, patch, post, put},
+    Extension, Json, Router,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use uuid::Uuid;
+
+use super::ledger::{audit_as, body_object, typed};
+use super::{ApiError, AppState};
+use crate::auth::{self, Caller, Privilege, Role};
+use crate::settings::{self, AuthSettings};
+
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/session", get(me).post(sign_in).delete(sign_out))
+        .route("/session/options", get(options))
+        .route("/session/preferences", patch(set_preferences))
+        .route("/session/password", put(change_password))
+        .route("/session/oidc/begin", post(oidc_begin))
+        .route("/session/oidc/callback", post(oidc_callback))
+        .route("/roles", get(roles))
+}
+
+/// A refused sign-in is a 401, not a 422: the WebUI shows it on the sign-in form.
+fn refused() -> axum::response::Response {
+    use axum::response::IntoResponse;
+    (
+        StatusCode::UNAUTHORIZED,
+        Json(json!({ "error": "invalid_credentials" })),
+    )
+        .into_response()
+}
+
+#[derive(Serialize)]
+struct Options {
+    local: bool,
+    sso: bool,
+}
+
+async fn options(State(st): State<AppState>) -> Result<Json<Options>, ApiError> {
+    let a: AuthSettings = settings::load(&st.pool).await?;
+    Ok(Json(Options {
+        local: true,
+        sso: a.oidc.usable(),
+    }))
+}
+
+/// Opens a session for `user_id` and records the sign-in. Returns the token, shown once.
+async fn open_session(
+    st: &AppState,
+    user_id: Uuid,
+    username: &str,
+    method: &str,
+) -> Result<String, ApiError> {
+    let token = auth::new_session_token();
+    let mut tx = st.pool.begin().await?;
+    sqlx::query("INSERT INTO sessions (token_hash, user_id) VALUES ($1, $2)")
+        .bind(auth::token_hash(&token))
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE users SET last_sign_in_at = now() WHERE id = $1")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    audit_as(
+        &mut tx,
+        username,
+        "webui",
+        "user",
+        user_id,
+        "sign_in",
+        None::<&()>,
+        &json!({ "method": method }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(token)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SignIn {
+    username: String,
+    password: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct LocalUser {
+    id: Uuid,
+    username: String,
+    role: String,
+    enabled: bool,
+    auth_source: String,
+    password_hash: Option<String>,
+}
+
+async fn sign_in(
+    State(st): State<AppState>,
+    body: Result<Json<Value>, JsonRejection>,
+) -> Result<axum::response::Response, ApiError> {
+    use axum::response::IntoResponse;
+    let b: SignIn = typed(body_object(body)?, &["username", "password"])?;
+    let name = b.username.trim().to_owned();
+    if let Err(secs) = st.throttle.check(&name, Instant::now()) {
+        return Err(ApiError::TooMany(secs));
+    }
+    let a: AuthSettings = settings::load(&st.pool).await?;
+    let user: Option<LocalUser> = sqlx::query_as(
+        "SELECT id, username, role, enabled, auth_source, password_hash FROM users \
+         WHERE lower(username) = lower($1)",
+    )
+    .bind(&name)
+    .fetch_optional(&st.pool)
+    .await?;
+    // The hash runs whatever the account, so how long the answer takes says nothing.
+    let phc = user
+        .as_ref()
+        .filter(|u| u.auth_source == "local")
+        .and_then(|u| u.password_hash.as_deref());
+    let matched = auth::verify_password(&b.password, phc);
+    let Some(u) = user.filter(|_| matched) else {
+        st.throttle.failed(&name, Instant::now());
+        return Ok(refused());
+    };
+    // With local passwords switched off, an Admin can still sign in: the way back in when the
+    // IdP is down.
+    let allowed = u.enabled && (a.local_enabled || u.role == Role::Admin.as_str());
+    if !allowed {
+        tracing::info!(user = %u.username, "sign-in refused: account disabled or local sign-in off");
+        st.throttle.failed(&name, Instant::now());
+        return Ok(refused());
+    }
+    st.throttle.succeeded(&name);
+    let token = open_session(&st, u.id, &u.username, "password").await?;
+    Ok((StatusCode::OK, Json(json!({ "token": token }))).into_response())
+}
+
+async fn sign_out(State(st): State<AppState>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
+    let t = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::trim);
+    if let Some(t) = t.filter(|t| !t.starts_with(auth::API_TOKEN_PREFIX)) {
+        sqlx::query("DELETE FROM sessions WHERE token_hash = $1")
+            .bind(auth::token_hash(t))
+            .execute(&st.pool)
+            .await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct MeRow {
+    id: Uuid,
+    username: String,
+    display_name: String,
+    email: Option<String>,
+    role: String,
+    auth_source: String,
+    preferences: Value,
+}
+
+#[derive(Serialize)]
+struct Me {
+    #[serde(flatten)]
+    user: MeRow,
+    privileges: Vec<Privilege>,
+    /// Signed in with an API token rather than in a browser.
+    token: Option<String>,
+}
+
+async fn me(
+    State(st): State<AppState>,
+    Extension(c): Extension<Caller>,
+) -> Result<Json<Me>, ApiError> {
+    let user: MeRow = sqlx::query_as(
+        "SELECT id, username, display_name, email, role, auth_source, preferences \
+         FROM users WHERE id = $1",
+    )
+    .bind(c.user_id)
+    .fetch_optional(&st.pool)
+    .await?
+    .ok_or(ApiError::Unauthenticated)?;
+    let privileges = Privilege::ALL.into_iter().filter(|p| c.can(*p)).collect();
+    Ok(Json(Me {
+        user,
+        privileges,
+        token: c.token.map(|t| t.name),
+    }))
+}
+
+/// The preferences a person sets for themselves, and the values each takes.
+const PREFERENCES: [(&str, &[&str]); 3] = [
+    ("language", &["en", "ja"]),
+    ("theme", &["system", "light", "dark"]),
+    ("place_names", &["english", "local"]),
+];
+
+async fn set_preferences(
+    State(st): State<AppState>,
+    Extension(c): Extension<Caller>,
+    body: Result<Json<Value>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let b = body_object(body)?;
+    let mut clean = Map::new();
+    for (k, v) in b {
+        let Some((_, allowed)) = PREFERENCES.iter().find(|(name, _)| *name == k) else {
+            return Err(ApiError::invalid_field("unknown_field", k));
+        };
+        match v.as_str() {
+            Some(s) if allowed.contains(&s) => {
+                clean.insert(k, v);
+            }
+            _ => return Err(ApiError::invalid_field("invalid_value", k)),
+        }
+    }
+    let prefs: Value = sqlx::query_scalar(
+        "UPDATE users SET preferences = preferences || $2 WHERE id = $1 RETURNING preferences",
+    )
+    .bind(c.user_id)
+    .bind(Value::Object(clean))
+    .fetch_one(&st.pool)
+    .await?;
+    Ok(Json(prefs))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PasswordChange {
+    current: String,
+    new: String,
+}
+
+/// Checks a new password's length; the only rule (Yagra's).
+pub(crate) fn check_new_password(p: &str, field: &'static str) -> Result<(), ApiError> {
+    let n = p.chars().count();
+    if !(auth::PASSWORD_MIN_CHARS..=auth::PASSWORD_MAX_CHARS).contains(&n) {
+        return Err(ApiError::invalid_field("password_too_short", field));
+    }
+    Ok(())
+}
+
+async fn change_password(
+    State(st): State<AppState>,
+    Extension(c): Extension<Caller>,
+    headers: HeaderMap,
+    body: Result<Json<Value>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let b: PasswordChange = typed(body_object(body)?, &["current", "new"])?;
+    if let Err(secs) = st.throttle.check(&c.username, Instant::now()) {
+        return Err(ApiError::TooMany(secs));
+    }
+    let phc: Option<String> = sqlx::query_scalar(
+        "SELECT password_hash FROM users WHERE id = $1 AND auth_source = 'local'",
+    )
+    .bind(c.user_id)
+    .fetch_optional(&st.pool)
+    .await?
+    .flatten();
+    if !auth::verify_password(&b.current, phc.as_deref()) {
+        st.throttle.failed(&c.username, Instant::now());
+        return Err(ApiError::invalid_field("wrong_password", "current"));
+    }
+    st.throttle.succeeded(&c.username);
+    check_new_password(&b.new, "new")?;
+    let hash = auth::hash_password(&b.new).map_err(|e| {
+        tracing::error!(error = %e, "hashing a password");
+        ApiError::Upstream("hash_failed")
+    })?;
+    let mine = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(|t| auth::token_hash(t.trim()))
+        .unwrap_or_default();
+    let mut tx = st.pool.begin().await?;
+    sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
+        .bind(c.user_id)
+        .bind(hash)
+        .execute(&mut *tx)
+        .await?;
+    // Every other browser signed in as me is signed out.
+    sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2")
+        .bind(c.user_id)
+        .bind(mine)
+        .execute(&mut *tx)
+        .await?;
+    super::ledger::audit(
+        &mut tx,
+        "user",
+        c.user_id,
+        "update",
+        None::<&()>,
+        &json!({ "password": "changed" }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn oidc_begin(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let a: AuthSettings = settings::load(&st.pool).await?;
+    if !a.oidc.usable() {
+        return Err(ApiError::invalid("sso_not_configured"));
+    }
+    let url = auth::oidc::begin(
+        &a.oidc.provider(settings::load(&st.pool).await?),
+        &st.flights,
+    )
+    .await
+    .map_err(|e| {
+        tracing::warn!(error = %e, "oidc: could not begin a sign-in");
+        ApiError::Upstream("idp_unreachable")
+    })?;
+    Ok(Json(json!({ "url": url })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Callback {
+    code: String,
+    state: String,
+}
+
+async fn oidc_callback(
+    State(st): State<AppState>,
+    body: Result<Json<Value>, JsonRejection>,
+) -> Result<axum::response::Response, ApiError> {
+    use axum::response::IntoResponse;
+    let b: Callback = typed(body_object(body)?, &["code", "state"])?;
+    let a: AuthSettings = settings::load(&st.pool).await?;
+    if !a.oidc.usable() {
+        return Ok(refused());
+    }
+    let id = match auth::oidc::complete(
+        &a.oidc.provider(settings::load(&st.pool).await?),
+        &st.flights,
+        &b.code,
+        &b.state,
+    )
+    .await
+    {
+        Ok(id) => id,
+        Err(e) => {
+            tracing::info!(error = %e, "oidc: sign-in refused");
+            return Ok(refused());
+        }
+    };
+    // The IdP's subject is matched through `user_identities`; a first sign-in makes the user.
+    let mut tx = st.pool.begin().await?;
+    let existing: Option<(Uuid, bool)> = sqlx::query_as(
+        "SELECT u.id, u.enabled FROM user_identities i JOIN users u ON u.id = i.user_id \
+         WHERE i.issuer = $1 AND i.subject = $2",
+    )
+    .bind(&id.issuer)
+    .bind(&id.subject)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let user_id = match existing {
+        Some((_, false)) => {
+            tracing::info!(user = %id.username, "oidc: sign-in refused, account disabled");
+            return Ok(refused());
+        }
+        Some((uid, true)) => {
+            // The IdP decides the role and the name of someone it signs in, every time.
+            sqlx::query("UPDATE users SET role = $2, display_name = $3, email = $4 WHERE id = $1")
+                .bind(uid)
+                .bind(id.role.as_str())
+                .bind(&id.display_name)
+                .bind(&id.email)
+                .execute(&mut *tx)
+                .await?;
+            uid
+        }
+        None => {
+            let uid = Uuid::now_v7();
+            let made = sqlx::query(
+                "INSERT INTO users (id, username, display_name, email, role, auth_source) \
+                 VALUES ($1, $2, $3, $4, $5, 'oidc')",
+            )
+            .bind(uid)
+            .bind(&id.username)
+            .bind(&id.display_name)
+            .bind(&id.email)
+            .bind(id.role.as_str())
+            .execute(&mut *tx)
+            .await;
+            if let Err(e) = made {
+                // A local account already has this name: not someone to merge silently.
+                tracing::info!(user = %id.username, error = %e, "oidc: sign-in refused, name taken");
+                return Ok(refused());
+            }
+            sqlx::query(
+                "INSERT INTO user_identities (user_id, issuer, subject) VALUES ($1, $2, $3)",
+            )
+            .bind(uid)
+            .bind(&id.issuer)
+            .bind(&id.subject)
+            .execute(&mut *tx)
+            .await?;
+            audit_as(
+                &mut tx,
+                &id.username,
+                "webui",
+                "user",
+                uid,
+                "create",
+                None::<&()>,
+                &json!({ "username": id.username, "role": id.role, "auth_source": "oidc" }),
+            )
+            .await?;
+            uid
+        }
+    };
+    tx.commit().await?;
+    let token = open_session(&st, user_id, &id.username, "oidc").await?;
+    Ok((StatusCode::OK, Json(json!({ "token": token }))).into_response())
+}
+
+#[derive(Serialize)]
+struct RoleRow {
+    role: Role,
+    privileges: Vec<Privilege>,
+}
+
+/// The role × privilege table, so the WebUI keeps no copy of it.
+async fn roles() -> Json<Value> {
+    let rows: Vec<RoleRow> = Role::ALL
+        .into_iter()
+        .map(|r| RoleRow {
+            role: r,
+            privileges: Privilege::ALL
+                .into_iter()
+                .filter(|p| r.grants(*p))
+                .collect(),
+        })
+        .collect();
+    Json(json!({ "privileges": Privilege::ALL, "roles": rows }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_password_needs_twelve_characters() {
+        assert!(check_new_password("short", "new").is_err());
+        assert!(check_new_password("twelve-chars", "new").is_ok());
+    }
+}
