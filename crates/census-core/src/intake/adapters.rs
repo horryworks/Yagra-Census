@@ -127,6 +127,29 @@ pub(crate) const SPECS: &[Spec] = &[
         secret: Secret::Token,
         options: &[checked("token_id", super::proxmox::valid_token_id)],
     },
+    Spec {
+        name: "aws",
+        url: true,
+        secret: Secret::Token,
+        options: &[
+            word("access_key_id"),
+            checked("region", super::aws::valid_region),
+            word("aggregator"),
+        ],
+    },
+    Spec {
+        name: "huawei",
+        url: true,
+        secret: Secret::Token,
+        options: &[
+            word("access_key"),
+            checked("domain_id", super::huawei::valid_id),
+            Opt {
+                required: false,
+                ..checked("aggregator_id", super::huawei::valid_id)
+            },
+        ],
+    },
 ];
 
 pub(crate) fn spec(name: &str) -> Option<&'static Spec> {

@@ -54,6 +54,24 @@ export const ADAPTER_FORMS = {
     options: [{ key: 'token_id', hint: 'census@pve!readonly' }],
     secret: 'secretKey',
   },
+  aws: {
+    url: true,
+    urlDefault: 'https://config.ap-northeast-1.amazonaws.com',
+    urlHint: 'https://config.ap-northeast-1.amazonaws.com',
+    options: [
+      { key: 'access_key_id', hint: 'AKIAIOSFODNN7EXAMPLE' },
+      { key: 'region', hint: 'ap-northeast-1' },
+      { key: 'aggregator', hint: 'census-aggregator' },
+    ],
+    secret: 'secretKey',
+  },
+  huawei: {
+    url: true,
+    urlDefault: 'https://rms.myhuaweicloud.com',
+    urlHint: 'https://rms.myhuaweicloud.com',
+    options: [{ key: 'access_key' }, { key: 'domain_id' }, { key: 'aggregator_id' }],
+    secret: 'secretKey',
+  },
 } satisfies Record<string, AdapterForm>;
 
 export type Adapter = keyof typeof ADAPTER_FORMS;

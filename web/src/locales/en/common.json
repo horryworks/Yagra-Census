@@ -453,7 +453,13 @@
       "client_id": "Client ID",
       "scope": "Scope",
       "username": "User name",
-      "token_id": "Token ID"
+      "token_id": "Token ID",
+      "access_key_id": "Access key ID",
+      "region": "Region",
+      "aggregator": "Config aggregator",
+      "access_key": "Access key (AK)",
+      "domain_id": "Account ID",
+      "aggregator_id": "Aggregator ID (optional)"
     },
     "secret": {
       "token": "API token",
@@ -521,7 +527,9 @@
     "msgraph": "Microsoft Graph",
     "gcp": "Google Cloud",
     "vcenter": "vCenter",
-    "proxmox": "Proxmox VE"
+    "proxmox": "Proxmox VE",
+    "aws": "AWS",
+    "huawei": "Huawei Cloud"
   },
   "observed": {
     "hostname": "Host name",

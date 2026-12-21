@@ -1862,3 +1862,153 @@ async fn vcenter_and_proxmox_fill_hosts_and_vms(pool: sqlx::PgPool) {
         ]
     );
 }
+
+/// A fake AWS Config: checks the SigV4 header's shape and the target, answers two pages.
+fn fake_aws() -> Router {
+    async fn select(h: HeaderMap, body: String) -> Response {
+        // AWS sends `application/x-amz-json-1.1`, which axum's Json extractor refuses.
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(
+            h.get("content-type").and_then(|v| v.to_str().ok()),
+            Some("application/x-amz-json-1.1")
+        );
+        let auth = h
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default();
+        let signed = auth.starts_with("AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/")
+            && auth.contains("/ap-northeast-1/config/aws4_request")
+            && auth.contains("SignedHeaders=content-type;host;x-amz-date;x-amz-target");
+        if !signed
+            || h.get("x-amz-target").and_then(|v| v.to_str().ok())
+                != Some("StarlingDoveService.SelectAggregateResourceConfig")
+        {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"__type": "InvalidSignatureException"})),
+            )
+                .into_response();
+        }
+        assert_eq!(body["ConfigurationAggregatorName"], "org-agg");
+        let item = |id: &str, t: &str, name: &str| {
+            json!({"resourceId": id, "resourceType": t, "resourceName": name, "awsRegion": "ap-northeast-1",
+                   "availabilityZone": "ap-northeast-1a", "accountId": "111122223333",
+                   "arn": format!("arn:aws:x:ap-northeast-1:111122223333:{id}"),
+                   "tags": [{"key": "env", "value": "prod"}]})
+            .to_string()
+        };
+        if body["NextToken"] == "n2" {
+            return Json(json!({"Results": [item("vpc-1", "AWS::EC2::VPC", "main")]}))
+                .into_response();
+        }
+        Json(json!({"Results": [item("i-1", "AWS::EC2::Instance", "web-1")], "NextToken": "n2"}))
+            .into_response()
+    }
+    Router::new().route("/aws/", axum::routing::post(select))
+}
+
+/// A fake Huawei RMS: checks the signature header's shape, answers one page of the account's list.
+fn fake_huawei() -> Router {
+    async fn all(
+        h: HeaderMap,
+        Query(q): Query<std::collections::HashMap<String, String>>,
+    ) -> Response {
+        let auth = h
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default();
+        if !auth
+            .starts_with("SDK-HMAC-SHA256 Access=HWAK, SignedHeaders=host;x-sdk-date, Signature=")
+            || h.get("x-sdk-date").is_none()
+        {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error_code": "APIGW.0301"})),
+            )
+                .into_response();
+        }
+        assert_eq!(q.get("limit").map(String::as_str), Some("200"));
+        Json(json!({"resources": [
+            {"id": "e1", "name": "app-1", "provider": "ecs", "type": "cloudservers", "region_id": "ap-southeast-1", "tags": {"service": "shop"}},
+            {"id": "k1", "name": "key", "provider": "kms", "type": "keys", "region_id": "ap-southeast-1"}
+        ], "page_info": {"current_count": 2, "next_marker": null}}))
+        .into_response()
+    }
+    Router::new().route(
+        "/hw/v1/resource-manager/domains/dom1/all-resources",
+        get(all),
+    )
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs DATABASE_URL"]
+async fn aws_and_huawei_fill_cloud_resources(pool: sqlx::PgPool) {
+    let aws = serve(fake_aws()).await;
+    let hw = serve(fake_huawei()).await;
+    let (s, e) = call(&pool, "POST", "/api/v1/sources",
+        Some(json!({"adapter": "aws", "name": "AWS", "url": format!("{aws}/aws"), "token": "secret",
+                    "options": {"access_key_id": "AKIDEXAMPLE", "region": "Tokyo", "aggregator": "org-agg"}}))).await;
+    assert_eq!(
+        (s, e["field"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("options.region")),
+        "{e}"
+    );
+    let (s, src) = call(&pool, "POST", "/api/v1/sources",
+        Some(json!({"adapter": "aws", "name": "AWS", "url": format!("{aws}/aws"), "token": "secret",
+                    "options": {"access_key_id": "AKIDEXAMPLE", "region": "ap-northeast-1", "aggregator": "org-agg"}}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{src}");
+    let r = run(&pool, src["id"].as_str().unwrap()).await;
+    assert_eq!(
+        (r["status"].as_str(), r["seen"].as_i64()),
+        (Some("ok"), Some(2)),
+        "{r}"
+    );
+    let (_, res) = call(&pool, "GET", "/api/v1/cloud/aws/resources", None).await;
+    let web = res
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["name"] == "web-1")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (
+            web["account"].as_str(),
+            web["zone"].as_str(),
+            web["tags"]["env"].as_str()
+        ),
+        (Some("111122223333"), Some("ap-northeast-1a"), Some("prod"))
+    );
+
+    let (s, src) = call(&pool, "POST", "/api/v1/sources",
+        Some(json!({"adapter": "huawei", "name": "Huawei", "url": format!("{hw}/hw"), "token": "HWSK",
+                    "options": {"access_key": "HWAK", "domain_id": "dom1"}}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{src}");
+    let r = run(&pool, src["id"].as_str().unwrap()).await;
+    // The key-management key is not a kind Census keeps.
+    assert_eq!(
+        (r["status"].as_str(), r["seen"].as_i64()),
+        (Some("ok"), Some(1)),
+        "{r}"
+    );
+    let (_, res) = call(&pool, "GET", "/api/v1/cloud/huawei/resources", None).await;
+    assert_eq!(res[0]["resource_type"], "ecs.cloudservers", "{res}");
+    assert_eq!(res[0]["account"], "dom1");
+
+    // A wrong key: Huawei answers 400, which is the key's fault.
+    let id = src["id"].as_str().unwrap();
+    let (s, _) = call(
+        &pool,
+        "PATCH",
+        &format!("/api/v1/sources/{id}"),
+        Some(json!({"options": {"access_key": "OTHER", "domain_id": "dom1"}})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let r = run(&pool, id).await;
+    assert_eq!(
+        (r["status"].as_str(), r["error"].as_str()),
+        (Some("failed"), Some("auth")),
+        "{r}"
+    );
+}

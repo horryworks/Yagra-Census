@@ -10,8 +10,10 @@
 //! on the running rows refuses a second.
 
 pub(crate) mod adapters;
+mod aws;
 mod gcp;
 mod http;
+mod huawei;
 mod ingest;
 mod meraki;
 mod msgraph;
@@ -19,6 +21,7 @@ mod netbox;
 mod proxmox;
 mod records;
 mod retire;
+mod sign;
 pub(crate) mod tls;
 mod vcenter;
 mod yagra;
@@ -257,7 +260,7 @@ async fn fetch(target: &PullTarget) -> Result<Fetched, FetchError> {
     // The adapters that sign each request, or trade their secret for a token first.
     if matches!(
         target.adapter.as_str(),
-        "msgraph" | "gcp" | "vcenter" | "proxmox"
+        "msgraph" | "gcp" | "vcenter" | "proxmox" | "aws" | "huawei"
     ) {
         let bare = http::Client::bare(url, ca, &target.outbound)?;
         let (token, options) = (&target.token, &target.options);
@@ -266,6 +269,8 @@ async fn fetch(target: &PullTarget) -> Result<Fetched, FetchError> {
             "msgraph" => msgraph::fetch(&bare, url, token, options).await,
             "gcp" => gcp::fetch(&bare, url, token, options).await,
             "vcenter" => vcenter::fetch(&bare, url, opt("username"), token).await,
+            "aws" => aws::fetch(&bare, url, token, options).await,
+            "huawei" => huawei::fetch(&bare, url, token, options).await,
             _ => proxmox::fetch(&bare, url, opt("token_id"), token).await,
         };
     }
