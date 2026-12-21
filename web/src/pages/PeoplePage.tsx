@@ -14,6 +14,7 @@ import { Modal } from '../components/ui/Modal';
 import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
 import { saveError } from '../lib/ciForm';
+import { RecordSourceTag } from './RecordSource';
 import { ApiError, addPerson, listPeople, listTeams, updatePerson, type Person, type Team } from '../services/api';
 import './TwoPane.css';
 import { useCan } from '../components/shell/sessionContext';
@@ -82,6 +83,13 @@ export function PeoplePage() {
           },
           { key: 'email', header: t('people.email'), width: 'minmax(200px, 2fr)', cell: (p) => p.email ?? '—' },
           {
+            key: 'source',
+            header: t('ipam.source'),
+            width: 'minmax(140px, 1fr)',
+            cell: (p) => <RecordSourceTag source={p.source} when={false} />,
+            text: (p) => p.source?.name ?? t('ipam.enteredHere'),
+          },
+          {
             key: 'teams',
             header: t('nav.teams'),
             width: 'minmax(200px, 2fr)',
@@ -133,6 +141,8 @@ type Draft = Record<'name' | 'name_local' | 'email', string>;
 
 function PersonModal({ person, onClose, onSaved }: { person?: Person; onClose: () => void; onSaved: () => void }) {
   const { t } = useTranslation();
+  // Name and address are the identity source's while it sends this person.
+  const owned = !!person?.source && !person.source.gone_at;
   const [draft, setDraft] = useState<Draft>({
     name: person?.name ?? '',
     name_local: person?.name_local ?? '',
@@ -194,7 +204,7 @@ function PersonModal({ person, onClose, onSaved }: { person?: Person; onClose: (
       >
         <Fields>
           <Field label={t('people.nameEn')} error={errors.name}>
-            <input className="field" value={draft.name} maxLength={200} onChange={set('name')} />
+            <input className="field" value={draft.name} maxLength={200} disabled={owned} onChange={set('name')} />
           </Field>
           <Field label={t('people.nameLocal')} error={errors.name_local}>
             <input className="field" value={draft.name_local} maxLength={200} onChange={set('name_local')} />
@@ -206,6 +216,7 @@ function PersonModal({ person, onClose, onSaved }: { person?: Person; onClose: (
               placeholder="name@example.com"
               value={draft.email}
               maxLength={254}
+              disabled={owned}
               onChange={set('email')}
             />
           </Field>

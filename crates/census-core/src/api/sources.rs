@@ -4,9 +4,9 @@
 //! - `GET /sources`: every source with its counts, its schedule and its last run. A token is
 //!   never returned; `has_token` says one is set. `ca_cert` (a PEM paste) is returned: a
 //!   certificate is public.
-//! - `POST /sources`: a pull source (`adapter` `yagra`, `netbox` or `meraki`, `name`, `url`, `token`,
-//!   `interval_hours` or null for "by hand only"). Creating one is the opt-in for its outbound
-//!   connection.
+//! - `POST /sources`: a pull source (`adapter` one of `intake::adapters::SPECS`, `name`, `url`,
+//!   `token`, `options` as that adapter takes them, `interval_hours` or null for "by hand only").
+//!   Creating one is the opt-in for its outbound connection.
 //! - `PATCH /sources/{id}`: any of those but the adapter, and `enabled`. A blank token keeps the
 //!   one stored, except with a new URL: the stored token is never sent anywhere else.
 //! - `POST /sources/{id}/runs`: read it now (202 with the run; 422 `already_running`).
@@ -27,7 +27,8 @@ use uuid::Uuid;
 
 use super::ledger::{audit, body_object, clean_name, present, typed};
 use super::{ApiError, AppState};
-use crate::intake::{self, StartError, ADAPTERS};
+use crate::intake::adapters::{self, Spec};
+use crate::intake::{self, StartError};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -59,10 +60,12 @@ struct Run {
     addresses: i32,
     skipped: i32,
     contracts: i32,
+    people: i32,
 }
 
 const RUN_COLUMNS: &str = "id, trigger, status, error, error_status, started_at, finished_at, \
-    seen, new_objects, gone, linked, created_cis, candidates, sites, prefixes, addresses, skipped, contracts";
+    seen, new_objects, gone, linked, created_cis, candidates, sites, prefixes, addresses, skipped, \
+    contracts, people";
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
 struct Source {
@@ -76,6 +79,8 @@ struct Source {
     url: Option<String>,
     has_token: bool,
     ca_cert: Option<String>,
+    /// The adapter's settings that are not secret (ADR-024).
+    options: Value,
     interval_hours: Option<i32>,
     #[serde(with = "time::serde::rfc3339::option")]
     next_run_at: Option<OffsetDateTime>,
@@ -88,7 +93,7 @@ struct Source {
 }
 
 const SOURCE_SELECT: &str = "SELECT s.id, s.delivery, s.adapter, s.tool_label, s.name, \
-       s.precedence, s.enabled, s.url, s.token IS NOT NULL AS has_token, s.ca_cert, s.interval_hours, \
+       s.precedence, s.enabled, s.url, s.token IS NOT NULL AS has_token, s.ca_cert, s.options, s.interval_hours, \
        s.next_run_at, \
        (SELECT count(*) FROM observed_objects o WHERE o.source_id = s.id AND o.gone_at IS NULL) \
          AS objects, \
@@ -147,6 +152,8 @@ struct SourceBody {
     enabled: Option<bool>,
     #[serde(default, deserialize_with = "present")]
     ca_cert: Option<Option<String>>,
+    #[serde(default)]
+    options: Option<Value>,
 }
 
 /// An http or https URL with a host, without a query, a fragment or a user and password (a
@@ -166,13 +173,33 @@ fn clean_url(raw: &str) -> Result<String, ApiError> {
     Ok(url.as_str().trim_end_matches('/').to_owned())
 }
 
-/// A token is printable, without spaces, and at most 1000 characters.
-fn clean_token(raw: &str) -> Result<String, ApiError> {
-    let t = raw.trim();
-    if t.is_empty() || t.len() > 1000 || !t.chars().all(|c| c.is_ascii_graphic()) {
-        return Err(ApiError::invalid_field("invalid_value", "token"));
+/// The secret, in the shape its adapter takes.
+fn clean_token(spec: &Spec, raw: &str) -> Result<String, ApiError> {
+    adapters::clean_secret(spec, raw)
+        .ok_or_else(|| ApiError::invalid_field("invalid_value", "token"))
+}
+
+/// The options, as the adapter takes them. A refused one names its key as `options.<key>`.
+fn clean_options(spec: &Spec, raw: &Value) -> Result<Value, ApiError> {
+    adapters::clean_options(spec, raw).map_err(|e| {
+        let field = if e.key == "options" {
+            "options".to_owned()
+        } else {
+            format!("options.{}", e.key)
+        };
+        ApiError::invalid_field(e.code, &field)
+    })
+}
+
+/// The URL of an adapter that has one; none for one that does not (Redfish), which may not send
+/// one.
+fn source_url(spec: &Spec, raw: Option<&str>) -> Result<Option<String>, ApiError> {
+    match (spec.url, raw.map(str::trim).filter(|u| !u.is_empty())) {
+        (true, Some(u)) => clean_url(u).map(Some),
+        (true, None) => Err(ApiError::invalid_field("required", "url")),
+        (false, None) => Ok(None),
+        (false, Some(_)) => Err(ApiError::invalid_field("unknown_field", "url")),
     }
-    Ok(t.to_owned())
 }
 
 /// Certificates to trust for this source, as PEM: blank is none; anything else must parse.
@@ -204,10 +231,12 @@ struct Audited {
     interval_hours: Option<i32>,
     enabled: bool,
     ca_cert: Option<String>,
+    options: Value,
     token_changed: bool,
 }
 
 const KEYS: &[&str] = &[
+    "options",
     "adapter",
     "name",
     "url",
@@ -225,25 +254,22 @@ async fn create(
     let adapter = f
         .adapter
         .ok_or_else(|| ApiError::invalid_field("required", "adapter"))?;
-    if !ADAPTERS.contains(&adapter.as_str()) {
-        return Err(ApiError::invalid_field("invalid_value", "adapter"));
-    }
+    let spec = adapters::spec(&adapter)
+        .ok_or_else(|| ApiError::invalid_field("invalid_value", "adapter"))?;
     let name = clean_name(
         f.name
             .as_deref()
             .ok_or_else(|| ApiError::invalid_field("required", "name"))?,
         "name",
     )?;
-    let url = clean_url(
-        f.url
-            .as_deref()
-            .ok_or_else(|| ApiError::invalid_field("required", "url"))?,
-    )?;
+    let url = source_url(spec, f.url.as_deref())?;
     let token = clean_token(
+        spec,
         f.token
             .as_deref()
             .ok_or_else(|| ApiError::invalid_field("required", "token"))?,
     )?;
+    let options = clean_options(spec, f.options.as_ref().unwrap_or(&Value::Null))?;
     let interval = clean_interval(f.interval_hours.flatten())?;
     let enabled = f.enabled.unwrap_or(true);
     let ca_cert = clean_ca(f.ca_cert.flatten())?;
@@ -253,8 +279,8 @@ async fn create(
     // A schedule starts now: the first run comes within a minute.
     sqlx::query(
         "INSERT INTO sources (id, delivery, adapter, name, url, token, interval_hours, enabled, \
-           ca_cert, next_run_at) \
-         VALUES ($1, 'pull', $2, $3, $4, $5, $6, $7, $8, \
+           ca_cert, options, next_run_at) \
+         VALUES ($1, 'pull', $2, $3, $4, $5, $6, $7, $8, $9, \
            CASE WHEN $6 IS NULL THEN NULL ELSE now() END)",
     )
     .bind(id)
@@ -265,16 +291,18 @@ async fn create(
     .bind(interval)
     .bind(enabled)
     .bind(&ca_cert)
+    .bind(&options)
     .execute(&mut *tx)
     .await
     .map_err(|e| ApiError::from_write_unique(e, "name"))?;
     let after = Audited {
         name,
         adapter: Some(adapter),
-        url: Some(url),
+        url,
         interval_hours: interval,
         enabled,
         ca_cert,
+        options,
         token_changed: true,
     };
     audit(&mut tx, "source", id, "create", None::<&()>, &after).await?;
@@ -291,6 +319,7 @@ struct Stored {
     interval_hours: Option<i32>,
     enabled: bool,
     ca_cert: Option<String>,
+    options: Value,
 }
 
 async fn update(
@@ -305,7 +334,8 @@ async fn update(
     }
     let mut tx = st.pool.begin().await?;
     let before: Stored = sqlx::query_as(
-        "SELECT delivery, adapter, name, url, interval_hours, enabled, ca_cert FROM sources \
+        "SELECT delivery, adapter, name, url, interval_hours, enabled, ca_cert, options \
+         FROM sources \
          WHERE id = $1 FOR UPDATE",
     )
     .bind(id)
@@ -316,18 +346,28 @@ async fn update(
         // Manual entry, push and CSV sources are not read by Census; nothing here applies.
         return Err(ApiError::invalid("not_a_pull_source"));
     }
+    // A pull source's adapter is one Census has; a row outside the list cannot exist.
+    let spec = before
+        .adapter
+        .as_deref()
+        .and_then(adapters::spec)
+        .ok_or(ApiError::invalid("not_a_pull_source"))?;
     let name = match f.name.as_deref() {
         Some(n) => clean_name(n, "name")?,
         None => before.name.clone(),
     };
     let url = match f.url.as_deref() {
-        Some(u) => Some(clean_url(u)?),
+        Some(u) => source_url(spec, Some(u))?,
         None => before.url.clone(),
     };
     // A blank token keeps the stored one: the screen never has it to send back.
     let token = match f.token.as_deref().map(str::trim) {
         None | Some("") => None,
-        Some(t) => Some(clean_token(t)?),
+        Some(_) => Some(clean_token(spec, f.token.as_deref().unwrap_or_default())?),
+    };
+    let options = match &f.options {
+        Some(v) => clean_options(spec, v)?,
+        None => before.options.clone(),
     };
     let ca_cert = match f.ca_cert {
         Some(v) => clean_ca(v)?,
@@ -336,7 +376,10 @@ async fn update(
     // The stored token goes only to the server it was given for: pointing the source elsewhere,
     // or trusting another certificate, takes a token in the same request, or the old one could be
     // read off at the new address (or by whoever holds the new certificate's key).
-    if (url != before.url || ca_cert != before.ca_cert) && token.is_none() {
+    let moved = url != before.url
+        || ca_cert != before.ca_cert
+        || adapters::moves_target(spec, &before.options, &options);
+    if moved && token.is_none() {
         return Err(ApiError::invalid_field("required", "token"));
     }
     let interval = match f.interval_hours {
@@ -347,7 +390,7 @@ async fn update(
     let rescheduled = interval != before.interval_hours || (enabled && !before.enabled);
     sqlx::query(
         "UPDATE sources SET name = $2, url = $3, token = COALESCE($4, token), \
-           interval_hours = $5, enabled = $6, ca_cert = $8, updated_at = now(), \
+           interval_hours = $5, enabled = $6, ca_cert = $8, options = $9, updated_at = now(), \
            next_run_at = CASE WHEN $5 IS NULL THEN NULL WHEN $7 THEN now() ELSE next_run_at END \
          WHERE id = $1",
     )
@@ -359,6 +402,7 @@ async fn update(
     .bind(enabled)
     .bind(rescheduled)
     .bind(&ca_cert)
+    .bind(&options)
     .execute(&mut *tx)
     .await
     .map_err(|e| ApiError::from_write_unique(e, "name"))?;
@@ -369,6 +413,7 @@ async fn update(
         interval_hours: before.interval_hours,
         enabled: before.enabled,
         ca_cert: before.ca_cert.clone(),
+        options: before.options.clone(),
         token_changed: false,
     };
     let after_a = Audited {
@@ -378,6 +423,7 @@ async fn update(
         interval_hours: interval,
         enabled,
         ca_cert,
+        options,
         token_changed: token.is_some(),
     };
     if after_a != before_a {
@@ -516,9 +562,15 @@ mod tests {
 
     #[test]
     fn a_token_and_an_interval_hold_their_shape() {
-        assert_eq!(clean_token(" yat_abc ").unwrap(), "yat_abc");
-        assert_eq!(field(clean_token("a b")).as_deref(), Some("token"));
-        assert_eq!(field(clean_token("")).as_deref(), Some("token"));
+        let yagra = adapters::spec("yagra").unwrap();
+        assert_eq!(clean_token(yagra, " yat_abc ").unwrap(), "yat_abc");
+        assert_eq!(field(clean_token(yagra, "a b")).as_deref(), Some("token"));
+        assert_eq!(field(clean_token(yagra, "")).as_deref(), Some("token"));
+        let graph = adapters::spec("msgraph").unwrap();
+        assert_eq!(
+            field(clean_options(graph, &serde_json::json!({"tenant_id": "t"}))).as_deref(),
+            Some("options.client_id")
+        );
         assert_eq!(clean_interval(None).unwrap(), None);
         assert_eq!(clean_interval(Some(6)).unwrap(), Some(6));
         assert_eq!(

@@ -17,6 +17,7 @@ pub(crate) const PLACE: &str = "place";
 pub(crate) const PREFIX: &str = "prefix";
 pub(crate) const IP_ADDRESS: &str = "ip_address";
 pub(crate) const CONTRACT: &str = "contract";
+pub(crate) const PERSON: &str = "person";
 
 /// The source behind a record, as the screen shows it ("◉ NetBox · 2 h ago").
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]

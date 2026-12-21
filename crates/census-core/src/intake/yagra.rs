@@ -139,6 +139,7 @@ fn observe(node: Node, raw: Value, groups: &HashMap<String, Group>) -> Option<Ob
         primary_ip,
         macs: node.mac.into_iter().collect(),
         place_hint: node.group_id.as_deref().and_then(|g| site_of(g, groups)),
+        cloud: None,
         raw,
     })
 }

@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// What each pull adapter asks for (ADR-024), mirroring `intake/adapters.rs`: whether it has a URL,
+// the URL to start from, its settings, and what its one secret is.
+
+export type SecretKind = 'token' | 'clientSecret' | 'password' | 'serviceAccountKey' | 'secretKey';
+
+export interface AdapterForm {
+  /** False only for Redfish, which reads a list of BMCs instead. */
+  url: boolean;
+  /** Filled in for a new source when the tool has one public address. */
+  urlDefault?: string;
+  urlHint: string;
+  /** Settings that are not secret, in the order the form asks for them. */
+  options: { key: string; hint?: string; multiline?: boolean }[];
+  secret: SecretKind;
+}
+
+export const ADAPTER_FORMS = {
+  yagra: { url: true, urlHint: 'https://yagra.example.com', options: [], secret: 'token' },
+  netbox: { url: true, urlHint: 'https://netbox.example.com', options: [], secret: 'token' },
+  meraki: {
+    url: true,
+    urlDefault: 'https://api.meraki.com/api/v1',
+    urlHint: 'https://api.meraki.com/api/v1',
+    options: [],
+    secret: 'token',
+  },
+  msgraph: {
+    url: true,
+    urlDefault: 'https://graph.microsoft.com',
+    urlHint: 'https://graph.microsoft.com',
+    options: [
+      { key: 'tenant_id', hint: '00000000-0000-0000-0000-000000000000' },
+      { key: 'client_id', hint: '00000000-0000-0000-0000-000000000000' },
+    ],
+    secret: 'clientSecret',
+  },
+} satisfies Record<string, AdapterForm>;
+
+export type Adapter = keyof typeof ADAPTER_FORMS;
+export const ADAPTERS = Object.keys(ADAPTER_FORMS) as Adapter[];
+
+export function adapterForm(a: string | null): AdapterForm | undefined {
+  return a && a in ADAPTER_FORMS ? (ADAPTER_FORMS as Record<string, AdapterForm>)[a] : undefined;
+}

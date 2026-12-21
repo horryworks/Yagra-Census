@@ -14,7 +14,7 @@ import { Field, Fields, FormError, FormFooter } from '../components/ui/Form';
 import { Modal } from '../components/ui/Modal';
 import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
-import { Segmented } from '../components/ui/Segmented';
+import { ADAPTERS, adapterForm, type Adapter } from '../lib/adapters';
 import { saveError } from '../lib/ciForm';
 import { ago } from '../lib/freshness';
 import {
@@ -28,14 +28,6 @@ import {
 } from '../services/api';
 import { useCan } from '../components/shell/sessionContext';
 
-const ADAPTERS = ['yagra', 'netbox', 'meraki'] as const;
-/** What each tool's address looks like, as a hint in the empty field. */
-const URL_HINT: Record<(typeof ADAPTERS)[number], string> = {
-  yagra: 'https://yagra.example.com',
-  netbox: 'https://netbox.example.com',
-  meraki: 'https://api.meraki.com/api/v1',
-};
-type Adapter = (typeof ADAPTERS)[number];
 const POLL_MS = 2000;
 
 export function SourcesPage() {
@@ -134,8 +126,16 @@ function SourceCard({ source: s, onRun, onEdit }: { source: Source; onRun: () =>
 
   const facts: Fact[] = [];
   if (pull) {
+    if (s.url) facts.push({ key: 'url', label: t('sources.url'), value: <span className="mono">{s.url}</span> });
+    for (const o of adapterForm(s.adapter)?.options ?? []) {
+      const v = s.options[o.key];
+      facts.push({
+        key: `o-${o.key}`,
+        label: t(`sources.options.${o.key}`),
+        value: v === undefined ? none : <span className="mono">{Array.isArray(v) ? t('sources.hostCount', { count: v.length }) : String(v)}</span>,
+      });
+    }
     facts.push(
-      { key: 'url', label: t('sources.url'), value: <span className="mono">{s.url}</span> },
       {
         key: 'schedule',
         label: t('sources.schedule'),
@@ -208,7 +208,7 @@ function RunLine({ run, adapter }: { run: SourceRun; adapter: string | null }) {
   // Each kind of thing the run read says how many; a source that reads no devices (Meraki
   // licences) says nothing of devices.
   const parts: string[] = [];
-  if (run.seen > 0 || run.contracts + run.sites + run.prefixes + run.addresses === 0) {
+  if (run.seen > 0 || run.contracts + run.sites + run.prefixes + run.addresses + run.people === 0) {
     parts.push(
       t('sources.found', {
         seen: run.seen,
@@ -222,13 +222,28 @@ function RunLine({ run, adapter }: { run: SourceRun; adapter: string | null }) {
   if (run.sites + run.prefixes + run.addresses > 0) {
     parts.push(t('sources.foundRecords', { sites: run.sites, prefixes: run.prefixes, addresses: run.addresses }));
   }
+  if (run.people > 0) parts.push(t('sources.foundPeople', { count: run.people }));
   if (run.contracts > 0) parts.push(t('sources.foundContracts', { count: run.contracts }));
   if (run.skipped > 0) parts.push(t('sources.skipped', { count: run.skipped }));
   return <>{[at, ...parts].join(' · ')}</>;
 }
 
-type Draft = { adapter: Adapter; name: string; url: string; token: string; hours: string; caCert: string };
-type DraftErrors = Partial<Record<'name' | 'url' | 'token' | 'interval_hours' | 'ca_cert', string>>;
+type Draft = {
+  adapter: Adapter;
+  name: string;
+  url: string;
+  token: string;
+  hours: string;
+  caCert: string;
+  options: Record<string, string>;
+};
+type DraftErrors = Partial<Record<string, string>>;
+
+/** A stored option as the form edits it: a list of hosts is one per line. */
+function optionText(v: unknown): string {
+  if (Array.isArray(v)) return v.join('\n');
+  return v === undefined || v === null ? '' : String(v);
+}
 
 function SourceModal({ source, onClose, onSaved }: { source?: Source; onClose: () => void; onSaved: () => void }) {
   const { t } = useTranslation();
@@ -239,7 +254,19 @@ function SourceModal({ source, onClose, onSaved }: { source?: Source; onClose: (
     token: '',
     hours: source?.interval_hours ? String(source.interval_hours) : '',
     caCert: source?.ca_cert ?? '',
+    options: Object.fromEntries(Object.entries(source?.options ?? {}).map(([k, v]) => [k, optionText(v)])),
   });
+  const form = adapterForm(draft.adapter) ?? adapterForm('yagra')!;
+  const setOption = (key: string) => (e: { target: { value: string } }) =>
+    setDraft((d) => ({ ...d, options: { ...d.options, [key]: e.target.value } }));
+  const pickAdapter = (adapter: Adapter) =>
+    setDraft((d) => {
+      const before = adapterForm(d.adapter);
+      const next = adapterForm(adapter);
+      // A URL left as the last tool's default follows the tool.
+      const url = d.url.trim() === '' || d.url === before?.urlDefault ? (next?.urlDefault ?? '') : d.url;
+      return { ...d, adapter, url, options: {} };
+    });
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<DraftErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -251,30 +278,47 @@ function SourceModal({ source, onClose, onSaved }: { source?: Source; onClose: (
   // certificate, takes the token again.
   const targetChanged =
     source !== undefined &&
-    (draft.url.trim().replace(/\/+$/, '') !== source.url || draft.caCert.trim() !== (source.ca_cert ?? '').trim());
+    ((form.url && draft.url.trim().replace(/\/+$/, '') !== source.url) ||
+      draft.caCert.trim() !== (source.ca_cert ?? '').trim() ||
+      form.options.some((o) => o.multiline && (draft.options[o.key] ?? '').trim() !== optionText(source.options[o.key]).trim()));
   const needsToken = source === undefined || targetChanged;
   const ready =
-    draft.name.trim() !== '' && draft.url.trim() !== '' && (!needsToken || draft.token.trim() !== '') && hoursOk;
+    draft.name.trim() !== '' &&
+    (!form.url || draft.url.trim() !== '') &&
+    (!needsToken || draft.token.trim() !== '') &&
+    hoursOk;
 
   const submit = async () => {
     setBusy(true);
     setErrors({});
     setFormError(null);
     try {
+      const options = Object.fromEntries(
+        form.options
+          .map((o): [string, string] => [o.key, (draft.options[o.key] ?? '').trim()])
+          .filter(([, v]) => v !== ''),
+      );
       const fields = {
         name: draft.name.trim(),
-        url: draft.url.trim(),
-        token: draft.token.trim(),
+        ...(form.url ? { url: draft.url.trim() } : {}),
+        token: form.secret === 'serviceAccountKey' || form.secret === 'password' ? draft.token : draft.token.trim(),
         interval_hours: hours,
         ca_cert: draft.caCert.trim() || null,
+        options,
       };
       if (source) await updateSource(source.id, fields);
       else await createSource({ ...fields, adapter: draft.adapter });
       onSaved();
     } catch (e) {
-      if (e instanceof ApiError && e.field && ['url', 'token', 'interval_hours', 'ca_cert'].includes(e.field)) {
+      if (e instanceof ApiError && e.field?.startsWith('options.')) {
+        setErrors({ [e.field]: t(e.code === 'required' ? 'sources.bad.optionRequired' : 'sources.bad.option') });
+      } else if (e instanceof ApiError && e.field && ['url', 'token', 'interval_hours', 'ca_cert'].includes(e.field)) {
         const message =
-          e.field === 'token' && e.code === 'required' ? t('sources.tokenForUrl') : t(`sources.bad.${e.field}`);
+          e.field === 'token' && e.code === 'required'
+            ? t('sources.tokenForUrl')
+            : e.field === 'token'
+              ? t(`sources.bad.secret.${form.secret}`)
+              : t(`sources.bad.${e.field}`);
         setErrors({ [e.field]: message });
       } else {
         const err = saveError(e, t);
@@ -307,36 +351,75 @@ function SourceModal({ source, onClose, onSaved }: { source?: Source; onClose: (
       >
         <Fields>
           {!source && (
-            <Segmented
-              label={t('sources.tool')}
-              value={draft.adapter}
-              options={ADAPTERS.map((a) => ({ value: a, label: t(`adapters.${a}`) }))}
-              onChange={(adapter) => setDraft((d) => ({ ...d, adapter }))}
-            />
+            <Field label={t('sources.tool')}>
+              <select className="field" value={draft.adapter} onChange={(e) => pickAdapter(e.target.value as Adapter)}>
+                {ADAPTERS.map((a) => (
+                  <option key={a} value={a}>
+                    {t(`adapters.${a}`)}
+                  </option>
+                ))}
+              </select>
+            </Field>
           )}
           <Field label={t('cis.columns.name')} error={errors.name}>
             <input className="field" value={draft.name} maxLength={200} onChange={set('name')} />
           </Field>
-          <Field label={t('sources.url')} error={errors.url}>
-            <input
-              className="field"
-              type="url"
-              placeholder={URL_HINT[draft.adapter]}
-              value={draft.url}
-              maxLength={500}
-              onChange={set('url')}
-            />
-          </Field>
-          <Field label={t('sources.token')} error={errors.token}>
-            <input
-              className="field"
-              type="password"
-              autoComplete="off"
-              placeholder={source?.has_token && !targetChanged ? t('sources.tokenKept') : undefined}
-              value={draft.token}
-              maxLength={1000}
-              onChange={set('token')}
-            />
+          {form.url && (
+            <Field label={t('sources.url')} error={errors.url}>
+              <input
+                className="field"
+                type="url"
+                placeholder={form.urlHint}
+                value={draft.url}
+                maxLength={500}
+                onChange={set('url')}
+              />
+            </Field>
+          )}
+          {form.options.map((o) => (
+            <Field key={o.key} label={t(`sources.options.${o.key}`)} error={errors[`options.${o.key}`]}>
+              {o.multiline ? (
+                <textarea
+                  className="field mono"
+                  rows={5}
+                  spellCheck={false}
+                  placeholder={o.hint}
+                  value={draft.options[o.key] ?? ''}
+                  onChange={setOption(o.key)}
+                />
+              ) : (
+                <input
+                  className="field mono"
+                  placeholder={o.hint}
+                  value={draft.options[o.key] ?? ''}
+                  maxLength={200}
+                  onChange={setOption(o.key)}
+                />
+              )}
+            </Field>
+          ))}
+          <Field label={t(`sources.secret.${form.secret}`)} error={errors.token}>
+            {form.secret === 'serviceAccountKey' ? (
+              <textarea
+                className="field mono"
+                rows={4}
+                spellCheck={false}
+                autoComplete="off"
+                placeholder={source?.has_token && !targetChanged ? t('sources.tokenKept') : '{ "type": "service_account", … }'}
+                value={draft.token}
+                onChange={set('token')}
+              />
+            ) : (
+              <input
+                className="field"
+                type="password"
+                autoComplete="off"
+                placeholder={source?.has_token && !targetChanged ? t('sources.tokenKept') : undefined}
+                value={draft.token}
+                maxLength={1000}
+                onChange={set('token')}
+              />
+            )}
           </Field>
           <Field
             label={t('sources.runEvery')}

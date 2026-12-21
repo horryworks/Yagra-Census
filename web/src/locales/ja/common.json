@@ -429,7 +429,16 @@
       "url": "https://yagra.example.com のように、http か https のアドレスを入れてください。",
       "token": "空白を含めずに貼り付けてください。",
       "interval_hours": "1〜168 を入れるか、空のままにして手動のみにしてください。",
-      "ca_cert": "PEM 形式（-----BEGIN CERTIFICATE-----）の証明書を 1 つ以上貼ってください。"
+      "ca_cert": "PEM 形式（-----BEGIN CERTIFICATE-----）の証明書を 1 つ以上貼ってください。",
+      "option": "空白を含めず、200 文字以内で入れてください。",
+      "optionRequired": "入れてください。",
+      "secret": {
+        "token": "空白を含めずに貼り付けてください。",
+        "clientSecret": "シークレットの値を空白を含めずに貼り付けてください。",
+        "password": "パスワードを入れてください。",
+        "serviceAccountKey": "Google が出したサービスアカウントの JSON 鍵を、ファイルの中身のまま全部貼ってください。",
+        "secretKey": "空白を含めずに貼り付けてください。"
+      }
     },
     "tokenForUrl": "URL を変えたときは、トークンも入れ直してください。",
     "caCert": "信頼する証明書",
@@ -438,7 +447,22 @@
     "skipped_one": "取り込まず {{count}}",
     "skipped_other": "取り込まず {{count}}",
     "foundContracts_one": "契約 {{count}}",
-    "foundContracts_other": "契約 {{count}}"
+    "foundContracts_other": "契約 {{count}}",
+    "options": {
+      "tenant_id": "テナント ID",
+      "client_id": "クライアント ID"
+    },
+    "secret": {
+      "token": "API トークン",
+      "clientSecret": "クライアントシークレット",
+      "password": "パスワード",
+      "serviceAccountKey": "サービスアカウントの鍵（JSON）",
+      "secretKey": "シークレットキー"
+    },
+    "hostCount_one": "{{count}} 台",
+    "hostCount_other": "{{count}} 台",
+    "foundPeople_one": "人 {{count}}",
+    "foundPeople_other": "人 {{count}}"
   },
   "deliveries": {
     "push": "送られてくる",
@@ -490,7 +514,8 @@
   "adapters": {
     "yagra": "Yagra",
     "netbox": "NetBox",
-    "meraki": "Meraki"
+    "meraki": "Meraki",
+    "msgraph": "Microsoft Graph"
   },
   "observed": {
     "hostname": "ホスト名",

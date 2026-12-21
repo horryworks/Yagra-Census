@@ -219,6 +219,11 @@ status_enum! {
     }
 }
 
+status_enum! {
+    /// Which public cloud a cloud resource is in (ADR-024).
+    CloudProvider { Aws => "aws", Gcp => "gcp", Azure => "azure", Huawei => "huawei" }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,6 +264,10 @@ mod tests {
         }
         for s in AddressStatus::ALL {
             assert_eq!(AddressStatus::parse(s.as_str()), Some(*s));
+            assert_eq!(serde_json::to_value(s).unwrap(), s.as_str());
+        }
+        for s in CloudProvider::ALL {
+            assert_eq!(CloudProvider::parse(s.as_str()), Some(*s));
             assert_eq!(serde_json::to_value(s).unwrap(), s.as_str());
         }
         assert_eq!(Kind::parse("interface"), None);

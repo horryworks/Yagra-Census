@@ -42,6 +42,7 @@ pub(super) async fn ingest(
     source_id: Uuid,
     run_id: Uuid,
     observations: &[Observation],
+    kept: &[String],
 ) -> Result<Counts, ApiError> {
     let actor = format!("source:{source_id}");
     // The same id twice in one read: the last one stands.
@@ -91,12 +92,15 @@ pub(super) async fn ingest(
         }
     }
     // `now()` is the transaction's start: anything of this source seen before it was not in this
-    // read.
+    // read, unless it belongs to a part the read could not reach.
     let gone = sqlx::query(
         "UPDATE observed_objects SET gone_at = now() \
-         WHERE source_id = $1 AND gone_at IS NULL AND last_seen < now()",
+         WHERE source_id = $1 AND gone_at IS NULL AND last_seen < now() \
+           AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) k \
+                           WHERE starts_with(external_id, k))",
     )
     .bind(source_id)
+    .bind(kept)
     .execute(&mut *tx)
     .await?
     .rows_affected();
@@ -117,13 +121,19 @@ async fn keep(
     let row: (Uuid, bool) = sqlx::query_as(
         "INSERT INTO observed_objects \
            (id, source_id, external_id, object_kind, hostname, vendor, model, serials, os, \
-            os_version, primary_ip, macs, place_hint, raw) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::inet, $12::macaddr[], $13, $14) \
+            os_version, primary_ip, macs, place_hint, raw, cloud_provider, cloud_account, \
+            cloud_account_name, resource_type, region, zone, tags) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::inet, $12::macaddr[], $13, $14, \
+                 $15, $16, $17, $18, $19, $20, $21) \
          ON CONFLICT (source_id, external_id) DO UPDATE SET \
            object_kind = EXCLUDED.object_kind, hostname = EXCLUDED.hostname, \
            vendor = EXCLUDED.vendor, model = EXCLUDED.model, serials = EXCLUDED.serials, \
            os = EXCLUDED.os, os_version = EXCLUDED.os_version, primary_ip = EXCLUDED.primary_ip, \
            macs = EXCLUDED.macs, place_hint = EXCLUDED.place_hint, raw = EXCLUDED.raw, \
+           cloud_provider = EXCLUDED.cloud_provider, cloud_account = EXCLUDED.cloud_account, \
+           cloud_account_name = EXCLUDED.cloud_account_name, \
+           resource_type = EXCLUDED.resource_type, region = EXCLUDED.region, \
+           zone = EXCLUDED.zone, tags = EXCLUDED.tags, \
            last_seen = now(), gone_at = NULL \
          RETURNING id, (xmax = 0) AS inserted",
     )
@@ -141,6 +151,18 @@ async fn keep(
     .bind(&macs)
     .bind(trimmed(&o.place_hint))
     .bind(&o.raw)
+    .bind(o.cloud.as_ref().map(|c| c.provider.as_str()))
+    .bind(o.cloud.as_ref().map(|c| c.account.as_str()))
+    .bind(o.cloud.as_ref().and_then(|c| c.account_name.as_deref()))
+    .bind(o.cloud.as_ref().map(|c| c.resource_type.as_str()))
+    .bind(o.cloud.as_ref().and_then(|c| c.region.as_deref()))
+    .bind(o.cloud.as_ref().and_then(|c| c.zone.as_deref()))
+    .bind(
+        o.cloud
+            .as_ref()
+            .map(|c| serde_json::Value::Object(c.tags.clone()))
+            .unwrap_or_else(|| serde_json::json!({})),
+    )
     .fetch_one(&mut **tx)
     .await?;
     Ok(row)
@@ -372,6 +394,7 @@ mod tests {
             primary_ip: None,
             macs: vec![],
             place_hint: None,
+            cloud: None,
             raw: serde_json::Value::Null,
         };
         assert_eq!(ci_name(&o), "sw-01");

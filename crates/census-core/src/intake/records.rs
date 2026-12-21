@@ -17,7 +17,9 @@ use serde::Serialize;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{AddressObservation, ContractObservation, PrefixObservation, SiteObservation};
+use super::{
+    AddressObservation, ContractObservation, PersonObservation, PrefixObservation, SiteObservation,
+};
 use crate::api::{audit_by, clean_site_code, match_key, ApiError};
 use crate::geo::geo;
 
@@ -26,6 +28,8 @@ const PREFIX: &str = "prefix";
 const IP_ADDRESS: &str = "ip_address";
 const CONTRACT: &str = "contract";
 const ENTITLEMENT: &str = "entitlement";
+const PERSON: &str = "person";
+const EMAIL_MAX: usize = 254;
 
 const NAME_MAX: usize = 200;
 const TEXT_MAX: usize = 500;
@@ -38,6 +42,7 @@ pub(super) struct RecordCounts {
     pub(super) prefixes: i32,
     pub(super) addresses: i32,
     pub(super) contracts: i32,
+    pub(super) people: i32,
     /// Sent but not taken: Census has the same record from elsewhere, or it came twice.
     pub(super) skipped: i32,
 }
@@ -1072,4 +1077,140 @@ mod tests {
         );
         assert_eq!(dns_name(&Some("not a name".into())), None);
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// People (ADR-024)
+// ---------------------------------------------------------------------------------------------
+
+/// What an identity source owns of a person.
+#[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
+struct PersonFields {
+    name: String,
+    email: Option<String>,
+}
+
+/// People an identity source sends. The first time, a person is matched by address (whatever its
+/// case) to one people entered; else made. Another source's person, or the same one sent twice, is
+/// skipped. Name and address then follow the source.
+pub(super) async fn people(
+    pool: &PgPool,
+    source_id: Uuid,
+    observations: &[PersonObservation],
+    counts: &mut RecordCounts,
+) -> Result<(), ApiError> {
+    let actor = format!("source:{source_id}");
+    let mut tx = pool.begin().await?;
+    let known = links(&mut tx, source_id, PERSON).await?;
+    let taken = owners(&mut tx, PERSON).await?;
+    let mut done: HashSet<Uuid> = HashSet::new();
+    for o in observations {
+        let name = line(&Some(o.name.clone()), NAME_MAX);
+        let email = line(&Some(o.email.clone()), EMAIL_MAX)
+            .filter(|e| e.contains('@') && !e.chars().any(char::is_whitespace));
+        let (Some(name), Some(email)) = (name, email) else {
+            counts.skipped += 1;
+            continue;
+        };
+        let linked = match known.get(&o.external_id) {
+            Some(id) => Some(*id),
+            None => {
+                let found: Option<Uuid> =
+                    sqlx::query_scalar("SELECT id FROM people WHERE lower(email) = lower($1)")
+                        .bind(&email)
+                        .fetch_optional(&mut *tx)
+                        .await?;
+                match found {
+                    // Someone else's person: another source still sends it.
+                    Some(id)
+                        if taken.get(&id).is_some_and(|(s, x)| {
+                            (*s, x.as_str()) != (source_id, o.external_id.as_str())
+                        }) =>
+                    {
+                        counts.skipped += 1;
+                        continue;
+                    }
+                    other => other,
+                }
+            }
+        };
+        let id = match linked {
+            Some(id) => {
+                if !done.insert(id) {
+                    counts.skipped += 1;
+                    continue;
+                }
+                update_person(&mut tx, &actor, id, name, email).await?;
+                id
+            }
+            None => {
+                let clash: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM people WHERE lower(email) = lower($1))",
+                )
+                .bind(&email)
+                .fetch_one(&mut *tx)
+                .await?;
+                if clash {
+                    counts.skipped += 1;
+                    continue;
+                }
+                let id = Uuid::now_v7();
+                sqlx::query("INSERT INTO people (id, name, email) VALUES ($1, $2, $3)")
+                    .bind(id)
+                    .bind(&name)
+                    .bind(&email)
+                    .execute(&mut *tx)
+                    .await?;
+                let after = serde_json::json!({ "id": id, "name": name, "email": email });
+                audit_by(&mut tx, &actor, "person", id, "create", None::<&()>, &after).await?;
+                done.insert(id);
+                id
+            }
+        };
+        seen(&mut tx, source_id, PERSON, &o.external_id, id).await?;
+        counts.people += 1;
+    }
+    mark_gone(&mut tx, source_id, PERSON).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn update_person(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: &str,
+    id: Uuid,
+    name: String,
+    email: String,
+) -> Result<(), ApiError> {
+    let before: PersonFields =
+        sqlx::query_as("SELECT name, email FROM people WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_one(&mut **tx)
+            .await?;
+    // An address another person already has stays where it was: one person per address.
+    let clash: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM people WHERE lower(email) = lower($1) AND id <> $2)",
+    )
+    .bind(&email)
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let want = PersonFields {
+        name,
+        email: if clash {
+            before.email.clone()
+        } else {
+            Some(email)
+        },
+    };
+    if want == before {
+        return Ok(());
+    }
+    sqlx::query("UPDATE people SET name = $2, email = $3, updated_at = now() WHERE id = $1")
+        .bind(id)
+        .bind(&want.name)
+        .bind(&want.email)
+        .execute(&mut **tx)
+        .await?;
+    audit_by(tx, actor, "person", id, "update", Some(&before), &want).await
 }

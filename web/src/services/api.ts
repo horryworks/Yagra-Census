@@ -395,6 +395,8 @@ export interface Person {
   email: string | null;
   /** The teams this person is in. */
   team_ids: string[];
+  /** The identity source that fills name and address, if one does. */
+  source: RecordSource | null;
 }
 
 export interface PersonFields {
@@ -570,6 +572,7 @@ export interface SourceRun {
   /** Sent but not taken: Census has the record from elsewhere, or it came twice. */
   skipped: number;
   contracts: number;
+  people: number;
 }
 
 export interface Source {
@@ -585,6 +588,8 @@ export interface Source {
   has_token: boolean;
   /** Certificates trusted for this source (PEM): one the server presents exactly is pinned. */
   ca_cert: string | null;
+  /** The adapter's settings that are not secret (a tenant id, a region, a list of BMCs). */
+  options: Record<string, string | string[]>;
   /** Hours between scheduled runs; null is by hand only. */
   interval_hours: number | null;
   next_run_at: string | null;
@@ -602,6 +607,7 @@ export interface SourceFields {
   interval_hours?: number | null;
   enabled?: boolean;
   ca_cert?: string | null;
+  options?: Record<string, string>;
 }
 
 /** What one source sees of a CI. */
@@ -637,7 +643,7 @@ export function listSources(): Promise<Source[]> {
   return call<Source[]>('/api/v1/sources');
 }
 
-export function createSource(s: SourceFields & { adapter: string; name: string; url: string; token: string }): Promise<Source> {
+export function createSource(s: SourceFields & { adapter: string; name: string; token: string }): Promise<Source> {
   return call<Source>('/api/v1/sources', sendJson('POST', s));
 }
 
@@ -1226,4 +1232,38 @@ export interface Build {
 
 export function getBuild(): Promise<Build> {
   return call<Build>('/api/v1/about/build');
+}
+
+/** A resource a cloud source sees (ADR-024). Every field is the cloud's. */
+export interface CloudResource {
+  /** The observed object's id. */
+  id: string;
+  /** The CI it is linked to, once matching made or found one. */
+  ci_id: string | null;
+  name: string | null;
+  resource_type: string | null;
+  account: string | null;
+  account_name: string | null;
+  region: string | null;
+  zone: string | null;
+  tags: Record<string, unknown>;
+  source_name: string;
+  last_seen: string;
+  services: { id: string; name: string }[];
+}
+
+/** An owning unit (project, account, subscription) and how many resources it holds. */
+export interface CloudAccount {
+  account: string;
+  name: string | null;
+  resources: number;
+  last_seen: string;
+}
+
+export function listCloudResources(provider: string): Promise<CloudResource[]> {
+  return call<CloudResource[]>(`/api/v1/cloud/${encodeURIComponent(provider)}/resources`);
+}
+
+export function listCloudAccounts(provider: string): Promise<CloudAccount[]> {
+  return call<CloudAccount[]>(`/api/v1/cloud/${encodeURIComponent(provider)}/accounts`);
 }

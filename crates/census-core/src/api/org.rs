@@ -291,12 +291,15 @@ struct PersonRow {
     person: Person,
     /// The teams this person is in.
     team_ids: Vec<Uuid>,
+    /// The identity source that fills name and address, if one does (ADR-024).
+    #[sqlx(skip)]
+    source: Option<super::owned::SourceRef>,
 }
 
 const PERSON_SELECT: &str = "SELECT id, name, name_local, email FROM people";
 
 async fn people(State(st): State<AppState>) -> Result<Json<Vec<PersonRow>>, ApiError> {
-    let rows: Vec<PersonRow> = sqlx::query_as(
+    let mut rows: Vec<PersonRow> = sqlx::query_as(
         "SELECT p.id, p.name, p.name_local, p.email, \
            COALESCE(array_agg(m.team_id ORDER BY m.team_id) FILTER (WHERE m.team_id IS NOT NULL), \
                     '{}') AS team_ids \
@@ -305,6 +308,10 @@ async fn people(State(st): State<AppState>) -> Result<Json<Vec<PersonRow>>, ApiE
     )
     .fetch_all(&st.pool)
     .await?;
+    let mut sources = super::owned::sources_of(&st.pool, super::owned::PERSON).await?;
+    for r in &mut rows {
+        r.source = sources.remove(&r.person.id);
+    }
     Ok(Json(rows))
 }
 
@@ -407,6 +414,15 @@ async fn update_person(
     };
     if after == before {
         return Ok(Json(before));
+    }
+    // Name and address are the identity source's while it sends this person (ADR-003).
+    if super::owned::is_owned(&mut *tx, super::owned::PERSON, id).await? {
+        if after.name != before.name {
+            return Err(super::owned::refused("name"));
+        }
+        if after.email != before.email {
+            return Err(super::owned::refused("email"));
+        }
     }
     sqlx::query(
         "UPDATE people SET name = $2, name_local = $3, email = $4, updated_at = now() \

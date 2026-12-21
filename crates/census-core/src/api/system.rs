@@ -337,16 +337,26 @@ async fn outbound(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
         }
     };
     let rows: Vec<SourceDest> = sqlx::query_as(
-        "SELECT s.id, s.name, s.url, s.enabled, r.finished_at, r.status \
+        "SELECT s.id, s.name, s.adapter, s.url, s.options, s.enabled, r.finished_at, r.status \
              FROM sources s LEFT JOIN LATERAL ( \
                  SELECT finished_at, status FROM source_runs WHERE source_id = s.id \
                    AND finished_at IS NOT NULL ORDER BY started_at DESC LIMIT 1) r ON true \
-             WHERE s.delivery = 'pull' AND s.url IS NOT NULL ORDER BY s.name",
+             WHERE s.delivery = 'pull' ORDER BY s.name",
     )
     .fetch_all(&st.pool)
     .await?;
+    // A source may reach several hosts (a sign-in host, one per BMC): each is a destination.
     let mut items: Vec<Value> = rows
         .into_iter()
+        .flat_map(|(id, name, adapter, url, options, enabled, at, status)| {
+            crate::intake::adapters::destinations(
+                adapter.as_deref().unwrap_or_default(),
+                url.as_deref(),
+                &options,
+            )
+            .into_iter()
+            .map(move |u| (id, name.clone(), u, enabled, at, status.clone()))
+        })
         .filter_map(|(id, name, url, enabled, at, status)| {
             let dest = destination(&url)?;
             let host = dest
@@ -386,11 +396,14 @@ async fn outbound(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
     })))
 }
 
-/// A pull source as the Destinations list needs it: id, name, URL, enabled, last finished run.
+/// A pull source as the Destinations list needs it: id, name, adapter, URL, options, enabled,
+/// last finished run.
 type SourceDest = (
     uuid::Uuid,
     String,
-    String,
+    Option<String>,
+    Option<String>,
+    Value,
     bool,
     Option<OffsetDateTime>,
     Option<String>,

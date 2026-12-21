@@ -8,6 +8,7 @@ mod access;
 mod access_flows_test;
 mod audit;
 mod cis;
+mod cloud;
 mod contracts;
 mod error;
 mod fields;
@@ -74,6 +75,7 @@ fn routes(_: &AppState) -> Router<AppState> {
             "/api/v1",
             about::routes()
                 .merge(cis::routes())
+                .merge(cloud::routes())
                 .merge(places::routes())
                 .merge(org::routes())
                 .merge(services::routes())

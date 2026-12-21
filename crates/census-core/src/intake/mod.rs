@@ -9,9 +9,11 @@
 //! minute for a source whose `next_run_at` has passed. One run at a time per source: a unique index
 //! on the running rows refuses a second.
 
+pub(crate) mod adapters;
 mod http;
 mod ingest;
 mod meraki;
+mod msgraph;
 mod netbox;
 mod records;
 mod retire;
@@ -27,7 +29,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::domain::{
-    AddressStatus, BindsTo, ContractKind, Kind, Metric, PlaceStatus, PrefixStatus,
+    AddressStatus, BindsTo, CloudProvider, ContractKind, Kind, Metric, PlaceStatus, PrefixStatus,
 };
 
 /// One thing a source sees, in the common format (v1). Only `external_id` and `kind` are needed;
@@ -50,8 +52,32 @@ pub(crate) struct Observation {
     pub(crate) macs: Vec<String>,
     /// A site-like value (a Yagra folder, a NetBox site), matched to a place by its aliases later.
     pub(crate) place_hint: Option<String>,
+    /// Where a cloud resource is and who owns it; `None` for anything not in a public cloud.
+    pub(crate) cloud: Option<CloudFacts>,
     /// The tool's own record, kept as is. Census does not read it.
     pub(crate) raw: Value,
+}
+
+/// What a public cloud says of where a resource is (ADR-024).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct CloudFacts {
+    pub(crate) provider: CloudProvider,
+    /// The owning unit's id: a GCP project, an AWS account, an Azure subscription.
+    pub(crate) account: String,
+    pub(crate) account_name: Option<String>,
+    /// The provider's own name for the type.
+    pub(crate) resource_type: String,
+    pub(crate) region: Option<String>,
+    pub(crate) zone: Option<String>,
+    pub(crate) tags: serde_json::Map<String, Value>,
+}
+
+/// A person an identity source knows (ADR-024).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PersonObservation {
+    pub(crate) external_id: String,
+    pub(crate) name: String,
+    pub(crate) email: String,
 }
 
 /// A site a source knows (ADR-019), in the common format.
@@ -134,8 +160,12 @@ pub(crate) struct Fetched {
     pub(crate) prefixes: Option<Vec<PrefixObservation>>,
     pub(crate) addresses: Option<Vec<AddressObservation>>,
     pub(crate) contracts: Option<Vec<ContractObservation>>,
+    pub(crate) people: Option<Vec<PersonObservation>>,
     /// Parts of the source it could not read (a Meraki organisation without API access).
     pub(crate) unread: i32,
+    /// Starts of external ids whose objects stay as they were: a part not read this time must not
+    /// leave what it showed before gone (ADR-024).
+    pub(crate) kept: Vec<String>,
 }
 
 /// Why a read failed, as the code the run records. The remote's own text never leaves here: it
@@ -208,25 +238,24 @@ impl FetchError {
 pub(crate) struct PullTarget {
     pub(crate) id: Uuid,
     pub(crate) adapter: String,
-    pub(crate) url: String,
+    /// `None` only for an adapter without one (Redfish).
+    pub(crate) url: Option<String>,
     pub(crate) token: String,
     pub(crate) ca_cert: Option<String>,
+    pub(crate) options: Value,
     /// The proxy settings at the time the run started.
     #[sqlx(skip)]
     pub(crate) outbound: crate::settings::OutboundSettings,
 }
 
-/// The adapters, by the name `sources.adapter` holds. The one place that names them.
-pub(crate) const ADAPTERS: [&str; 3] = ["yagra", "netbox", "meraki"];
-
 async fn fetch(target: &PullTarget) -> Result<Fetched, FetchError> {
-    let client = http::Client::new(
-        &target.url,
-        &target.token,
-        &target.adapter,
-        target.ca_cert.as_deref(),
-        &target.outbound,
-    )?;
+    let url = target.url.as_deref().unwrap_or_default();
+    let ca = target.ca_cert.as_deref();
+    if target.adapter == "msgraph" {
+        let bare = http::Client::bare(url, ca, &target.outbound)?;
+        return msgraph::fetch(&bare, url, &target.token, &target.options).await;
+    }
+    let client = http::Client::new(url, &target.token, &target.adapter, ca, &target.outbound)?;
     match target.adapter.as_str() {
         "yagra" => Ok(Fetched {
             devices: yagra::fetch(&client).await?,
@@ -264,7 +293,7 @@ pub(crate) async fn start_run(
     trigger: &str,
 ) -> Result<Uuid, StartError> {
     let target: Option<PullTarget> = sqlx::query_as(
-        "SELECT id, adapter, url, token, ca_cert FROM sources \
+        "SELECT id, adapter, url, token, ca_cert, options FROM sources \
          WHERE id = $1 AND delivery = 'pull'",
     )
     .bind(source_id)
@@ -316,7 +345,8 @@ async fn execute(pool: &PgPool, target: &PullTarget, run_id: Uuid) {
             sqlx::query(
                 "UPDATE source_runs SET status = 'ok', finished_at = now(), seen = $2, \
                    new_objects = $3, gone = $4, linked = $5, created_cis = $6, candidates = $7, \
-                   sites = $8, prefixes = $9, addresses = $10, skipped = $11, contracts = $12 \
+                   sites = $8, prefixes = $9, addresses = $10, skipped = $11, contracts = $12, \
+                   people = $13 \
                  WHERE id = $1",
             )
             .bind(run_id)
@@ -331,6 +361,7 @@ async fn execute(pool: &PgPool, target: &PullTarget, run_id: Uuid) {
             .bind(r.addresses)
             .bind(r.skipped)
             .bind(r.contracts)
+            .bind(r.people)
             .execute(pool)
             .await
         }
@@ -370,12 +401,15 @@ async fn take_in(
     if let Some(prefixes) = &found.prefixes {
         records::prefixes(pool, source_id, prefixes, &mut r).await?;
     }
-    let c = ingest::ingest(pool, source_id, run_id, &found.devices).await?;
+    let c = ingest::ingest(pool, source_id, run_id, &found.devices, &found.kept).await?;
     if let Some(addresses) = &found.addresses {
         records::addresses(pool, source_id, addresses, &mut r).await?;
     }
     if let Some(contracts) = &found.contracts {
         records::contracts(pool, source_id, contracts, &mut r).await?;
+    }
+    if let Some(people) = &found.people {
+        records::people(pool, source_id, people, &mut r).await?;
     }
     Ok((c, r))
 }

@@ -1158,3 +1158,311 @@ async fn meraki_fills_contracts_and_renewals(pool: sqlx::PgPool) {
     .unwrap();
     assert_eq!(audited, 1);
 }
+
+/// A fake Microsoft Graph tenant answering every part on one base (ADR-024's stand-in URL): two
+/// pages of people, Intune and Defender PCs that overlap, one SKU and two Azure resources over two
+/// pages. `no_defender` makes Defender refuse, as a tenant without the permission does.
+fn fake_graph(base: Arc<std::sync::Mutex<String>>, no_defender: Arc<AtomicBool>) -> Router {
+    #[derive(Clone)]
+    struct S {
+        base: Arc<std::sync::Mutex<String>>,
+        no_defender: Arc<AtomicBool>,
+    }
+    async fn token(
+        axum::extract::Path(tenant): axum::extract::Path<String>,
+        body: String,
+    ) -> Response {
+        let form: std::collections::HashMap<String, String> = body
+            .split('&')
+            .filter_map(|kv| kv.split_once('='))
+            .map(|(k, v)| (k.to_owned(), v.replace("%2F", "/").replace("%3A", ":")))
+            .collect();
+        if tenant != "contoso.example.com"
+            || form.get("client_secret").map(String::as_str) != Some("s3cret")
+        {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({"error": "invalid_client"})),
+            )
+                .into_response();
+        }
+        let scope = form.get("scope").cloned().unwrap_or_default();
+        let t = if scope.contains("securitycenter") {
+            "tok-def"
+        } else if scope.contains("management") {
+            "tok-mgmt"
+        } else {
+            "tok-graph"
+        };
+        Json(json!({"access_token": t, "token_type": "Bearer", "expires_in": 3599})).into_response()
+    }
+    async fn users(
+        State(s): State<S>,
+        h: HeaderMap,
+        Query(q): Query<std::collections::HashMap<String, String>>,
+    ) -> Response {
+        if !authorized(&h, "Bearer tok-graph") {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        if q.get("$skiptoken").map(String::as_str) == Some("2") {
+            return Json(json!({"value": [
+                {"id": "u3", "displayName": "Guest One", "mail": "guest@partner.example", "accountEnabled": true, "userType": "Guest"},
+                {"id": "u4", "displayName": "Old Account", "mail": "old@example.com", "accountEnabled": false, "userType": "Member"}
+            ]}))
+            .into_response();
+        }
+        let next = format!("{}/ms/v1.0/users?$skiptoken=2", s.base.lock().unwrap());
+        Json(json!({"value": [
+            {"id": "u1", "displayName": "Pat Example", "mail": "Pat@Example.com", "accountEnabled": true, "userType": "Member"},
+            {"id": "u2", "displayName": "Sam Example", "mail": "sam@example.com", "accountEnabled": true, "userType": "Member"}
+        ], "@odata.nextLink": next}))
+        .into_response()
+    }
+    async fn devices(h: HeaderMap) -> Response {
+        if !authorized(&h, "Bearer tok-graph") {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        Json(json!({"value": [
+            {"id": "i1", "deviceName": "PC-001", "manufacturer": "Lenovo", "model": "ThinkPad T14",
+             "serialNumber": "PF0TEST1", "operatingSystem": "Windows", "osVersion": "10.0.22631",
+             "wiFiMacAddress": "AABBCC000001", "ethernetMacAddress": "", "azureADDeviceId": "E1"},
+            {"id": "i2", "deviceName": "MAC-002", "manufacturer": "Apple", "model": "MacBook Air",
+             "serialNumber": "C02TEST2", "operatingSystem": "macOS", "osVersion": "15.1",
+             "azureADDeviceId": "00000000-0000-0000-0000-000000000000"},
+            {"id": "i3", "deviceName": "PHONE-1", "operatingSystem": "iOS", "azureADDeviceId": "E9"}
+        ]}))
+        .into_response()
+    }
+    async fn machines(State(s): State<S>, h: HeaderMap) -> Response {
+        if s.no_defender.load(Ordering::SeqCst) {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+        if !authorized(&h, "Bearer tok-def") {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        Json(json!({"value": [
+            {"id": "m1", "computerDnsName": "pc-001.example.com", "osPlatform": "Windows11",
+             "lastIpAddress": "192.0.2.21", "aadDeviceId": "e1"},
+            {"id": "m2", "computerDnsName": "pc-003.example.com", "osPlatform": "Windows10",
+             "lastIpAddress": "192.0.2.23", "aadDeviceId": null},
+            {"id": "m3", "computerDnsName": "srv-01.example.com", "osPlatform": "WindowsServer2022"}
+        ]}))
+        .into_response()
+    }
+    async fn skus(h: HeaderMap) -> Response {
+        if !authorized(&h, "Bearer tok-graph") {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        Json(json!({"value": [
+            {"skuId": "sku-e3", "skuPartNumber": "SPE_E3", "capabilityStatus": "Enabled",
+             "consumedUnits": 2, "prepaidUnits": {"enabled": 25}, "appliesTo": "User"}
+        ]}))
+        .into_response()
+    }
+    async fn graph_query(h: HeaderMap, Json(body): Json<Value>) -> Response {
+        if !authorized(&h, "Bearer tok-mgmt") {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        let q = body["query"].as_str().unwrap_or_default();
+        if q.starts_with("ResourceContainers") {
+            return Json(json!({"data": [{"subscriptionId": "sub-1", "name": "Production"}]}))
+                .into_response();
+        }
+        assert!(q.contains("microsoft.compute/virtualmachines"), "{q}");
+        if body["options"]["$skipToken"] == "p2" {
+            return Json(json!({"data": [
+                {"id": "/subscriptions/sub-1/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/stexample",
+                 "name": "stexample", "type": "microsoft.storage/storageaccounts", "location": "japaneast",
+                 "subscriptionId": "sub-1", "tags": {}, "zones": null}
+            ]}))
+            .into_response();
+        }
+        Json(json!({"data": [
+            {"id": "/subscriptions/sub-1/resourceGroups/RG/providers/Microsoft.Compute/virtualMachines/vm-web-01",
+             "name": "vm-web-01", "type": "microsoft.compute/virtualmachines", "location": "japaneast",
+             "subscriptionId": "sub-1", "tags": {"service": "web", "env": "prod"}, "zones": ["1"]}
+        ], "$skipToken": "p2"}))
+        .into_response()
+    }
+    Router::new()
+        .route("/ms/:tenant/oauth2/v2.0/token", axum::routing::post(token))
+        .route("/ms/v1.0/users", get(users))
+        .route("/ms/v1.0/deviceManagement/managedDevices", get(devices))
+        .route("/ms/v1.0/subscribedSkus", get(skus))
+        .route("/ms/api/machines", get(machines))
+        .route(
+            "/ms/providers/Microsoft.ResourceGraph/resources",
+            axum::routing::post(graph_query),
+        )
+        .with_state(S { base, no_defender })
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs DATABASE_URL"]
+async fn msgraph_fills_people_pcs_licences_and_azure(pool: sqlx::PgPool) {
+    let base = Arc::new(std::sync::Mutex::new(String::new()));
+    let no_defender = Arc::new(AtomicBool::new(false));
+    let url = serve(fake_graph(base.clone(), no_defender.clone())).await;
+    *base.lock().unwrap() = url.clone();
+
+    // Pat was entered by hand before the tenant was connected.
+    let (s, pat) = call(
+        &pool,
+        "POST",
+        "/api/v1/people",
+        Some(json!({"name": "Pat (typed)", "email": "pat@example.com"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{pat}");
+
+    // The tenant and client ids are required, and checked.
+    let (s, e) = call(&pool, "POST", "/api/v1/sources",
+        Some(json!({"adapter": "msgraph", "name": "Entra", "url": format!("{url}/ms"), "token": "s3cret",
+                    "options": {"tenant_id": "contoso.example.com"}}))).await;
+    assert_eq!(
+        (s, e["field"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("options.client_id")),
+        "{e}"
+    );
+    let (s, src) = call(&pool, "POST", "/api/v1/sources",
+        Some(json!({"adapter": "msgraph", "name": "Entra", "url": format!("{url}/ms"), "token": "s3cret",
+                    "options": {"tenant_id": "contoso.example.com", "client_id": "app-1"}}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{src}");
+    assert_eq!(src["options"]["client_id"], "app-1");
+    let id = src["id"].as_str().unwrap().to_owned();
+
+    let r = run(&pool, &id).await;
+    assert_eq!(r["status"], "ok", "{r}");
+    // PCs: PC-001 (Intune and Defender, one object), MAC-002 (Intune only, not joined), pc-003
+    // (Defender only); the phone and the server are not PCs. Azure: two resources over two pages.
+    assert_eq!(
+        (
+            r["seen"].as_i64(),
+            r["people"].as_i64(),
+            r["contracts"].as_i64(),
+            r["skipped"].as_i64()
+        ),
+        (Some(5), Some(2), Some(1), Some(0)),
+        "{r}"
+    );
+
+    // Pat is the person typed by hand, now filled by the tenant; guests and disabled accounts are not.
+    let (_, people) = call(&pool, "GET", "/api/v1/people", None).await;
+    let people = people.as_array().unwrap().clone();
+    assert_eq!(people.len(), 2, "{people:?}");
+    let pat_row = people.iter().find(|p| p["id"] == pat["id"]).unwrap();
+    assert_eq!(
+        (pat_row["name"].as_str(), pat_row["email"].as_str()),
+        (Some("Pat Example"), Some("Pat@Example.com"))
+    );
+    assert_eq!(pat_row["source"]["name"], "Entra");
+    // Its name and address are the tenant's; the local name is still a person's.
+    let pat_id = pat["id"].as_str().unwrap();
+    let (s, e) = call(
+        &pool,
+        "PATCH",
+        &format!("/api/v1/people/{pat_id}"),
+        Some(json!({"name": "Patricia"})),
+    )
+    .await;
+    assert_eq!(
+        (s, e["error"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("owned_by_source")),
+        "{e}"
+    );
+    let (s, _) = call(
+        &pool,
+        "PATCH",
+        &format!("/api/v1/people/{pat_id}"),
+        Some(json!({"name_local": "パット"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+
+    // One PC both parts see: Intune's facts and Defender's address.
+    let pcs: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT external_id, hostname, host(primary_ip) FROM observed_objects \
+         WHERE source_id = $1::uuid AND cloud_provider IS NULL ORDER BY external_id",
+    )
+    .bind(&id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        pcs,
+        vec![
+            (
+                "defender:m2".to_owned(),
+                Some("pc-003.example.com".to_owned()),
+                Some("192.0.2.23".to_owned())
+            ),
+            (
+                "device:e1".to_owned(),
+                Some("PC-001".to_owned()),
+                Some("192.0.2.21".to_owned())
+            ),
+            ("intune:i2".to_owned(), Some("MAC-002".to_owned()), None),
+        ]
+    );
+
+    // The SKU is a subscription with seats given to people.
+    let (_, contracts) = call(&pool, "GET", "/api/v1/contracts", None).await;
+    assert_eq!(contracts[0]["name"], "SPE_E3", "{contracts}");
+    assert_eq!(contracts[0]["party_name"], "Microsoft");
+
+    // Azure lands under Cloud, with its subscription's name.
+    let (s, res) = call(&pool, "GET", "/api/v1/cloud/azure/resources", None).await;
+    assert_eq!(s, StatusCode::OK, "{res}");
+    let res = res.as_array().unwrap().clone();
+    assert_eq!(res.len(), 2, "{res:?}");
+    let vm = res.iter().find(|x| x["name"] == "vm-web-01").unwrap();
+    assert_eq!(
+        (
+            vm["resource_type"].as_str(),
+            vm["account_name"].as_str(),
+            vm["zone"].as_str(),
+            vm["tags"]["service"].as_str()
+        ),
+        (
+            Some("microsoft.compute/virtualmachines"),
+            Some("Production"),
+            Some("1"),
+            Some("web")
+        )
+    );
+    assert!(vm["ci_id"].is_string());
+    let (_, accounts) = call(&pool, "GET", "/api/v1/cloud/azure/accounts", None).await;
+    assert_eq!(
+        accounts,
+        json!([{"account": "sub-1", "name": "Production", "resources": 2, "last_seen": accounts[0]["last_seen"]}])
+    );
+    let (s, _) = call(&pool, "GET", "/api/v1/cloud/oracle/resources", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // Defender stops answering: the read still ends well, counts the part it skipped, and the PC
+    // only Defender saw is not gone.
+    no_defender.store(true, Ordering::SeqCst);
+    let r = run(&pool, &id).await;
+    assert_eq!(r["status"], "ok", "{r}");
+    assert_eq!(
+        (r["skipped"].as_i64(), r["gone"].as_i64()),
+        (Some(1), Some(0)),
+        "{r}"
+    );
+
+    // A wrong secret is the token's fault.
+    let (s, _) = call(
+        &pool,
+        "PATCH",
+        &format!("/api/v1/sources/{id}"),
+        Some(json!({"token": "wrong"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let r = run(&pool, &id).await;
+    assert_eq!(
+        (r["status"].as_str(), r["error"].as_str()),
+        (Some("failed"), Some("auth")),
+        "{r}"
+    );
+}

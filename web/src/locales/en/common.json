@@ -429,7 +429,16 @@
       "url": "Enter an http or https address, like https://yagra.example.com.",
       "token": "Paste the token without spaces.",
       "interval_hours": "Enter 1 to 168, or leave it blank to run by hand.",
-      "ca_cert": "Paste one or more certificates in PEM form (-----BEGIN CERTIFICATE-----)."
+      "ca_cert": "Paste one or more certificates in PEM form (-----BEGIN CERTIFICATE-----).",
+      "option": "Check this value: no spaces, up to 200 characters.",
+      "optionRequired": "Enter this value.",
+      "secret": {
+        "token": "Paste the token without spaces.",
+        "clientSecret": "Paste the secret’s value without spaces.",
+        "password": "Enter the password.",
+        "serviceAccountKey": "Paste the whole JSON key file Google gave for the service account.",
+        "secretKey": "Paste the secret key without spaces."
+      }
     },
     "tokenForUrl": "Enter the token again for the new URL.",
     "caCert": "Trusted certificate",
@@ -438,7 +447,22 @@
     "skipped_one": "{{count}} skipped",
     "skipped_other": "{{count}} skipped",
     "foundContracts_one": "{{count}} contract",
-    "foundContracts_other": "{{count}} contracts"
+    "foundContracts_other": "{{count}} contracts",
+    "options": {
+      "tenant_id": "Tenant ID",
+      "client_id": "Client ID"
+    },
+    "secret": {
+      "token": "API token",
+      "clientSecret": "Client secret",
+      "password": "Password",
+      "serviceAccountKey": "Service account key (JSON)",
+      "secretKey": "Secret key"
+    },
+    "hostCount_one": "{{count}} host",
+    "hostCount_other": "{{count}} hosts",
+    "foundPeople_one": "{{count}} person",
+    "foundPeople_other": "{{count}} people"
   },
   "deliveries": {
     "push": "Push",
@@ -490,7 +514,8 @@
   "adapters": {
     "yagra": "Yagra",
     "netbox": "NetBox",
-    "meraki": "Meraki"
+    "meraki": "Meraki",
+    "msgraph": "Microsoft Graph"
   },
   "observed": {
     "hostname": "Host name",
