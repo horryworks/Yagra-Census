@@ -246,8 +246,9 @@ impl Client {
     }
 
     /// As `json`, but any refusal from the tool (a non-2xx answer, or one that is not JSON) is
-    /// `None`: a detail that may be missing (a VM without guest tools, a node that is down). A
-    /// refused credential and a lost connection still end the read.
+    /// `None`: a detail that may be missing (a VM without guest tools, a node that is down) or
+    /// that this account may not read (403). A credential refused outright (401) and a lost
+    /// connection still end the read.
     pub(super) async fn json_or_none(
         &self,
         mut req: Request<'_>,
@@ -256,7 +257,7 @@ impl Client {
         req.retry = false;
         match self.json(req).await {
             Ok(v) => Ok(Some(v)),
-            Err(FetchError::Http(_) | FetchError::BadResponse) => Ok(None),
+            Err(FetchError::Http(_) | FetchError::Auth(403) | FetchError::BadResponse) => Ok(None),
             Err(e) => Err(e),
         }
     }

@@ -2,6 +2,9 @@
 //! The Proxmox VE adapter (ADR-020, ADR-024): a cluster's nodes, VMs and containers, read with an
 //! API token (`Authorization: PVEAPIToken=<user@realm!name>=<secret>`), Auditor role or the like.
 //!
+//! - `GET /api2/json/access/permissions`: what the token may read. `cluster/resources` leaves out
+//!   what it may not, without an error, so a token with no `VM.Audit` anywhere would look like a
+//!   cluster whose guests are all gone; it is refused here instead.
 //! - `GET /api2/json/cluster/resources`: every node, VM (`qemu`) and container (`lxc`), templates
 //!   left out.
 //! - `GET /api2/json/nodes/{node}/{qemu|lxc}/{vmid}/config`: its OS type and NICs (MACs).
@@ -72,6 +75,12 @@ pub(super) async fn fetch(
         "authorization",
         &format!("PVEAPIToken={token_id}={secret}"),
     )?;
+    let allowed = api
+        .json(Request::get("api2/json/access/permissions", &[]))
+        .await?;
+    if !may_audit_guests(&allowed) {
+        return Err(FetchError::Auth(403));
+    }
     let all = data(
         api.json(Request::get("api2/json/cluster/resources", &[]))
             .await?,
@@ -113,6 +122,37 @@ pub(super) async fn fetch(
         ..Fetched::default()
     })
 }
+
+/// Whether the token holds `VM.Audit` on any path. `data` maps each path to its privileges.
+fn may_audit_guests(answer: &Value) -> bool {
+    answer["data"]
+        .as_object()
+        .is_some_and(|paths| paths.values().any(|p| !p["VM.Audit"].is_null()))
+}
+
+/// Proxmox's code for a VM's OS type, in words. A container's (`debian`) and one not listed stay
+/// as they are.
+fn os_name(code: &str) -> &str {
+    match code {
+        "l24" | "l26" => "Linux",
+        "wxp" => "Windows XP",
+        "w2k" => "Windows 2000",
+        "w2k3" => "Windows Server 2003",
+        "w2k8" => "Windows Server 2008",
+        "wvista" => "Windows Vista",
+        "win7" => "Windows 7",
+        "win8" => "Windows 8",
+        "win10" => "Windows 10",
+        "win11" => "Windows 11",
+        "solaris" => "Solaris",
+        "other" => "Other",
+        c => c,
+    }
+}
+
+/// The parts of a guest's config that are not Census's to keep: free text a person wrote, sign-in
+/// details, and raw QEMU arguments.
+const NOT_KEPT: [&str; 5] = ["description", "cipassword", "ciuser", "sshkeys", "args"];
 
 /// The `data` array Proxmox wraps every answer in.
 fn data(v: Value) -> Result<Vec<Value>, FetchError> {
@@ -208,7 +248,10 @@ fn address(nets: &Value) -> Option<IpAddr> {
 }
 
 fn guest(r: &Res, config: Option<Value>, nets: Option<Value>, raw: Value) -> Observation {
-    let cfg = config.map(|c| c["data"].clone()).unwrap_or(Value::Null);
+    let mut cfg = config.map(|c| c["data"].clone()).unwrap_or(Value::Null);
+    if let Some(m) = cfg.as_object_mut() {
+        m.retain(|k, _| !NOT_KEPT.contains(&k.as_str()));
+    }
     Observation {
         external_id: r.id.clone(),
         object_kind: r.kind.clone(),
@@ -221,7 +264,7 @@ fn guest(r: &Res, config: Option<Value>, nets: Option<Value>, raw: Value) -> Obs
         vendor: None,
         model: None,
         serials: Vec::new(),
-        os: cfg["ostype"].as_str().map(str::to_owned),
+        os: cfg["ostype"].as_str().map(|c| os_name(c).to_owned()),
         os_version: None,
         primary_ip: nets.as_ref().and_then(address),
         macs: macs(&cfg),
@@ -247,6 +290,26 @@ mod tests {
         ] {
             assert!(!valid_token_id(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_token_without_vm_audit_is_told_apart() {
+        assert!(may_audit_guests(
+            &json!({"data": {"/pool/a": {"VM.Audit": 1}}})
+        ));
+        assert!(!may_audit_guests(&json!({"data": {}})));
+        assert!(!may_audit_guests(&json!({"data": {"/": {"Sys.Audit": 1}}})));
+    }
+
+    #[test]
+    fn a_guest_keeps_no_notes_or_sign_in_details() {
+        let r: Res =
+            serde_json::from_value(json!({"id": "qemu/1", "type": "qemu", "vmid": 1})).unwrap();
+        let cfg = json!({"data": {"ostype": "win11", "cores": 2, "description": "pw: x",
+                                  "sshkeys": "k", "cipassword": "**"}});
+        let o = guest(&r, Some(cfg), None, Value::Null);
+        assert_eq!(o.os.as_deref(), Some("Windows 11"));
+        assert_eq!(o.raw["config"], json!({"ostype": "win11", "cores": 2}));
     }
 
     #[test]

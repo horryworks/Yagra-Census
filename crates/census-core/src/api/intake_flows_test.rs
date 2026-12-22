@@ -1709,6 +1709,16 @@ fn fake_proxmox() -> Router {
         ]}))
         .into_response()
     }
+    /// A second token, `none`, signs in but has been given no permission, as a new token has.
+    async fn permissions(h: HeaderMap) -> Response {
+        if authorized(&h, "PVEAPIToken=census@pve!none=0000-secret") {
+            return Json(json!({"data": {}})).into_response();
+        }
+        if !ok(&h) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        Json(json!({"data": {"/": {"VM.Audit": 1, "Sys.Audit": 1}}})).into_response()
+    }
     async fn status() -> Json<Value> {
         Json(json!({"data": {"pveversion": "pve-manager/8.2.4/faa83925c9641325"}}))
     }
@@ -1727,9 +1737,11 @@ fn fake_proxmox() -> Router {
                              "net0": "name=eth0,bridge=vmbr0,hwaddr=BC:24:11:00:00:02,ip=dhcp"}}))
     }
     async fn no_interfaces() -> Response {
-        (StatusCode::NOT_IMPLEMENTED, "Method not implemented").into_response()
+        // As Proxmox VE 8 answers a token whose role may not ask a guest.
+        (StatusCode::FORBIDDEN, "Permission check failed").into_response()
     }
     Router::new()
+        .route("/api2/json/access/permissions", get(permissions))
         .route("/api2/json/cluster/resources", get(resources))
         .route("/api2/json/nodes/pve1/status", get(status))
         .route("/api2/json/nodes/pve1/qemu/100/config", get(qemu_config))
@@ -1856,11 +1868,36 @@ async fn vcenter_and_proxmox_fill_hosts_and_vms(pool: sqlx::PgPool) {
             (
                 "qemu/100".to_owned(),
                 "vm".to_owned(),
-                Some("l26".to_owned()),
+                Some("Linux".to_owned()),
                 Some("192.0.2.60".to_owned())
             ),
         ]
     );
+
+    // A token with no permission is refused, not read as a cluster whose guests are all gone.
+    let id = src["id"].as_str().unwrap();
+    let (s, _) = call(
+        &pool,
+        "PATCH",
+        &format!("/api/v1/sources/{id}"),
+        Some(json!({"options": {"token_id": "census@pve!none"}})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let r = run(&pool, id).await;
+    assert_eq!(
+        (r["error"].as_str(), r["error_status"].as_i64()),
+        (Some("auth"), Some(403)),
+        "{r}"
+    );
+    let gone: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM observed_objects WHERE source_id = $1::uuid AND gone_at IS NOT NULL",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(gone, 0);
 }
 
 /// A fake AWS Config: checks the SigV4 header's shape and the target, answers two pages.
