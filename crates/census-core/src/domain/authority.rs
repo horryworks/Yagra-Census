@@ -32,7 +32,8 @@ impl Authority {
 
 use Authority::{Device, Ledger, Reconciled};
 use Kind::{
-    Certificate, Circuit, CloudResource, DeviceStack, Domain, NetworkDevice, Pc, Server, Vm,
+    Certificate, Circuit, CloudResource, DeviceStack, Domain, Hostname, NetworkDevice, Pc, Server,
+    Vm,
 };
 
 /// The fields every kind lists. The table must cover each of them for each kind.
@@ -122,6 +123,12 @@ const RULES: &[(Kind, &str, Authority)] = &[
     (Domain, "place_id", Ledger),
     (Domain, "owner_team_id", Ledger),
     (Domain, "expires_at", Reconciled),
+    // Published host names: a WAF or CDN says which exist (ADR-026). People add only the owner.
+    (Hostname, "existence", Device),
+    (Hostname, "name", Device),
+    (Hostname, "lifecycle", Device),
+    (Hostname, "place_id", Device),
+    (Hostname, "owner_team_id", Ledger),
 ];
 
 /// The authority of `field` for `kind`, or `None` if the kind has no such field.
@@ -170,7 +177,7 @@ mod tests {
             .into_iter()
             .filter(|k| authority(*k, "existence") == Some(Device))
             .collect();
-        assert_eq!(observed, vec![CloudResource, Pc]);
+        assert_eq!(observed, vec![CloudResource, Pc, Hostname]);
         assert_eq!(authority(Circuit, "existence"), Some(Ledger));
         assert_eq!(authority(NetworkDevice, "existence"), Some(Reconciled));
     }

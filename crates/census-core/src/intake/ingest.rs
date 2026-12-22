@@ -9,7 +9,12 @@
 //!    - **strong:** a serial (with a compatible maker) that another source's linked object has →
 //!      link to that CI. Two CIs claim it → a person decides.
 //!    - **weak:** a CI named like its host, not yet seen by this source → a person decides.
-//!    - **nothing:** create the CI, `unclassified`, and queue it for a person to confirm.
+//!    - **nothing:** create the CI. Where the kind's existence is the source's to say (a PC, a
+//!      cloud resource, a host name) it is confirmed; otherwise it is `unclassified` and queued
+//!      for a person to confirm.
+//!
+//!    A published host name is its own identifier: it links to the CI of exactly that name, and
+//!    never waits as a device whose name starts the same (ADR-026).
 //!
 //! Every run reads everything, so an object of this source that was not in it is marked gone.
 
@@ -20,6 +25,7 @@ use uuid::Uuid;
 
 use super::Observation;
 use crate::api::{audit_by, ApiError};
+use crate::domain::authority::{authority, Authority};
 use crate::domain::{Kind, Review};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -73,8 +79,8 @@ pub(super) async fn ingest(
             continue;
         }
         match matched(&mut tx, source_id, object_id, o).await? {
-            Match::Strong(ci_id) => {
-                link(&mut tx, object_id, ci_id, "serial").await?;
+            Match::Strong(ci_id, rule) => {
+                link(&mut tx, object_id, Some(ci_id), rule).await?;
                 counts.linked += 1;
             }
             Match::Ask(ci_ids) => {
@@ -86,7 +92,9 @@ pub(super) async fn ingest(
             Match::Nothing => {
                 let ci_id = create_ci(&mut tx, &actor, o).await?;
                 link(&mut tx, object_id, Some(ci_id), "created").await?;
-                queue(&mut tx, "unclassified", Some(ci_id), object_id).await?;
+                if review_of_new(o.kind) == Review::Unclassified {
+                    queue(&mut tx, "unclassified", Some(ci_id), object_id).await?;
+                }
                 counts.created_cis += 1;
             }
         }
@@ -169,7 +177,8 @@ async fn keep(
 }
 
 enum Match {
-    Strong(Option<Uuid>),
+    /// The CI, and the rule that found it.
+    Strong(Uuid, &'static str),
     Ask(Vec<Option<Uuid>>),
     Nothing,
 }
@@ -180,6 +189,20 @@ async fn matched(
     object_id: Uuid,
     o: &Observation,
 ) -> Result<Match, ApiError> {
+    if o.kind == Kind::Hostname {
+        let ci_ids: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM config_items \
+             WHERE kind = 'hostname' AND lifecycle <> 'retired' AND name = $1 ORDER BY id LIMIT 5",
+        )
+        .bind(ci_name(o))
+        .fetch_all(&mut **tx)
+        .await?;
+        return Ok(match ci_ids.as_slice() {
+            [] => Match::Nothing,
+            [one] => Match::Strong(*one, "hostname"),
+            _ => Match::Ask(ci_ids.into_iter().map(Some).collect()),
+        });
+    }
     let serials: Vec<String> = o.serials.iter().map(|s| normal_serial(s)).collect();
     if !serials.is_empty() {
         // A maker both sides name must agree on its first word ("Cisco" and "Cisco Systems").
@@ -198,7 +221,7 @@ async fn matched(
         .await?;
         match ci_ids.len() {
             0 => {}
-            1 => return Ok(Match::Strong(Some(ci_ids[0]))),
+            1 => return Ok(Match::Strong(ci_ids[0], "serial")),
             _ => return Ok(Match::Ask(ci_ids.into_iter().map(Some).collect())),
         }
     }
@@ -276,8 +299,7 @@ async fn create_ci(
 ) -> Result<Uuid, ApiError> {
     let id = Uuid::now_v7();
     let name = ci_name(o);
-    // The kinds an adapter creates exist by reconciliation: a person confirms them (data-model §3).
-    let review = Review::Unclassified.as_str();
+    let review = review_of_new(o.kind).as_str();
     sqlx::query("INSERT INTO config_items (id, kind, name, review) VALUES ($1, $2, $3, $4)")
         .bind(id)
         .bind(o.kind.as_str())
@@ -302,8 +324,30 @@ async fn create_ci(
     Ok(id)
 }
 
-/// The new CI's name: the host name, else the source's id for it; one line, within the limit.
+/// Whether a person confirms a CI an observation makes: only where the ledger has a say in
+/// whether it exists (data-model §3, ADR-026).
+fn review_of_new(kind: Kind) -> Review {
+    match authority(kind, "existence") {
+        Some(Authority::Device) => Review::Confirmed,
+        Some(Authority::Ledger | Authority::Reconciled) | None => Review::Unclassified,
+    }
+}
+
+/// The new CI's name: the host name, else the source's id for it; one line, within the limit. A
+/// published host name is kept in one form, since it is matched by it.
 fn ci_name(o: &Observation) -> String {
+    let name = line_name(o);
+    if o.kind == Kind::Hostname {
+        let plain = name.trim_end_matches('.').to_lowercase();
+        // A name of dots alone would leave nothing, and one bad record must not fail the read.
+        if !plain.is_empty() {
+            return plain;
+        }
+    }
+    name
+}
+
+fn line_name(o: &Observation) -> String {
     let base = o
         .hostname
         .as_deref()
@@ -403,5 +447,106 @@ mod tests {
             ..o
         };
         assert_eq!(ci_name(&unnamed), "device:7");
+        let published = Observation {
+            kind: Kind::Hostname,
+            hostname: Some("WWW.Example.com.".into()),
+            ..unnamed
+        };
+        assert_eq!(ci_name(&published), "www.example.com");
+        let dots = Observation {
+            hostname: Some(".".into()),
+            ..published
+        };
+        assert_eq!(ci_name(&dots), ".");
+    }
+
+    fn published(external_id: &str, hostname: &str) -> Observation {
+        Observation {
+            external_id: external_id.into(),
+            object_kind: "hostname".into(),
+            kind: Kind::Hostname,
+            hostname: Some(hostname.into()),
+            vendor: None,
+            model: None,
+            serials: vec![],
+            os: None,
+            os_version: None,
+            primary_ip: None,
+            macs: vec![],
+            place_hint: None,
+            cloud: None,
+            raw: serde_json::json!({}),
+        }
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_published_host_name_is_matched_by_its_whole_name(pool: PgPool) {
+        // A device called `www`: the first label of the host name, and not the same thing.
+        sqlx::query("INSERT INTO config_items (id, kind, name) VALUES ($1, 'server', 'www')")
+            .bind(Uuid::now_v7())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut sources = Vec::new();
+        for name in ["A", "B"] {
+            let id = Uuid::now_v7();
+            sqlx::query(
+                "INSERT INTO sources (id, delivery, adapter, name, url, token) \
+                 VALUES ($1, 'pull', 'yagra', $2, 'https://a.example.com', 't')",
+            )
+            .bind(id)
+            .bind(name)
+            .execute(&pool)
+            .await
+            .unwrap();
+            sources.push(id);
+        }
+
+        let first = [
+            published("1", "www.example.com"),
+            published("2", "www.example.net"),
+        ];
+        let c = ingest(&pool, sources[0], Uuid::now_v7(), &first, &[])
+            .await
+            .unwrap();
+        assert_eq!((c.created_cis, c.candidates, c.linked), (2, 0, 0));
+
+        // Another source, another spelling, the same name: the same CI.
+        let second = [published("x", "WWW.example.com.")];
+        let c = ingest(&pool, sources[1], Uuid::now_v7(), &second, &[])
+            .await
+            .unwrap();
+        assert_eq!((c.created_cis, c.candidates, c.linked), (0, 0, 1));
+
+        let rule: String = sqlx::query_scalar("SELECT rule FROM ci_links WHERE rule <> 'created'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(rule, "hostname");
+        // The source says which exist, so nobody is asked to confirm them.
+        let (unconfirmed, queued): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM config_items WHERE review <> 'confirmed'), \
+                    (SELECT count(*) FROM review_items)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((unconfirmed, queued), (0, 0));
+    }
+
+    #[test]
+    fn only_a_kind_the_ledger_has_a_say_in_waits_for_a_person() {
+        for k in [Kind::Pc, Kind::CloudResource, Kind::Hostname] {
+            assert_eq!(review_of_new(k), Review::Confirmed, "{}", k.as_str());
+        }
+        for k in [
+            Kind::NetworkDevice,
+            Kind::DeviceStack,
+            Kind::Server,
+            Kind::Vm,
+        ] {
+            assert_eq!(review_of_new(k), Review::Unclassified, "{}", k.as_str());
+        }
     }
 }

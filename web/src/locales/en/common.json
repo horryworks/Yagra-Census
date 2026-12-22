@@ -85,6 +85,8 @@
       "certificatesDesc": "SSL / TLS certificates and where they are used",
       "domains": "Domains",
       "domainsDesc": "Registered domain names",
+      "hostnames": "Hostnames",
+      "hostnamesDesc": "Host names published on the internet",
       "services": "Services",
       "servicesDesc": "Business and systems, tied to real devices and resources",
       "contracts": "Contracts",
@@ -132,7 +134,8 @@
     "pc": "PC",
     "circuit": "Circuit",
     "certificate": "Certificate",
-    "domain": "Domain name"
+    "domain": "Domain name",
+    "hostname": "Hostname"
   },
   "lifecycles": {
     "planned": "Planned",
@@ -1163,7 +1166,8 @@
       "cloud_resource": "No cloud resources yet.",
       "circuit": "No circuits yet.",
       "certificate": "No certificates yet.",
-      "domain": "No domains yet."
+      "domain": "No domains yet.",
+      "hostname": "No hostnames yet. They arrive from a WAF or CDN."
     },
     "device_stack": "Stacks",
     "server": "Servers",
@@ -1172,7 +1176,8 @@
     "cloud_resource": "Cloud resources",
     "circuit": "Circuits",
     "certificate": "Certificates",
-    "domain": "Domains"
+    "domain": "Domains",
+    "hostname": "Hostnames"
   },
   "filter": {
     "search": "Search this list",

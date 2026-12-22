@@ -75,6 +75,7 @@ function SignedIn() {
         <Route path="circuits" element={<CisPage key="circuit" kind="circuit" />} />
         <Route path="certificates" element={<CisPage key="certificate" kind="certificate" />} />
         <Route path="certificates/domains" element={<CisPage key="domain" kind="domain" />} />
+        <Route path="certificates/hostnames" element={<CisPage key="hostname" kind="hostname" />} />
         <Route path="services" element={<ServicesPage />} />
         <Route path="sites" element={<PlacesPage />} />
         {/* The screen was called Places until 2026-12-19; old links still land on it. */}

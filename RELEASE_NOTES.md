@@ -64,6 +64,8 @@
 
 ### Improvements
 
+- **PCs and cloud resources no longer wait in the review queue when they first arrive.** Their source decides whether they exist, so they are created `confirmed`. Network devices, servers and VMs still wait for a person.
+- **A CI kind for published host names** (`hostname`), apart from registered domain names. `GET /api/v1/ci-vocabulary` and Settings › Intake defaults list it, and it has a list under Certificates. No source fills it yet.
 - **A PC can belong to a service**, such as an "Employee PCs" platform. `PUT /api/v1/services/{id}/members/{ci_id}` no longer refuses a PC (`422 kind_not_allowed` is gone), and a PC's page offers its services like any other item's.
 
 - **Teams, People and Vendors are in the menu.** They moved out of Settings into the Ledger group of the left menu; Settings is gone, and old `/settings` links land on Teams or Vendors.

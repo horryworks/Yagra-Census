@@ -40,6 +40,7 @@ const KIND_COLUMNS: Record<string, ColKey[]> = {
   circuit: ['site', 'owner', 'lifecycle', 'updated'],
   certificate: ['owner', 'lifecycle', 'updated'],
   domain: ['owner', 'lifecycle', 'updated'],
+  hostname: ['owner', 'updated'],
 };
 const ALL_COLUMNS: ColKey[] = ['kind', 'model', 'os', 'site', 'owner', 'lifecycle', 'review', 'updated'];
 

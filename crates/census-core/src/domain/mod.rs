@@ -18,11 +18,14 @@ pub(crate) enum Kind {
     Pc,
     Circuit,
     Certificate,
+    /// A registered domain name (`example.com`): it has a registrar and an expiry date.
     Domain,
+    /// A host name published on the internet (`www.example.com`), as a WAF or CDN sees it.
+    Hostname,
 }
 
 impl Kind {
-    pub(crate) const ALL: [Kind; 9] = [
+    pub(crate) const ALL: [Kind; 10] = [
         Kind::NetworkDevice,
         Kind::DeviceStack,
         Kind::Server,
@@ -32,6 +35,7 @@ impl Kind {
         Kind::Circuit,
         Kind::Certificate,
         Kind::Domain,
+        Kind::Hostname,
     ];
 
     pub(crate) const fn as_str(self) -> &'static str {
@@ -45,6 +49,7 @@ impl Kind {
             Kind::Circuit => "circuit",
             Kind::Certificate => "certificate",
             Kind::Domain => "domain",
+            Kind::Hostname => "hostname",
         }
     }
 
@@ -62,7 +67,7 @@ impl Kind {
             Kind::Circuit => Some("circuits"),
             Kind::Certificate => Some("certificates"),
             Kind::Domain => Some("domains"),
-            Kind::Vm | Kind::CloudResource | Kind::Pc => None,
+            Kind::Vm | Kind::CloudResource | Kind::Pc | Kind::Hostname => None,
         }
     }
 }

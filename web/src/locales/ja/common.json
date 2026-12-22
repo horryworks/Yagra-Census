@@ -85,6 +85,8 @@
       "certificatesDesc": "SSL／TLS 証明書と、使っている場所",
       "domains": "ドメイン名",
       "domainsDesc": "登録しているドメイン名",
+      "hostnames": "公開ホスト名",
+      "hostnamesDesc": "インターネットに公開しているホスト名",
       "services": "サービス",
       "servicesDesc": "業務とシステムを、実際の機器・資源に結ぶ",
       "contracts": "契約",
@@ -132,7 +134,8 @@
     "pc": "PC",
     "circuit": "回線",
     "certificate": "証明書",
-    "domain": "ドメイン名"
+    "domain": "ドメイン名",
+    "hostname": "公開ホスト名"
   },
   "lifecycles": {
     "planned": "計画中",
@@ -1163,7 +1166,8 @@
       "cloud_resource": "クラウド資源はまだありません。",
       "circuit": "回線はまだありません。",
       "certificate": "証明書はまだありません。",
-      "domain": "ドメイン名はまだありません。"
+      "domain": "ドメイン名はまだありません。",
+      "hostname": "公開ホスト名はまだありません。WAF や CDN から届きます。"
     },
     "device_stack": "スタック",
     "server": "サーバー",
@@ -1172,7 +1176,8 @@
     "cloud_resource": "クラウド資源",
     "circuit": "回線",
     "certificate": "証明書",
-    "domain": "ドメイン名"
+    "domain": "ドメイン名",
+    "hostname": "公開ホスト名"
   },
   "filter": {
     "search": "この一覧を検索",

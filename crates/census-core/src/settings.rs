@@ -105,13 +105,14 @@ impl OidcSettings {
 // --- Intake defaults ---
 
 /// The kinds a source observes, so the ones that can stop being seen.
-pub(crate) const OBSERVED_KINDS: [Kind; 6] = [
+pub(crate) const OBSERVED_KINDS: [Kind; 7] = [
     Kind::NetworkDevice,
     Kind::DeviceStack,
     Kind::Server,
     Kind::Vm,
     Kind::CloudResource,
     Kind::Pc,
+    Kind::Hostname,
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -130,6 +131,7 @@ impl Default for IntakeSettings {
             Kind::Server => 14,
             Kind::Vm => 3,
             Kind::CloudResource => 1,
+            Kind::Hostname => 7,
             _ => 60,
         };
         Self {

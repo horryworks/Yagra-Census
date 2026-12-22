@@ -1624,6 +1624,13 @@ async fn gcp_fills_cloud_resources(pool: sqlx::PgPool) {
     )
     .await;
     assert_eq!(ci["kind"], "cloud_resource", "{ci}");
+    // The cloud says what exists: nobody is asked to confirm it.
+    assert_eq!(ci["review"], "confirmed", "{ci}");
+    let queued: i64 = sqlx::query_scalar("SELECT count(*) FROM review_items")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(queued, 0);
 }
 
 /// An observed object's id, host name, serials and address, as the vCenter test reads them.

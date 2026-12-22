@@ -65,7 +65,11 @@ export const NAV: readonly NavGroup[] = [
         item('/ipam/vlans', 'vlans'),
       ]),
       section('circuits', [item('/circuits', 'circuits')]),
-      section('certificates', [item('/certificates', 'certificates'), item('/certificates/domains', 'domains')]),
+      section('certificates', [
+        item('/certificates', 'certificates'),
+        item('/certificates/domains', 'domains'),
+        item('/certificates/hostnames', 'hostnames'),
+      ]),
     ],
   },
   {
@@ -139,4 +143,5 @@ export const KIND_LIST: Record<string, string> = {
   circuit: '/circuits',
   certificate: '/certificates',
   domain: '/certificates/domains',
+  hostname: '/certificates/hostnames',
 };

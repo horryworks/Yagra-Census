@@ -530,7 +530,7 @@ mod tests {
         let (s, v) = call(lazy_state(), "GET", "/api/v1/ci-vocabulary", None).await;
         assert_eq!(s, StatusCode::OK);
         let kinds = v["kinds"].as_array().unwrap();
-        assert_eq!(kinds.len(), 9);
+        assert_eq!(kinds.len(), 10);
         let pc = kinds.iter().find(|k| k["kind"] == "pc").unwrap();
         assert_eq!(pc["creatable"], false);
         assert_eq!(pc["writable"], json!(["owner_team_id"]));
