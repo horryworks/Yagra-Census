@@ -3,7 +3,7 @@
 The CMDB of the Yagra Suite — sites, devices, IPAM, circuits, services and licences,
 built on observed facts. *Census reflects reality. You add meaning.*
 
-> Status: early development. Nothing here is usable yet.
+> Status: v0.1.0 — First release
 
 ## Installation
 
