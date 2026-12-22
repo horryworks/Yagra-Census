@@ -22,6 +22,7 @@ RUN --mount=type=cache,target=/app/target \
     && cp target/release/census-core /app/census-core
 
 FROM debian:bookworm-slim AS runtime
+LABEL org.opencontainers.image.source=https://github.com/horryworks/Yagra-Census
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends ca-certificates \
@@ -32,6 +33,9 @@ RUN groupadd -r -g 10001 census \
 COPY --from=build /etc/census-source-ref /etc/census-source-ref
 COPY --from=build /etc/census-build-profile /etc/census-build-profile
 COPY --from=build /app/census-core /usr/local/bin/census-core
+# The composition this version runs with, and the example of its settings: an upgrade takes them
+# from the target image, so the two never drift apart (ADR-025 decision 6).
+COPY docker-compose.deploy.yml census.env.example /usr/share/census/
 USER census
 ENV CENSUS_API_ADDR=0.0.0.0:8180
 EXPOSE 8180

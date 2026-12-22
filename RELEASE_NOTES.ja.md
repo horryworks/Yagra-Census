@@ -20,6 +20,7 @@
 
 ### 新機能
 
+- **サーバー用の compose。** `docker-compose.deploy.yml` は、公開したイメージ（`ghcr.io/horryworks/census-core` と `census-web`、x86-64）を動かします。設定は `.env` に書きます（`census.env.example` を元にします）。データベースのポートは公開しません。画面は、`CENSUS_WEB_BIND` で開かない限り 127.0.0.1 だけで待ち受けます。core のイメージは、同じリリースの compose を `/usr/share/census/` に持ちます。どちらのイメージも、作り方を `/etc/census-build-profile` に残します。`docker-compose.yml` は開発用のままです。`docker-compose.lab.yml` は無くなりました。
 - **設定 › アップグレード** に、動いている版、リリースか開発版か、ビルド元のコミット、データベースの版、このデータベースでどの版まで戻せるかを出します（`GET /api/v1/system/upgrade`、管理者）。WebUI から上げる仕組みはまだ無く、画面はこの配備が自分では上げられないと表示します。`census-core migrations` は、バイナリが持つマイグレーションをデータベース無しで JSON に出します。また census-core は、新しい census-core がマイグレーションしたデータベースでも起動するようになりました。知らないマイグレーションがどれも自分のものより新しい場合に限ります。これで前の版に戻しても、新しい版が書いた物は残ります。
 - **Redfish の取り込み元。** 物理サーバーを BMC（iDRAC、iLO、XClarity など）から直接読みます。読むだけのアカウント 1 つを BMC のアドレスの一覧（`options.username`、`options.hosts`、500 台まで。この取り込み元は URL を持ちません）で共有し、8 台ずつ読みます。各サーバーのメーカー・機種・シリアル（システムに無ければシャーシのもの）・ホスト名を取り込み、ほかで見えている同じサーバーとシリアルでひも付けます。応答しない BMC は飛ばして数に残し、そのサーバーは残します。読み取りが失敗になるのは、1 台も応答しないときだけです。BMC の自己署名の証明書は「信頼する証明書」に何枚でも貼れます。BMC の一覧を変えるときはパスワードを入れ直します。BMC は 1 台ずつ Outbound connections に並びます。
 - 空の Cloud の一覧は、資源がどの取り込み元から届くかを示します（Azure は Microsoft Graph の取り込み元から）。

@@ -4,8 +4,9 @@
 #   docker compose up -d postgres    # only the database, for `cargo run` + `npm run dev`
 #
 # Every published port is bound to 127.0.0.1 (ADR-006): the database password below is a fixed
-# development value, and Census has no sign-in yet, so nothing here may be reachable from the
-# LAN. WSL2 still forwards loopback ports to the Windows host's localhost.
+# development value and there is no HTTPS, so nothing here may be reachable from the LAN. A server
+# runs docker-compose.deploy.yml instead (ADR-025). WSL2 still forwards loopback ports to the
+# Windows host's localhost.
 
 name: yagra-census
 
@@ -51,6 +52,7 @@ services:
       dockerfile: ../docker/census-web.Dockerfile
       args:
         SOURCE_REF: ${SOURCE_REF:-dev}
+        BUILD_PROFILE: ${BUILD_PROFILE:-dev}
     image: census-web:dev
     depends_on:
       core: { condition: service_healthy }

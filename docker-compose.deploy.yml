@@ -1,0 +1,69 @@
+# Yagra Census: the composition a deployment runs (ADR-025). It builds nothing; it runs the two
+# published images. docker-compose.yml is the development one, and is never used on a server.
+#
+#   cp census.env.example .env       # then fill it in
+#   docker compose -f docker-compose.deploy.yml up -d
+#
+# This file is part of the release: the census-core image carries the copy it was released with
+# (/usr/share/census/), and an upgrade replaces this file with that copy. So nothing is edited
+# here. Values go in `.env`, and anything else (a network, a limit, another volume) goes in
+# `docker-compose.local.yml` beside this file, passed as a second `-f`. An upgrade keeps both; the
+# only line of `.env` it writes is CENSUS_IMAGE_TAG.
+#
+# The project name is fixed so the database volume is found again from any directory.
+
+name: yagra-census
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  postgres:
+    # Pinned to the minor version: a release that moves it is a release that says so.
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_USER: census
+      # Read only when the volume is empty. Changing it later needs ALTER ROLE as well.
+      POSTGRES_PASSWORD: ${CENSUS_DB_PASSWORD:?set CENSUS_DB_PASSWORD in .env}
+      POSTGRES_DB: census
+    # No published port: only core talks to the database.
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U census -d census"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    logging: *logging
+
+  core:
+    # The tag has no default: `latest` would let a restart change the version unasked.
+    image: ${CENSUS_IMAGE_REPO:-ghcr.io/horryworks}/census-core:${CENSUS_IMAGE_TAG:?set CENSUS_IMAGE_TAG in .env}
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      CENSUS_DATABASE_URL: postgres://census:${CENSUS_DB_PASSWORD}@postgres:5432/census
+      RUST_LOG: ${RUST_LOG:-info}
+      # The first account's password, used only when the database has no users yet (ADR-022).
+      # Unset: census-core makes a random one and writes it once to its log.
+      CENSUS_ADMIN_PASSWORD: ${CENSUS_ADMIN_PASSWORD:-}
+    restart: unless-stopped
+    logging: *logging
+
+  web:
+    image: ${CENSUS_IMAGE_REPO:-ghcr.io/horryworks}/census-web:${CENSUS_IMAGE_TAG}
+    depends_on:
+      core: { condition: service_healthy }
+    ports:
+      # Loopback unless `.env` opens it: Census has no HTTPS of its own yet, so on a network a
+      # password would travel in the clear. Put a reverse proxy with a certificate in front.
+      - "${CENSUS_WEB_BIND:-127.0.0.1}:${CENSUS_WEB_PORT:-8280}:8080"
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  pgdata:
