@@ -4,7 +4,7 @@
 // down), what it supports (one tier up) and, below the business tier, the configuration items
 // it runs on. The tier and the selection are in the URL (`?tier=&id=`).
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
@@ -24,7 +24,7 @@ import { TIERS, isTier, takesMembers, tierAbove, tierBelow, type Tier } from '..
 import {
   addDependency,
   addMember,
-  listCis,
+  listAllCis,
   listMembers,
   listServices,
   listTeams,
@@ -67,8 +67,20 @@ export function ServicesPage() {
     };
   }, [attempt]);
 
+  // Every item, for the members' picker: read when first asked for, then kept while the page is open.
+  const items = useRef<Promise<Ci[]> | null>(null);
+  const allItems = useCallback(() => {
+    items.current ??= listAllCis().catch((e: unknown) => {
+      items.current = null;
+      throw e;
+    });
+    return items.current;
+  }, []);
+
   const asked = params.get('tier');
-  const tier: Tier = isTier(asked) ? asked : 'business';
+  // A link may name the service alone (the cloud lists do): its own tier's tab is the one to open.
+  const named = services?.find((s) => s.id === params.get('id'))?.tier;
+  const tier: Tier = isTier(asked) ? asked : isTier(named) ? named : 'business';
   const inTier = (services ?? []).filter((s) => s.tier === tier);
   const selectedId = params.get('id') ?? inTier[0]?.id ?? null;
   const selected = inTier.find((s) => s.id === selectedId) ?? null;
@@ -125,6 +137,7 @@ export function ServicesPage() {
             key={selected.id}
             service={selected}
             services={services}
+            allItems={allItems}
             onEdit={() => setModal('edit')}
             onChanged={reload}
           />
@@ -168,11 +181,13 @@ export function ServicesPage() {
 function ServiceDetail({
   service,
   services,
+  allItems,
   onEdit,
   onChanged,
 }: {
   service: Service;
   services: Service[];
+  allItems: () => Promise<Ci[]>;
   onEdit: () => void;
   onChanged: () => void;
 }) {
@@ -242,7 +257,9 @@ function ServiceDetail({
           onRemove={(id) => void act(() => removeDependency(id, service.id))}
         />
       )}
-      {takesMembers(service.tier) && <Members service={service} onChanged={onChanged} />}
+      {takesMembers(service.tier) && (
+        <Members service={service} allItems={allItems} onChanged={onChanged} />
+      )}
     </div>
   );
 }
@@ -318,7 +335,15 @@ function LinkCard({
   );
 }
 
-function Members({ service, onChanged }: { service: Service; onChanged: () => void }) {
+function Members({
+  service,
+  allItems,
+  onChanged,
+}: {
+  service: Service;
+  allItems: () => Promise<Ci[]>;
+  onChanged: () => void;
+}) {
   const { t } = useTranslation();
   const canEdit = useCan('edit_ledger');
   const mode = useNameMode();
@@ -330,11 +355,9 @@ function Members({ service, onChanged }: { service: Service; onChanged: () => vo
 
   useEffect(() => {
     let live = true;
-    Promise.all([listMembers(service.id), listCis({ limit: 500 })])
-      .then(([m, page]) => {
-        if (!live) return;
-        setMembers(m);
-        setCis(page.items);
+    listMembers(service.id)
+      .then((m) => {
+        if (live) setMembers(m);
       })
       .catch(() => {
         if (live) setError(t('errors.unreachable'));
@@ -343,6 +366,23 @@ function Members({ service, onChanged }: { service: Service; onChanged: () => vo
       live = false;
     };
   }, [service.id, attempt, t]);
+
+  // What may be added: every item, so it is read apart from the members, once, and only for
+  // someone who can add.
+  useEffect(() => {
+    if (!canEdit) return;
+    let live = true;
+    allItems()
+      .then((all) => {
+        if (live) setCis(all);
+      })
+      .catch(() => {
+        if (live) setError(t('errors.unreachable'));
+      });
+    return () => {
+      live = false;
+    };
+  }, [allItems, canEdit, t]);
 
   const memberIds = new Set(members?.map((m) => m.id));
   // Every kind may join, a PC included (ADR-023).

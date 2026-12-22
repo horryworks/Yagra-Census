@@ -20,7 +20,7 @@
 # the host knows it by, because compose writes that path into every container it makes), REPO (where
 # the images are), CENSUS_REGISTRY_TOKEN, CENSUS_UPGRADE_MIN_FREE_BYTES.
 #
-# Every state, step and error written here is a word core knows (`upgrade.rs` tests that); only
+# Every state, step and error written here is a word core knows (`upgrade_run_test.rs` checks that); only
 # `detail` is free text.
 set -u
 umask 077

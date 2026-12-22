@@ -7,11 +7,12 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { localStore } from '../../lib/browserStorage';
 import { readClosed, reveal, visibleRows, writeClosed } from './treeCollapse';
 import type { TreeNode } from './treeRows';
 import './TreeList.css';
 
-const storage = typeof window === 'undefined' ? undefined : window.localStorage;
+const storage = localStore();
 
 export function TreeList<T extends TreeNode>({
   label,

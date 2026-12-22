@@ -653,6 +653,19 @@ async fn an_empty_place_is_removed_and_a_full_one_is_not(pool: sqlx::PgPool) {
     let (_, v) = del(id(&building)).await;
     assert_eq!(v, json!({"error": "place_not_empty", "field": "cis"}));
 
+    // So does a prefix that belongs to it.
+    let (_, branch) = post(json!({"level": "site", "name": "Branch", "parent_id": id(&jp)})).await;
+    let (s, v) = call(
+        &pool,
+        "POST",
+        "/api/v1/prefixes",
+        Some(json!({"cidr": "192.0.2.0/24", "site_id": id(&branch)})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let (_, v) = del(id(&branch)).await;
+    assert_eq!(v, json!({"error": "place_not_empty", "field": "prefixes"}));
+
     // An empty place goes, with its aliases, and the audit log keeps what it was.
     call(
         &pool,
@@ -678,6 +691,9 @@ async fn an_empty_place_is_removed_and_a_full_one_is_not(pool: sqlx::PgPool) {
     .unwrap();
     assert_eq!(kept["place"]["name"], "Japan");
     assert_eq!(kept["aliases"], json!(["JP"]));
+    // The audit log finds the deletion by the name the place had.
+    let (_, v) = call(&pool, "GET", "/api/v1/audit?q=japan&action=delete", None).await;
+    assert_eq!(v["items"][0]["label"], "Japan", "{v}");
 
     // An observed cloud place is not a person's to remove.
     let zone = uuid::Uuid::now_v7();
@@ -938,4 +954,107 @@ async fn people_join_and_leave_teams(pool: sqlx::PgPool) {
             .await
             .unwrap();
     assert_eq!(n, 3);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs DATABASE_URL"]
+async fn a_nul_in_a_query_is_the_callers_mistake(pool: sqlx::PgPool) {
+    for (path, field) in [
+        ("/api/v1/cis?q=a%00b", "q"),
+        ("/api/v1/audit?q=%00", "q"),
+        ("/api/v1/ip-addresses?within=192.0.2.0/24&vrf=%00", "vrf"),
+    ] {
+        let (s, e) = call(&pool, "GET", path, None).await;
+        assert_eq!(
+            (s, e["error"].as_str(), e["field"].as_str()),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Some("invalid_value"),
+                Some(field)
+            ),
+            "{path}"
+        );
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs DATABASE_URL"]
+async fn an_empty_rack_is_removed_and_frees_its_place(pool: sqlx::PgPool) {
+    let (_, region) = call(
+        &pool,
+        "POST",
+        "/api/v1/places",
+        Some(json!({"level": "region", "name": "APAC"})),
+    )
+    .await;
+    let (_, country) = call(
+        &pool,
+        "POST",
+        "/api/v1/places",
+        Some(json!({"level": "country", "code": "JP", "parent_id": region["id"]})),
+    )
+    .await;
+    let (s, site) = call(
+        &pool,
+        "POST",
+        "/api/v1/places",
+        Some(json!({"level": "site", "name": "site-a", "parent_id": country["id"]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{site}");
+    let (_, rack) = call(
+        &pool,
+        "POST",
+        "/api/v1/racks",
+        Some(json!({"place_id": site["id"], "name": "R-01"})),
+    )
+    .await;
+    let rack_id = rack["id"].as_str().unwrap();
+    let uri = format!("/api/v1/racks/{rack_id}");
+    let ci = uuid::Uuid::now_v7();
+    sqlx::query("INSERT INTO config_items (id, kind, name) VALUES ($1, 'server', 'srv-01')")
+        .bind(ci)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO servers (ci_id, rack_id) VALUES ($1, $2::uuid)")
+        .bind(ci)
+        .bind(rack_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (s, e) = call(&pool, "DELETE", &uri, None).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(e, json!({"error": "rack_not_empty", "field": "cis"}));
+    sqlx::query("UPDATE servers SET rack_id = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (s, _) = call(&pool, "DELETE", &uri, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _) = call(&pool, "DELETE", &uri, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let before: Value = sqlx::query_scalar(
+        "SELECT before FROM audit_log WHERE entity = 'rack' AND action = 'delete'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(before["name"], "R-01");
+    let place = format!("/api/v1/places/{}", site["id"].as_str().unwrap());
+    let (s, _) = call(&pool, "DELETE", &place, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs DATABASE_URL"]
+async fn a_prefix_people_entered_is_removed(pool: sqlx::PgPool) {
+    let body = json!({"cidr": "192.0.2.0/24"});
+    let (s, p) = call(&pool, "POST", "/api/v1/prefixes", Some(body)).await;
+    assert_eq!(s, StatusCode::CREATED);
+    let uri = format!("/api/v1/prefixes/{}", p["id"].as_str().unwrap());
+    let (s, _) = call(&pool, "DELETE", &uri, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, left) = call(&pool, "GET", "/api/v1/prefixes", None).await;
+    assert_eq!(left.as_array().unwrap().len(), 0);
 }

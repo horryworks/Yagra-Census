@@ -8,6 +8,7 @@ import { FilteredTable } from '../components/ui/FilteredTable';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
+import { isComposing } from '../lib/ime';
 import { saveError } from '../lib/ciForm';
 import { addParty, listParties, updateParty, type Party } from '../services/api';
 import { AddByName } from './PlacesPage';
@@ -145,6 +146,7 @@ function Rename({
         aria-invalid={error ? true : undefined}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
+          if (isComposing(e.nativeEvent)) return;
           if (e.key === 'Enter') void save();
           if (e.key === 'Escape') setEditing(false);
         }}

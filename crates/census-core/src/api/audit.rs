@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::ledger::no_nul;
 use super::{ApiError, AppState};
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -24,7 +25,8 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 const PAGE: i64 = 100;
-const CSV_MAX: i64 = 50_000;
+/// How many rows the CSV reads at a time.
+const CSV_PAGE: i64 = 5_000;
 const ACTIONS: [&str; 5] = ["create", "update", "delete", "sign_in", "revoke"];
 
 #[derive(Deserialize)]
@@ -63,6 +65,12 @@ fn parse_since(s: Option<&str>) -> Result<Option<OffsetDateTime>, ApiError> {
         .transpose()
 }
 
+/// The name of what an entry is about: from the row after, else (a deletion) from the row before.
+/// A deleted place is one level down, beside its aliases.
+const LABEL: &str = "COALESCE(after->>'name', after->>'display_name', after->>'label', \
+     after->>'cidr', after->>'address', before->>'name', before->>'display_name', \
+     before->>'label', before->>'cidr', before->>'address', before->'place'->>'name')";
+
 async fn rows(st: &AppState, f: &Filter, limit: i64) -> Result<Vec<Entry>, ApiError> {
     if let Some(a) = f.action.as_deref().filter(|a| !a.is_empty()) {
         if !ACTIONS.contains(&a) {
@@ -70,6 +78,7 @@ async fn rows(st: &AppState, f: &Filter, limit: i64) -> Result<Vec<Entry>, ApiEr
         }
     }
     let since = parse_since(f.since.as_deref())?;
+    no_nul(f.q.as_deref(), "q")?;
     let q =
         f.q.as_deref()
             .map(str::trim)
@@ -82,20 +91,17 @@ async fn rows(st: &AppState, f: &Filter, limit: i64) -> Result<Vec<Entry>, ApiEr
                         .replace('_', "\\_")
                 )
             });
-    // The name of what an entry is about: the row after, else before.
-    let rows: Vec<Entry> = sqlx::query_as(
-        "SELECT id, at, actor, via, entity, entity_id, action, \
-                COALESCE(after->>'name', after->>'display_name', after->>'label', after->>'cidr', \
-                         after->>'address', before->>'name', before->>'display_name') AS label, \
-                before, after \
+    // The search looks at the very name the list shows.
+    let rows: Vec<Entry> = sqlx::query_as(&format!(
+        "SELECT id, at, actor, via, entity, entity_id, action, {LABEL} AS label, before, after \
          FROM audit_log \
          WHERE ($1::text IS NULL OR action = $1) \
            AND ($2::timestamptz IS NULL OR at >= $2) \
            AND ($3::text IS NULL OR actor ILIKE $3 OR entity ILIKE $3 \
-                OR after->>'name' ILIKE $3 OR after->>'display_name' ILIKE $3) \
+                OR {LABEL} ILIKE $3) \
            AND ($4::uuid IS NULL OR (at, id) < (SELECT at, id FROM audit_log WHERE id = $4)) \
-         ORDER BY at DESC, id DESC LIMIT $5",
-    )
+         ORDER BY at DESC, id DESC LIMIT $5"
+    ))
     .bind(f.action.as_deref().filter(|a| !a.is_empty()))
     .bind(since)
     .bind(q)
@@ -133,29 +139,36 @@ fn cell(s: &str) -> String {
 
 async fn csv(
     State(st): State<AppState>,
-    Query(f): Query<Filter>,
+    Query(mut f): Query<Filter>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let items = rows(&st, &f, CSV_MAX).await?;
     let mut out = String::from("at,actor,via,action,entity,entity_id,label\r\n");
-    for e in items {
-        let at =
-            e.at.format(&time::format_description::well_known::Rfc3339)
-                .unwrap_or_default();
-        let line = [
-            at,
-            e.actor,
-            e.via.unwrap_or_default(),
-            e.action,
-            e.entity,
-            e.entity_id.to_string(),
-            e.label.unwrap_or_default(),
-        ]
-        .iter()
-        .map(|c| cell(c))
-        .collect::<Vec<_>>()
-        .join(",");
-        out.push_str(&line);
-        out.push_str("\r\n");
+    loop {
+        let items = rows(&st, &f, CSV_PAGE).await?;
+        let full = items.len() as i64 == CSV_PAGE;
+        f.before = items.last().map(|e| e.id);
+        for e in items {
+            let at =
+                e.at.format(&time::format_description::well_known::Rfc3339)
+                    .unwrap_or_default();
+            let line = [
+                at,
+                e.actor,
+                e.via.unwrap_or_default(),
+                e.action,
+                e.entity,
+                e.entity_id.to_string(),
+                e.label.unwrap_or_default(),
+            ]
+            .iter()
+            .map(|c| cell(c))
+            .collect::<Vec<_>>()
+            .join(",");
+            out.push_str(&line);
+            out.push_str("\r\n");
+        }
+        if !full {
+            break;
+        }
     }
     Ok((
         [

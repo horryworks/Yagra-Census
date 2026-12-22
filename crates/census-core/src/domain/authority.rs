@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Which side is the source of truth for each field of each kind (ADR-003), as one table.
 //!
-//! The write API reads it to refuse a write to a device-authoritative field; reconciliation and
-//! the WebUI will read the same table. It lives in code, not in the database, because a field that
+//! The write API reads it to refuse a write to a device-authoritative field, and gives the WebUI
+//! what may be edited from it. It lives in code, not in the database, because a field that
 //! changes changes the code too, and two copies drift (ADR-005 §4).
 //!
 //! Field names are the API's names. `existence` is a field too: where it is device-authoritative

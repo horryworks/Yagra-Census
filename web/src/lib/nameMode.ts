@@ -3,6 +3,7 @@
 // WebUI, made on the Sites tree or in Preferences. It is kept with the signed-in user (ADR-022)
 // and in this browser; a place with no local name reads in English either way.
 
+import { localStore } from './browserStorage';
 import { useSyncExternalStore } from 'react';
 
 export type NameMode = 'en' | 'local';
@@ -10,12 +11,8 @@ export type NameMode = 'en' | 'local';
 const KEY = 'census.names';
 const listeners = new Set<() => void>();
 
-function storage(): Storage | undefined {
-  return typeof window === 'undefined' ? undefined : window.localStorage;
-}
-
 /** The remembered choice; anything unreadable is English. */
-export function readNameMode(store: Pick<Storage, 'getItem'> | undefined = storage()): NameMode {
+export function readNameMode(store: Pick<Storage, 'getItem'> | undefined = localStore()): NameMode {
   try {
     return store?.getItem(KEY) === 'local' ? 'local' : 'en';
   } catch {
@@ -23,7 +20,7 @@ export function readNameMode(store: Pick<Storage, 'getItem'> | undefined = stora
   }
 }
 
-export function setNameMode(mode: NameMode, store: Pick<Storage, 'setItem'> | undefined = storage()): void {
+export function setNameMode(mode: NameMode, store: Pick<Storage, 'setItem'> | undefined = localStore()): void {
   try {
     store?.setItem(KEY, mode);
   } catch {

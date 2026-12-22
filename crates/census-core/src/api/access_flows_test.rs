@@ -613,6 +613,26 @@ async fn custom_fields_check_ci_values_and_stay_while_in_use(pool: sqlx::PgPool)
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(v["error"], "field_in_use");
+    // Narrowed to a kind this item is not: its old value goes, and no new one comes.
+    let (s, _) = call(
+        &st,
+        Some(&admin),
+        "PATCH",
+        &format!("/api/v1/custom-fields/{fid}"),
+        Some(json!({"kinds": ["pc"]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, v) = call(
+        &st,
+        Some(&admin),
+        "PATCH",
+        &uri,
+        Some(json!({"custom": {"asset_number": "A-2"}})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(v["error"], "unknown_field");
     let (s, v) = call(
         &st,
         Some(&admin),
@@ -632,4 +652,123 @@ async fn custom_fields_check_ci_values_and_stay_while_in_use(pool: sqlx::PgPool)
     )
     .await;
     assert_eq!(s, StatusCode::NO_CONTENT);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs DATABASE_URL"]
+async fn the_lists_are_not_cut_short(pool: sqlx::PgPool) {
+    // More audit rows than the CSV reads at a time, all of one moment, about one item.
+    let ci = uuid::Uuid::now_v7();
+    sqlx::query("INSERT INTO config_items (id, kind, name) VALUES ($1, 'vm', 'vm-01')")
+        .bind(ci)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO audit_log (id, actor, via, entity, entity_id, action, after) \
+         SELECT gen_random_uuid(), 'pat', 'webui', 'config_item', $1, 'update', \
+                '{\"name\": \"vm-01\"}' FROM generate_series(1, 5001)",
+    )
+    .bind(ci)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO review_items (id, kind, ci_id) \
+         SELECT gen_random_uuid(), 'unclassified', $1 FROM generate_series(1, 501)",
+    )
+    .bind(ci)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let count = |uri: String| {
+        let pool = pool.clone();
+        async move {
+            let req = Request::builder()
+                .uri(uri)
+                .header("authorization", super::tests::admin_bearer(&pool).await)
+                .body(Body::empty())
+                .unwrap();
+            let res = router(AppState::new(pool)).oneshot(req).await.unwrap();
+            let bytes = axum::body::to_bytes(res.into_body(), 1 << 24)
+                .await
+                .unwrap();
+            String::from_utf8(bytes.to_vec()).unwrap()
+        }
+    };
+    let csv = count("/api/v1/audit.csv?q=vm-01".into()).await;
+    assert_eq!(csv.lines().count(), 5002);
+    let items = |t: String| {
+        serde_json::from_str::<Value>(&t)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    assert_eq!(
+        items(count(format!("/api/v1/cis/{ci}/history")).await),
+        5001
+    );
+    assert_eq!(items(count("/api/v1/review-items".into()).await), 501);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs DATABASE_URL"]
+async fn another_issuer_never_gets_the_stored_secret(pool: sqlx::PgPool) {
+    let st = AppState::new(pool.clone());
+    let admin = bearer_for(&pool, "boss", "admin").await;
+    let put = |oidc: Value| {
+        let (st, admin) = (st.clone(), admin.clone());
+        async move {
+            let uri = "/api/v1/settings/authentication";
+            call(&st, Some(&admin), "PUT", uri, Some(json!({ "oidc": oidc }))).await
+        }
+    };
+    let (a, b) = ("https://a.example.com", "https://b.example.com");
+    let (s, _) = put(json!({"issuer": a, "client_secret": "one"})).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = put(json!({"issuer": a, "client_id": "census-web"})).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, v) = put(json!({"issuer": b})).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        v,
+        json!({"error": "required", "field": "oidc.client_secret"})
+    );
+    // Nor by way of no issuer at all.
+    let (s, _) = put(json!({"issuer": ""})).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = put(json!({"issuer": b})).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (s, _) = put(json!({"issuer": b, "client_secret": "two"})).await;
+    assert_eq!(s, StatusCode::OK);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs DATABASE_URL"]
+async fn a_person_changes_their_own_password(pool: sqlx::PgPool) {
+    const PASSWORD: &str = "a known admin password";
+    crate::auth::ensure_first_admin(&pool).await.unwrap();
+    let hash = crate::auth::hash_password(PASSWORD).unwrap();
+    sqlx::query("UPDATE users SET password_hash = $1")
+        .bind(hash)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let st = AppState::new(pool);
+    let body = json!({"username": "admin", "password": PASSWORD});
+    let (_, v) = call(&st, None, "POST", "/api/v1/session", Some(body)).await;
+    let admin = format!("Bearer {}", v["token"].as_str().unwrap());
+    let change = |current: &'static str, new: &'static str| json!({"current": current, "new": new});
+    let uri = "/api/v1/session/password";
+    let new = "a-longer-password-2";
+    let (s, _) = call(&st, Some(&admin), "PUT", uri, Some(change("wrong", new))).await;
+    assert_ne!(s, StatusCode::NO_CONTENT);
+    let (s, v) = call(&st, Some(&admin), "PUT", uri, Some(change(PASSWORD, new))).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{v}");
+    for (password, want) in [(PASSWORD, StatusCode::UNAUTHORIZED), (new, StatusCode::OK)] {
+        let body = json!({"username": "admin", "password": password});
+        let (s, _) = call(&st, None, "POST", "/api/v1/session", Some(body)).await;
+        assert_eq!(s, want);
+    }
 }

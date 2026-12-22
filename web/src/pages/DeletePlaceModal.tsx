@@ -65,6 +65,9 @@ export function DeletePlaceModal({
           <p className="form-error" role="alert">
             {t(`places.notEmpty.${blockedBy}`)}{' '}
             {blockedBy === 'cis' && <Link to={`/cis?place_id=${place.id}`}>{t('nav.cis')}</Link>}
+            {blockedBy === 'prefixes' && (
+              <Link to="/ipam/prefixes">{t('nav.items.prefixes')}</Link>
+            )}
           </p>
         )}
         <FormError error={error} />

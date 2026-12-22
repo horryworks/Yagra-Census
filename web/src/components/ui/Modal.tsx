@@ -9,6 +9,7 @@
 //  - It owns its fields: the page mounts it conditionally, and closing is the reset.
 
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { isComposing } from '../../lib/ime';
 import './Modal.css';
 
 export function Modal({
@@ -33,7 +34,7 @@ export function Modal({
     const first = box.current?.querySelector<HTMLElement>('input, select, textarea, button');
     first?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close.current();
+      if (e.key === 'Escape' && !isComposing(e)) close.current();
     };
     document.addEventListener('keydown', onKey);
     return () => {

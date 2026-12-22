@@ -4,6 +4,7 @@
 // remembered per screen in this browser. The arithmetic is in `paneWidth.ts`.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { localStore } from '../../lib/browserStorage';
 import {
   LEFT_MIN_PX,
   maxLeftWidth,
@@ -15,7 +16,7 @@ import {
 } from './paneWidth';
 import './SplitPane.css';
 
-const storage = typeof window === 'undefined' ? undefined : window.localStorage;
+const storage = localStore();
 
 export function SplitPane({
   storageKey,

@@ -17,7 +17,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { SubNav, WithSubNav } from '../components/ui/SubNav';
 import { editableFields, saveError } from '../lib/ciForm';
 import { ago } from '../lib/freshness';
-import { fieldChanges } from '../lib/history';
+import { fieldChanges, type FieldChange } from '../lib/history';
 import { pickName, useNameMode } from '../lib/nameMode';
 import { takesMembers } from '../lib/serviceTiers';
 import {
@@ -43,7 +43,7 @@ import {
   type CustomField,
   type Team,
 } from '../services/api';
-import { fieldsFor } from '../lib/customFields';
+import { fieldsOf } from '../lib/customFields';
 import { KIND_LIST } from '../nav';
 import { EditCiModal } from './EditCiModal';
 import './CiDetailPage.css';
@@ -59,7 +59,7 @@ interface Data {
   places: Place[];
   teams: Team[];
   observations: Observation[];
-  /** The custom fields this CI's kind takes (Settings › Fields & tags). */
+  /** The custom fields this CI shows (Settings › Fields & tags). */
   custom: CustomField[];
 }
 
@@ -88,7 +88,7 @@ export function CiDetailPage() {
       listCustomFields(),
     ])
       .then(([ci, vocab, memberOf, services, places, teams, observations, fields]) => {
-        const custom = fieldsFor(fields, ci.kind);
+        const custom = fieldsOf(fields, ci.kind, ci.custom);
         if (live) setLoad({ state: 'ready', ci, vocab, memberOf, services, places, teams, observations, custom });
       })
       .catch((e: unknown) => {
@@ -184,7 +184,7 @@ export function CiDetailPage() {
         {part === 'ledger' && <LedgerPart data={load} />}
         {part === 'services' && <ServicesPart data={load} onChanged={reload} />}
         {part === 'sources' && <SourcesPart observations={load.observations} />}
-        {part === 'history' && <HistoryPart ci={ci} places={load.places} teams={load.teams} />}
+        {part === 'history' && <HistoryPart ci={ci} places={load.places} teams={load.teams} custom={load.custom} />}
       </WithSubNav>
       {editing && (
         <EditCiModal
@@ -489,7 +489,17 @@ function ServicesPart({ data, onChanged }: { data: Data; onChanged: () => void }
   );
 }
 
-function HistoryPart({ ci, places, teams }: { ci: Ci; places: Place[]; teams: Team[] }) {
+function HistoryPart({
+  ci,
+  places,
+  teams,
+  custom,
+}: {
+  ci: Ci;
+  places: Place[];
+  teams: Team[];
+  custom: CustomField[];
+}) {
   const { t, i18n } = useTranslation();
   const [rows, setRows] = useState<HistoryEntry[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -521,11 +531,16 @@ function HistoryPart({ ci, places, teams }: { ci: Ci; places: Place[]; teams: Te
     if (field === 'place_id' || field === 'owner_team_id') return names.get(String(v)) ?? '—';
     return String(v);
   };
+  // A custom field removed since then is named by its key.
+  const label = (c: FieldChange) =>
+    c.field === 'custom'
+      ? (custom.find((f) => f.key === c.key)?.label ?? c.key)
+      : t(`ci.fields.${c.field}`);
   const changes = (h: HistoryEntry) =>
     fieldChanges(h.before, h.after)
       .map(
         (c) =>
-          `${t(`ci.fields.${c.field}`)}: ${h.action === 'create' ? '' : `${show(c.field, c.before)} → `}${show(c.field, c.after)}`,
+          `${label(c)}: ${h.action === 'create' ? '' : `${show(c.field, c.before)} → `}${show(c.field, c.after)}`,
       )
       .join(' · ');
   return (

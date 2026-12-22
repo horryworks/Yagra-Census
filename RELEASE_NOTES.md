@@ -72,7 +72,46 @@
 - **Teams, People and Vendors are in the menu.** They moved out of Settings into the Ledger group of the left menu; Settings is gone, and old `/settings` links land on Teams or Vendors.
 - **A way to add an owner.** When no team exists yet, the Owner field in the service and CI dialogs links to **Teams**.
 
+### Bug Fixes
+
+- **A renamed PC, cloud resource or published host name shows its new name.** Census follows the name its source gives at each read, and the audit log keeps the change. When several sources see the item, the one of highest precedence that saw it first names it.
+- **A new Proxmox VM with a deleted VM's number is a new item.** It no longer takes over the old one's name, owner and history. A container has nothing to tell it apart by, so a container's reused number still does.
+- **A NUL character in a request body answers `422 invalid_value` with the field**, not `503`.
+- **Machines without a real serial number are no longer merged.** A serial a maker never set ("Default string", "To be filled by O.E.M.", "None", all zeros) no longer matches anything, whichever source reports it.
+- **Single sign-on works with an issuer that ends in a slash**, as Auth0's and Authentik's do. Either spelling can be entered.
+- **A Meraki organisation that cannot be read keeps its contracts.** They are no longer marked gone because one read could not see them.
+- **Retire candidates close by themselves** when a source sees the item again, or once the item is retired.
+- **Lists are no longer cut short.** The review pages show every open item (they stopped at 500), an item's history every change (200), the audit CSV every entry (50,000), and a service's member list offers every configuration item (500).
+- **Deleting a site that IP prefixes belong to says so** and links to them. `DELETE /api/v1/places/{id}` answers `place_not_empty` with `prefixes` instead of `unknown_reference`.
+- **A source can no longer stay "running" for ever** after a failure in the middle of a read.
+- **An Akamai host name that was removed is marked gone** even when a name it starts with could not be read.
+- **Copy works for a new API token over plain HTTP.**
+- **Saving one card in Settings keeps what is typed in the others** (Authentication, Outbound connections).
+- **A NUL character from a source no longer fails the whole read.** It is left out.
+- **The audit log finds deletions by name**, and names deleted places, prefixes and addresses.
+- **An item's history says which custom field changed**, and from what to what.
+- **A site made again in its source stays the same place.** It used to become a second site, and the first kept the items.
+- **Huawei Cloud works with a resource aggregator.** The address Census read did not exist.
+- **IP address lists show every address.** They stopped at the first 1,000.
+- **A place's item count opens the items it counted**, those in the places below it included.
+- **A service named in a cloud list opens that service**, whatever tier it is in.
+- **A service's members show at once**, without waiting for every item to be read.
+- **The audit log's "Load more" no longer repeats rows or mixes two filters.**
+- **Settings pages offer Retry when the server did not answer**, Outbound connections included, which stayed blank.
+- **A token that could not be revoked says why** in its dialog.
+- **The WebUI opens in a browser that blocks site data.** A sign-in then lasts until the page is left.
+- **Enter while converting Japanese no longer saves a half-typed vendor name**, and Escape no longer closes the dialog.
+- **Outbound connections shows the real route** for an address inside a range that is reached directly, such as `10.0.0.0/8`.
+- **The audit log keeps what a removed licence line was.**
+- **A NUL character in a search answers `422 invalid_value`**, not `503` (`/cis`, `/audit`, `/ip-addresses`).
+- **Stopping a source no longer makes its items retire candidates.** Only an item that a later read did not find becomes one.
+- **A device made again in its source under the same name goes to the review queue**, when no serial number tells which it is. It used to become a second item.
+- **A custom field's old value can be cleared after the field stops applying to that kind**, so the field itself can then be deleted. In the API, `null` is accepted for any known field.
+- **An empty rack can be removed**, and its place after it: a button on Sites, and `DELETE /api/v1/racks/{id}`. A rack with items answers `rack_not_empty`.
+
 ### Security
 
 - **The place and service trees cannot be made to loop, and a loop cannot stall the server.** Moves within a tree now run one at a time, the check for "would this move create a loop" ends even if a loop exists, and a service can have only one parent.
 - **Observed cloud regions and zones cannot be changed by hand.** `PATCH /api/v1/places/{id}` on one, and `POST /api/v1/racks` into one, answer `422 place_is_observed`.
+- **A role that the identity provider changes at sign-in is in the audit log**, with the role before and after.
+- **Changing the single sign-on issuer needs the client secret again.** `PUT /api/v1/settings/authentication` answers `422 required` for `oidc.client_secret` without it, so a stored secret is never sent to another server.

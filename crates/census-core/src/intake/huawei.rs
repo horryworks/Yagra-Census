@@ -3,8 +3,9 @@
 //!
 //! - Without an aggregator: `GET /v1/resource-manager/domains/{domain_id}/all-resources`, every
 //!   resource of the account, with its project, region and tags.
-//! - With one (`options.aggregator_id`): `POST .../aggregators/aggregate-data/resources`, the
-//!   resources of every account it gathers (without tags; Huawei's aggregate list has none).
+//! - With one (`options.aggregator_id`):
+//!   `POST .../aggregators/aggregate-data/aggregate-discovered-resources`, the resources of every
+//!   account it gathers (without tags; Huawei's aggregate list has none).
 //!
 //! Pages follow `page_info.next_marker`. The URL is RMS's endpoint,
 //! `https://rms.myhuaweicloud.com`.
@@ -62,11 +63,12 @@ pub(super) async fn fetch(
     let base = Url::parse(url).map_err(|_| FetchError::Unreachable)?;
     let api = bare.at(&base);
     let prefix = format!("v1/resource-manager/domains/{domain}");
-    let (path, body) = if aggregator.is_empty() {
-        (format!("{prefix}/all-resources"), None)
+    let (path, list, body) = if aggregator.is_empty() {
+        (format!("{prefix}/all-resources"), "resources", None)
     } else {
         (
-            format!("{prefix}/aggregators/aggregate-data/resources"),
+            format!("{prefix}/aggregators/aggregate-data/aggregate-discovered-resources"),
+            "resource_identifiers",
             Some(json!({ "aggregator_id": aggregator })),
         )
     };
@@ -78,10 +80,7 @@ pub(super) async fn fetch(
             query.push(("marker", m.clone()));
         }
         let page = signed(&api, &path, &query, body.as_ref(), ak, secret).await?;
-        for raw in page["resources"]
-            .as_array()
-            .ok_or(FetchError::BadResponse)?
-        {
+        for raw in page[list].as_array().ok_or(FetchError::BadResponse)? {
             devices.extend(resource(raw.clone(), domain));
         }
         marker = page["page_info"]["next_marker"]
@@ -148,7 +147,7 @@ struct Item {
     kind: Option<String>,
     #[serde(default)]
     region_id: Option<String>,
-    #[serde(default)]
+    #[serde(default, alias = "source_account_id")]
     domain_id: Option<String>,
     #[serde(default)]
     tags: Option<Map<String, Value>>,

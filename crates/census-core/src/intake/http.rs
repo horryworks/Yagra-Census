@@ -90,7 +90,6 @@ impl<'a> Request<'a> {
     }
 
     /// Adds a header; a value that is not a valid header is a bad credential, not a panic.
-    #[allow(dead_code)] // the signing adapters (ADR-024)
     pub(crate) fn header(mut self, name: &'static str, value: &str) -> Result<Self, FetchError> {
         let mut v = header::HeaderValue::from_str(value).map_err(|_| FetchError::Auth(401))?;
         if name.eq_ignore_ascii_case("authorization") {
@@ -207,7 +206,6 @@ impl Client {
         }
     }
 
-    #[allow(dead_code)] // the signing adapters (ADR-024)
     pub(crate) fn base(&self) -> &Url {
         &self.base
     }
@@ -260,21 +258,6 @@ impl Client {
             Err(FetchError::Http(_) | FetchError::Auth(403) | FetchError::BadResponse) => Ok(None),
             Err(e) => Err(e),
         }
-    }
-
-    /// As `json`, with the answer's headers (a session id that comes back in one).
-    #[allow(dead_code)] // the session-based adapters (ADR-024)
-    pub(super) async fn json_and_headers(
-        &self,
-        req: Request<'_>,
-    ) -> Result<(Value, header::HeaderMap), FetchError> {
-        let url = self.url_of(req.path, req.query)?;
-        let res = self
-            .send_url(req.method, url, req.headers, req.body, req.retry)
-            .await?;
-        check(res.status())?;
-        let headers = res.headers().clone();
-        Ok((read_json(res).await?, headers))
     }
 
     /// GETs a next-page link a remote answer gave, only when it is on this client's own scheme,
@@ -496,7 +479,32 @@ async fn read_json(mut res: reqwest::Response) -> Result<Value, FetchError> {
         }
         body.extend_from_slice(&chunk);
     }
-    serde_json::from_slice(&body).map_err(|_| FetchError::BadResponse)
+    parse_json(&body)
+}
+
+/// Reads JSON without its NUL characters. PostgreSQL cannot store one, and a single name holding
+/// it would otherwise fail the whole read.
+pub(super) fn parse_json(body: &[u8]) -> Result<Value, FetchError> {
+    let mut v = serde_json::from_slice(body).map_err(|_| FetchError::BadResponse)?;
+    strip_nul(&mut v);
+    Ok(v)
+}
+
+fn strip_nul(v: &mut Value) {
+    match v {
+        Value::String(s) if s.contains('\0') => s.retain(|c| c != '\0'),
+        Value::Array(a) => a.iter_mut().for_each(strip_nul),
+        Value::Object(m) => {
+            if m.keys().any(|k| k.contains('\0')) {
+                *m = std::mem::take(m)
+                    .into_iter()
+                    .map(|(k, v)| (k.replace('\0', ""), v))
+                    .collect();
+            }
+            m.values_mut().for_each(strip_nul);
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]
@@ -520,6 +528,13 @@ mod tests {
         assert!(!same_origin(&other, &base));
         assert!(!same_origin(&port, &base));
         assert_eq!(form_escape("a b&c=d/é"), "a%20b%26c%3Dd%2F%C3%A9");
+    }
+
+    #[test]
+    fn a_nul_character_is_left_out_of_an_answer() {
+        let v = parse_json(br#"{"na\u0000me": "vm\u0000-01", "tags": ["a\u0000", 1]}"#).unwrap();
+        assert_eq!(v, serde_json::json!({"name": "vm-01", "tags": ["a", 1]}));
+        assert_eq!(parse_json(b"<html>"), Err(FetchError::BadResponse));
     }
 
     #[test]

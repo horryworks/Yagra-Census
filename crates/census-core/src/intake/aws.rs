@@ -12,7 +12,7 @@ use reqwest::Url;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use super::http::{Client, Request};
+use super::http::{parse_json, Client, Request};
 use super::sign::{aws_v4, host_header, stamp};
 use super::{CloudFacts, FetchError, Fetched, Observation};
 use crate::domain::{CloudProvider, Kind};
@@ -127,7 +127,7 @@ pub(super) async fn fetch(
         })?;
         for r in page["Results"].as_array().ok_or(FetchError::BadResponse)? {
             let text = r.as_str().ok_or(FetchError::BadResponse)?;
-            rows.push(serde_json::from_str::<Value>(text).map_err(|_| FetchError::BadResponse)?);
+            rows.push(parse_json(text.as_bytes())?);
         }
         next = page["NextToken"]
             .as_str()

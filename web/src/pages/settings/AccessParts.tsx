@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Settings › Access (ADR-022): Users, Roles & privileges, Authentication, API tokens, Audit log.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
@@ -14,7 +14,10 @@ import { Modal } from '../../components/ui/Modal';
 import { MIN_PASSWORD, NewPasswordField } from '../../components/ui/NewPasswordField';
 import { useCan, useSession } from '../../components/shell/sessionContext';
 import { saveError } from '../../lib/ciForm';
-import { ago } from '../../lib/freshness';
+import { copyText } from '../../lib/clipboard';
+import { takeSaved } from '../../lib/settingsDraft';
+import { useLoad } from './useLoad';
+import { When } from './When';
 import {
   addApiToken,
   addUser,
@@ -44,48 +47,16 @@ import {
 
 const ROLES: Role[] = ['admin', 'editor', 'finance', 'viewer'];
 
-function When({ at }: { at: string | null }) {
-  const { t, i18n } = useTranslation();
-  if (!at) return <span className="muted">{t('settings.never')}</span>;
-  return <time dateTime={at}>{ago(new Date(at), new Date(), i18n.language)}</time>;
-}
-
-function useList<T>(load: () => Promise<T>) {
-  const [value, setValue] = useState<T | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let live = true;
-    load()
-      .then((v) => live && setValue(v))
-      .catch(() => live && setFailed(true));
-    return () => {
-      live = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attempt]);
-  return {
-    value,
-    failed,
-    reload: useCallback(() => setAttempt((a) => a + 1), []),
-  };
-}
-
-function Failed() {
-  const { t } = useTranslation();
-  return <EmptyState text={t('errors.unreachable')} />;
-}
-
 // --- Users ---
 
 export function UsersPart() {
   const { t } = useTranslation();
   const { me } = useSession();
-  const { value: users, failed, reload } = useList(listUsers);
+  const [users, reload, problem] = useLoad(listUsers);
   const [adding, setAdding] = useState(false);
   const [resetting, setResetting] = useState<User | null>(null);
   const [error, setError] = useState<string | null>(null);
-  if (failed) return <Failed />;
+  if (problem) return problem;
   const change = (u: User, c: Parameters<typeof updateUser>[1]) => {
     setError(null);
     updateUser(u.id, c)
@@ -384,8 +355,8 @@ function ResetModal({
 
 export function RolesPart() {
   const { t } = useTranslation();
-  const { value, failed } = useList<RoleTable>(getRoles);
-  if (failed) return <Failed />;
+  const [value, , problem] = useLoad<RoleTable>(getRoles);
+  if (problem) return problem;
   if (!value) return null;
   return (
     <Card>
@@ -429,7 +400,7 @@ export function RolesPart() {
 
 export function AuthenticationPart() {
   const { t } = useTranslation();
-  const { value, failed } = useList<AuthSettings>(getAuthSettings);
+  const [value, , problem] = useLoad<AuthSettings>(getAuthSettings);
   const [a, setA] = useState<AuthSettings | null>(null);
   const [secret, setSecret] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -438,7 +409,7 @@ export function AuthenticationPart() {
   useEffect(() => {
     if (value) setA(value);
   }, [value]);
-  if (failed) return <Failed />;
+  if (problem) return problem;
   if (!a) return null;
   const o = a.oidc;
   const setO = (c: Partial<AuthSettings['oidc']>) => {
@@ -450,8 +421,9 @@ export function AuthenticationPart() {
     setError(null);
     setSaved(null);
     try {
-      setA(await saveAuthSettings(change));
-      setSecret('');
+      const now = await saveAuthSettings(change);
+      setA((cur) => (cur ? takeSaved(cur, now, change) : now));
+      if (change.oidc) setSecret('');
       setSaved(part);
     } catch (e) {
       const known =
@@ -679,13 +651,14 @@ export function AuthenticationPart() {
 // --- API tokens ---
 
 export function ApiTokensPart() {
-  const { t } = useTranslation();
-  const { value: tokens, failed, reload } = useList(listApiTokens);
+  const { t, i18n } = useTranslation();
+  const [tokens, reload, problem] = useLoad(listApiTokens);
   const [adding, setAdding] = useState(false);
   const [shown, setShown] = useState<{ name: string; token: string } | null>(null);
+  const tokenText = useRef<HTMLParagraphElement>(null);
   const [revoking, setRevoking] = useState<ApiToken | null>(null);
   const [error, setError] = useState<string | null>(null);
-  if (failed) return <Failed />;
+  if (problem) return problem;
   const expired = (k: ApiToken) => k.expires_at !== null && new Date(k.expires_at) <= new Date();
   const state = (k: ApiToken) =>
     k.revoked_at ? t('settings.tokens.revoked') : expired(k) ? t('settings.tokens.expired') : null;
@@ -735,7 +708,7 @@ export function ApiTokensPart() {
               state(k) ? (
                 <Chip>{state(k)}</Chip>
               ) : k.expires_at ? (
-                new Intl.DateTimeFormat(undefined, {
+                new Intl.DateTimeFormat(i18n.language, {
                   dateStyle: 'medium',
                 }).format(new Date(k.expires_at))
               ) : (
@@ -787,7 +760,7 @@ export function ApiTokensPart() {
             <>
               <Button
                 type="button"
-                onClick={() => void navigator.clipboard?.writeText(shown.token)}
+                onClick={() => void copyText(shown.token, tokenText.current)}
               >
                 {t('settings.tokens.copy')}
               </Button>
@@ -797,35 +770,66 @@ export function ApiTokensPart() {
             </>
           }
         >
-          <p className="settings-secret">{shown.token}</p>
+          <p className="settings-secret" ref={tokenText}>
+            {shown.token}
+          </p>
           <p className="muted">{t('settings.tokens.onlyOnce')}</p>
         </Modal>
       )}
       {revoking && (
-        <Modal
-          title={t('settings.tokens.revokeTitle', { name: revoking.name })}
+        <RevokeModal
+          token={revoking}
           onClose={() => setRevoking(null)}
-          footer={
-            <FormFooter
-              busy={false}
-              onClose={() => setRevoking(null)}
-              variant="danger"
-              submitLabel={t('settings.tokens.revoke')}
-              onSubmit={() => {
-                revokeApiToken(revoking.id)
-                  .then(() => {
-                    setRevoking(null);
-                    reload();
-                  })
-                  .catch((e: unknown) => setError(saveError(e, t).message));
-              }}
-            />
-          }
-        >
-          <p>{t('settings.tokens.revokeWarning')}</p>
-        </Modal>
+          onRevoked={() => {
+            setRevoking(null);
+            reload();
+          }}
+        />
       )}
     </>
+  );
+}
+
+function RevokeModal({
+  token,
+  onClose,
+  onRevoked,
+}: {
+  token: ApiToken;
+  onClose: () => void;
+  onRevoked: () => void;
+}) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await revokeApiToken(token.id);
+      onRevoked();
+    } catch (e) {
+      setError(saveError(e, t).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title={t('settings.tokens.revokeTitle', { name: token.name })}
+      onClose={onClose}
+      footer={
+        <FormFooter
+          busy={busy}
+          onClose={onClose}
+          variant="danger"
+          submitLabel={t('settings.tokens.revoke')}
+          onSubmit={() => void submit()}
+        />
+      }
+    >
+      <p>{t('settings.tokens.revokeWarning')}</p>
+      <FormError error={error} />
+    </Modal>
   );
 }
 
@@ -918,6 +922,12 @@ export function AuditPart() {
   const [rows, setRows] = useState<AuditEntry[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  // The same, at once: two presses can come before the button is drawn disabled.
+  const busy = useRef(false);
+  // Counts the filters asked for: an answer to an older one is dropped.
+  const asked = useRef(0);
 
   const filter = useCallback((): AuditFilter => {
     const days = RANGES[range];
@@ -927,6 +937,9 @@ export function AuditPart() {
 
   useEffect(() => {
     if (!canRead) return;
+    asked.current += 1;
+    busy.current = false;
+    setLoadingMore(false);
     let live = true;
     const h = setTimeout(() => {
       listAudit(filter())
@@ -942,22 +955,50 @@ export function AuditPart() {
       live = false;
       clearTimeout(h);
     };
-  }, [filter, canRead]);
+  }, [filter, canRead, attempt]);
 
   const more = () => {
-    if (!next) return;
+    if (!next || busy.current) return;
+    busy.current = true;
+    const mine = asked.current;
+    setLoadingMore(true);
     listAudit({ ...filter(), before: next })
       .then((r) => {
+        if (mine !== asked.current) return;
         setRows((x) => [...(x ?? []), ...r.items]);
         setNext(r.next);
+        busy.current = false;
+        setLoadingMore(false);
       })
-      .catch(() => setFailed(true));
+      .catch(() => {
+        if (mine !== asked.current) return;
+        setFailed(true);
+        busy.current = false;
+        setLoadingMore(false);
+      });
   };
   const when = new Intl.DateTimeFormat(i18n.language, {
     dateStyle: 'short',
     timeStyle: 'short',
   });
-  if (failed) return <Failed />;
+  if (failed) {
+    return (
+      <EmptyState
+        text={t('errors.unreachable')}
+        action={
+          <Button
+            type="button"
+            onClick={() => {
+              setFailed(false);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            {t('actions.retry')}
+          </Button>
+        }
+      />
+    );
+  }
   return (
     <>
       <div className="settings-toolbar">
@@ -1048,7 +1089,7 @@ export function AuditPart() {
       />
       {next && (
         <div className="settings-foot">
-          <Button type="button" onClick={more}>
+          <Button type="button" disabled={loadingMore} onClick={more}>
             {t('actions.loadMore')}
           </Button>
         </div>

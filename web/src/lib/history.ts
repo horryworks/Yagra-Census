@@ -6,7 +6,9 @@ const FIELDS = ['name', 'lifecycle', 'place_id', 'owner_team_id'] as const;
 export type HistoryField = (typeof FIELDS)[number];
 
 export interface FieldChange {
-  field: HistoryField;
+  field: HistoryField | 'custom';
+  /** Which custom field (Settings › Fields & tags), by its key. */
+  key?: string;
   before: unknown;
   after: unknown;
 }
@@ -22,6 +24,16 @@ export function fieldChanges(
     const b = before?.[field] ?? null;
     const a = after?.[field] ?? null;
     if (b !== a && !(before === null && a === null)) out.push({ field, before: b, after: a });
+  }
+  const values = (row: Record<string, unknown> | null) =>
+    (row?.custom ?? {}) as Record<string, unknown>;
+  const [was, is] = [values(before), values(after)];
+  // An entry that says nothing of the custom fields (a source's rename) changed none of them.
+  if (after && 'custom' in after) {
+    for (const key of [...new Set([...Object.keys(was), ...Object.keys(is)])].sort()) {
+      const [b, a] = [was[key] ?? null, is[key] ?? null];
+      if (b !== a) out.push({ field: 'custom', key, before: b, after: a });
+    }
   }
   return out;
 }

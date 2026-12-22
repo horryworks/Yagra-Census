@@ -115,7 +115,7 @@ async fn review_items(
     let rows: Vec<ReviewItem> = sqlx::query_as(
         "SELECT r.id, r.kind, r.ci_id, c.name AS ci_name, r.field, r.status, r.created_at \
          FROM review_items r LEFT JOIN config_items c ON c.id = r.ci_id \
-         WHERE r.status = $1 ORDER BY r.created_at DESC LIMIT 500",
+         WHERE r.status = $1 ORDER BY r.created_at DESC",
     )
     .bind(status)
     .fetch_all(&st.pool)

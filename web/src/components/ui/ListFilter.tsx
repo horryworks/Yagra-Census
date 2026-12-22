@@ -15,6 +15,7 @@ import { isActive, type ColumnCondition } from '../../lib/tableFilter';
 import { Button } from './Button';
 import { ResultCount } from './TableToolbar';
 import { SearchField } from './SearchField';
+import { isComposing } from '../../lib/ime';
 import './ListFilter.css';
 
 /** The search box: the first thing in the toolbar. */
@@ -164,7 +165,7 @@ export function HeaderFilter({
             aria-label={t('filter.open', { column: label })}
             style={{ top: pos.top, left: pos.left }}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') close();
+              if (e.key === 'Escape' && !isComposing(e.nativeEvent)) close();
             }}
           >
             <SearchField
@@ -175,7 +176,7 @@ export function HeaderFilter({
               onChange={(e) => onChange({ ...cond, term: e.target.value })}
               onClear={() => onChange({ ...cond, term: '' })}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') close();
+                if (e.key === 'Enter' && !isComposing(e.nativeEvent)) close();
               }}
             />
             <div className="hf-controls">

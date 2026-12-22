@@ -21,7 +21,7 @@ use serde_json::Value;
 use time::{Date, Month};
 
 use super::http::Client;
-use super::{ContractObservation, EntitlementObservation, FetchError, Fetched};
+use super::{ContractObservation, EntitlementObservation, FetchError, Fetched, Kept};
 use crate::domain::{BindsTo, ContractKind, Metric};
 
 const VENDOR: &str = "Cisco Meraki";
@@ -39,6 +39,7 @@ pub(super) async fn fetch(client: &Client) -> Result<Fetched, FetchError> {
         .map_err(|_| FetchError::BadResponse)?;
     let mut contracts = Vec::new();
     let mut unread = 0;
+    let mut kept = Kept::default();
     for org in &orgs {
         let overview = client
             .get_json_if_any(&format!("organizations/{}/licenses/overview", org.id), &[])
@@ -57,7 +58,14 @@ pub(super) async fn fetch(client: &Client) -> Result<Fetched, FetchError> {
                     .await?
                 {
                     Some(v) => contracts.extend(subscriptions(org, v)?),
-                    None => unread += 1,
+                    None => {
+                        // What it showed before stays. A subscription's id does not name its
+                        // organisation, so none of them can be called gone in this read.
+                        unread += 1;
+                        kept.ids.push(format!("coterm:{}", org.id));
+                        kept.ids.push(format!("pdl:{}", org.id));
+                        kept.starts = vec!["subscription:".to_owned()];
+                    }
                 }
             }
         }
@@ -65,6 +73,7 @@ pub(super) async fn fetch(client: &Client) -> Result<Fetched, FetchError> {
     Ok(Fetched {
         contracts: Some(contracts),
         unread,
+        kept_contracts: kept,
         ..Fetched::default()
     })
 }

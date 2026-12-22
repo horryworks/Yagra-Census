@@ -58,7 +58,7 @@ impl Kind {
     }
 
     /// The table holding this kind's ledger-only fields, if it has any. A kind whose every field
-    /// is observed (a VM, a PC) has none. Cloud resources get theirs in phase B.
+    /// is observed (a VM, a PC, a cloud resource) has none.
     pub(crate) const fn detail_table(self) -> Option<&'static str> {
         match self {
             Kind::NetworkDevice => Some("network_devices"),

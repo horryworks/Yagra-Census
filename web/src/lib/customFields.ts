@@ -6,7 +6,22 @@ import type { CustomField, CustomValue } from '../services/api';
 
 /** The fields a CI of `kind` takes: those for every kind, and those naming it. */
 export function fieldsFor(all: CustomField[], kind: string): CustomField[] {
-  return all.filter((f) => f.kinds.length === 0 || f.kinds.includes(kind));
+  return all.filter((f) => takes(f, kind));
+}
+
+/** Whether a CI of `kind` may be given a value for the field. */
+export function takes(f: CustomField, kind: string): boolean {
+  return f.kinds.length === 0 || f.kinds.includes(kind);
+}
+
+/** The fields a CI shows: those its kind takes, and those it still has a value for from when they
+ *  did apply. The latter can only be cleared (ADR-028). */
+export function fieldsOf(
+  all: CustomField[],
+  kind: string,
+  values: Record<string, CustomValue>,
+): CustomField[] {
+  return all.filter((f) => takes(f, kind) || values[f.key] !== undefined);
 }
 
 /** The dialog's values: every field as text, '' when the CI has none. */

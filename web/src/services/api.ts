@@ -3,6 +3,8 @@
 // Response types are hand-written for now; they become generated from the OpenAPI document
 // (as in Yagra, ADR-035) once there is one.
 
+import { localStore } from '../lib/browserStorage';
+
 export interface About {
   product: string;
   version: string;
@@ -40,21 +42,26 @@ async function refused(res: Response): Promise<ApiError> {
 
 const TOKEN_KEY = 'census.token';
 let onUnauthorized: () => void = () => {};
+/** The token where the browser keeps nothing: the sign-in lasts until the page is left. */
+let unstoredToken: string | null = null;
 
 export function getToken(): string | null {
-  try {
-    return window.localStorage.getItem(TOKEN_KEY);
-  } catch {
-    return null;
-  }
+  return unstoredToken ?? localStore()?.getItem(TOKEN_KEY) ?? null;
 }
 
 export function setToken(token: string | null): void {
+  unstoredToken = null;
+  const store = localStore();
+  if (!token) {
+    store?.removeItem(TOKEN_KEY);
+    return;
+  }
   try {
-    if (token) window.localStorage.setItem(TOKEN_KEY, token);
-    else window.localStorage.removeItem(TOKEN_KEY);
+    if (!store) throw new Error('no storage');
+    store.setItem(TOKEN_KEY, token);
   } catch {
-    // Private mode: the sign-in lasts until the page is left.
+    // Site data blocked, or full.
+    unstoredToken = token;
   }
 }
 
@@ -182,6 +189,18 @@ export function listCis(q: CiQuery = {}): Promise<CiPage> {
   if (q.limit) params.set('limit', String(q.limit));
   const qs = params.toString();
   return call<CiPage>(`/api/v1/cis${qs ? `?${qs}` : ''}`);
+}
+
+/** Every page of the list, 500 at a time (the most the server gives at once). */
+export async function listAllCis(query: CiQuery = {}): Promise<Ci[]> {
+  const out: Ci[] = [];
+  let after: string | undefined;
+  do {
+    const page = await listCis({ ...query, limit: 500, after });
+    out.push(...page.items);
+    after = page.next_after;
+  } while (after);
+  return out;
 }
 
 export function createCi(ci: NewCi): Promise<Ci> {
@@ -380,6 +399,11 @@ export function listRacks(): Promise<Rack[]> {
 
 export function addRack(placeId: string, name: string): Promise<Rack> {
   return call<Rack>('/api/v1/racks', sendJson('POST', { place_id: placeId, name }));
+}
+
+/** Removes a rack with nothing in it. */
+export function removeRack(id: string): Promise<void> {
+  return send(`/api/v1/racks/${id}`, 'DELETE');
 }
 
 // --- Teams, people and vendors (ADR-011, ADR-016) ---
@@ -737,15 +761,29 @@ export interface AddressFields {
   ci_id?: string | null;
 }
 
+/** The most addresses the server gives at once. */
+const ADDRESS_PAGE = 5000;
+
+/** Every page of the addresses `query` names. */
+async function allAddresses(query: Record<string, string>): Promise<IpAddress[]> {
+  const byId = new Map<string, IpAddress>();
+  for (let offset = 0; ; offset += ADDRESS_PAGE) {
+    const q = new URLSearchParams({ ...query, limit: String(ADDRESS_PAGE), offset: String(offset) });
+    const page = await call<IpAddress[]>(`/api/v1/ip-addresses?${q}`);
+    // A row added while the pages are read moves the rest: one may come twice.
+    for (const a of page) byId.set(a.id, a);
+    if (page.length < ADDRESS_PAGE) return [...byId.values()];
+  }
+}
+
 /** The addresses a prefix holds, in its VRF (`''` for the table without a name). */
 export function listAddressesWithin(cidr: string, vrf: string | null): Promise<IpAddress[]> {
-  const q = new URLSearchParams({ within: cidr, vrf: vrf ?? '' });
-  return call<IpAddress[]>(`/api/v1/ip-addresses?${q}`);
+  return allAddresses({ within: cidr, vrf: vrf ?? '' });
 }
 
 /** Every address, in every VRF (the IPAM › IP addresses list). */
 export function listAddresses(): Promise<IpAddress[]> {
-  return call<IpAddress[]>('/api/v1/ip-addresses');
+  return allAddresses({});
 }
 
 export function createAddress(a: AddressFields & { address: string }): Promise<IpAddress> {
@@ -904,10 +942,9 @@ export async function signOut(): Promise<void> {
   }
 }
 
-/** The IdP's sign-in address for a new attempt. */
 const SSO_STATE_KEY = 'census.ssoState';
 
-/** Starts an IdP sign-in. The state is remembered in this tab so that only the browser which
+/** Starts an IdP sign-in and gives its address. The state is remembered in this tab so that only the browser which
  *  started a sign-in can finish it (a callback link sent from elsewhere is refused: login CSRF). */
 export async function beginSso(): Promise<string> {
   const url = (
@@ -923,9 +960,14 @@ export async function beginSso(): Promise<string> {
 
 /** True when `state` is the one this tab's own sign-in started; forgets it either way. */
 export function takeSsoState(state: string): boolean {
-  const mine = sessionStorage.getItem(SSO_STATE_KEY);
-  sessionStorage.removeItem(SSO_STATE_KEY);
-  return mine !== null && mine === state;
+  try {
+    const mine = sessionStorage.getItem(SSO_STATE_KEY);
+    sessionStorage.removeItem(SSO_STATE_KEY);
+    return mine !== null && mine === state;
+  } catch {
+    // Site data blocked: nothing shows this tab started it.
+    return false;
+  }
 }
 
 export async function completeSso(code: string, state: string): Promise<void> {

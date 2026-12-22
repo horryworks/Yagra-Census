@@ -18,8 +18,8 @@ use openidconnect::core::{
 };
 use openidconnect::{
     AdditionalClaims, AuthenticationFlow, AuthorizationCode, Client, ClientId, ClientSecret,
-    CsrfToken, EmptyExtraTokenFields, EndpointNotSet, IdTokenFields, IssuerUrl, Nonce,
-    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope, StandardErrorResponse,
+    CsrfToken, DiscoveryError, EmptyExtraTokenFields, EndpointNotSet, IdTokenFields, IssuerUrl,
+    Nonce, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope, StandardErrorResponse,
     StandardTokenResponse,
 };
 use serde::{Deserialize, Serialize};
@@ -219,8 +219,16 @@ async fn client_for(
         openidconnect::EndpointMaybeSet,
     >,
 > {
-    let metadata =
-        CoreProviderMetadata::discover_async(IssuerUrl::new(p.issuer.clone())?, http).await?;
+    let found = CoreProviderMetadata::discover_async(IssuerUrl::new(p.issuer.clone())?, http).await;
+    let metadata = match found {
+        // Some providers (Auth0 for one) end their issuer with a slash, which the settings leave
+        // out. The names must match to the letter, so it is asked for by that name as well.
+        Err(DiscoveryError::Validation(_)) if !p.issuer.ends_with('/') => {
+            let slashed = IssuerUrl::new(format!("{}/", p.issuer))?;
+            CoreProviderMetadata::discover_async(slashed, http).await?
+        }
+        other => other?,
+    };
     Ok(GroupsClient::from_provider_metadata(
         metadata,
         ClientId::new(p.client_id.clone()),
@@ -352,6 +360,52 @@ mod tests {
             resolve_role(&g(&[]), &map(), Some(Role::Viewer)),
             Some(Role::Viewer)
         );
+    }
+
+    /// A provider that calls itself `<its address><suffix>`; the address.
+    async fn idp(suffix: &'static str) -> String {
+        use axum::{routing::get, Json, Router};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let doc = serde_json::json!({
+            "issuer": format!("{base}{suffix}"),
+            "authorization_endpoint": format!("{base}/authorize"),
+            "token_endpoint": format!("{base}/token"),
+            "jwks_uri": format!("{base}/jwks"),
+            "response_types_supported": ["code"],
+            "subject_types_supported": ["public"],
+            "id_token_signing_alg_values_supported": ["RS256"],
+        });
+        let app = Router::new()
+            .route(
+                "/.well-known/openid-configuration",
+                get(move || async move { Json(doc) }),
+            )
+            .route(
+                "/jwks",
+                get(|| async { Json(serde_json::json!({"keys": []})) }),
+            );
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        base
+    }
+
+    #[tokio::test]
+    async fn an_issuer_that_ends_with_a_slash_is_found_and_another_name_is_not() {
+        for (suffix, ok) in [("", true), ("/", true), ("/other", false)] {
+            let p = Provider {
+                issuer: idp(suffix).await,
+                client_id: "census-web".into(),
+                client_secret: "s3cret-value".into(),
+                redirect_uri: "https://census.example.com/sign-in/callback".into(),
+                scopes: vec!["openid".into()],
+                groups_claim: "groups".into(),
+                role_map: map(),
+                default_role: None,
+                outbound: crate::settings::OutboundSettings::default(),
+            };
+            let url = begin(&p, &Flights::default()).await;
+            assert_eq!(url.is_ok(), ok, "{suffix:?}: {url:?}");
+        }
     }
 
     #[test]

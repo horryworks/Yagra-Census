@@ -22,6 +22,7 @@ use serde_json::{json, Map, Value};
 
 use super::adapters::plain_id;
 use super::http::{Client, Request};
+use super::ingest::real_serial;
 use super::{
     CloudFacts, ContractObservation, EntitlementObservation, FetchError, Fetched, Observation,
     PersonObservation,
@@ -113,7 +114,7 @@ pub(super) async fn fetch(
     if intune.is_none() || defender.is_none() {
         // A PC both parts see is keyed by its Entra device id; with one part missing, the other
         // must not leave it gone.
-        found.kept.push("device:".to_owned());
+        found.kept.starts.push("device:".to_owned());
     }
     found.devices = merge(intune.unwrap_or_default(), defender.unwrap_or_default());
     found.contracts = part(&mut found, "sku:", licences(&graph, tenant).await?);
@@ -133,7 +134,7 @@ pub(super) async fn fetch(
 fn part<T>(found: &mut Fetched, prefix: &str, read: Option<T>) -> Option<T> {
     if read.is_none() {
         found.unread += 1;
-        found.kept.push(prefix.to_owned());
+        found.kept.starts.push(prefix.to_owned());
     }
     read
 }
@@ -275,22 +276,6 @@ struct ManagedDevice {
 struct Pc {
     entra_id: Option<String>,
     obs: Observation,
-}
-
-/// Serials a maker leaves unset read as no serial: matching on them would join unrelated PCs.
-pub(super) fn real_serial(s: &str) -> bool {
-    let t = s.trim().to_ascii_lowercase();
-    !(t.is_empty()
-        || t.chars().all(|c| c == '0')
-        || [
-            "to be filled by o.e.m.",
-            "system serial number",
-            "default string",
-            "not specified",
-            "none",
-            "n/a",
-        ]
-        .contains(&t.as_str()))
 }
 
 /// An Entra device id, unless it is the all-zero one Intune gives a device not joined.

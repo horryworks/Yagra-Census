@@ -307,11 +307,22 @@ fn destination(url: &str) -> Option<String> {
     Some(format!("{}:{}", u.host_str()?, u.port_or_known_default()?))
 }
 
-/// Whether `host` is reached without the proxy, by NO_PROXY's rules (suffixes and `*`).
+/// Whether `host` is reached without the proxy, by the HTTP client's own rules: an address
+/// matches an address or a range, a name matches itself, a name it is under, or `*`.
 fn bypasses(no_proxy: &str, host: &str) -> bool {
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = bare.parse::<std::net::IpAddr>() {
+        return no_proxy
+            .split(',')
+            .any(|e| match crate::net::parse_address(e) {
+                Some((net, len)) => crate::net::same_network(net, ip, len),
+                None => false,
+            });
+    }
+    let host = host.to_ascii_lowercase();
     no_proxy
         .split(',')
-        .map(str::trim)
+        .map(|e| e.trim().to_ascii_lowercase())
         .filter(|e| !e.is_empty())
         .any(|e| {
             e == "*"
@@ -501,6 +512,7 @@ async fn put_auth(
         *o = merged.as_object().cloned().unwrap_or_default();
     }
     let mut a: AuthSettings = parse_group(&before, body)?;
+    let secret_given = new_secret.is_some();
     a.oidc.client_secret = new_secret.unwrap_or_else(|| before.oidc.client_secret.clone());
     let o = &mut a.oidc;
     o.issuer = o.issuer.trim().trim_end_matches('/').to_owned();
@@ -509,6 +521,11 @@ async fn put_auth(
     o.groups_claim = o.groups_claim.trim().to_owned();
     if !o.issuer.is_empty() {
         check_https_url(&o.issuer, "oidc.issuer")?;
+        // The stored secret belongs to the issuer it was entered for: it is never sent to another
+        // one, as a source's token is not.
+        if o.issuer != before.oidc.issuer && !o.client_secret.is_empty() && !secret_given {
+            return Err(ApiError::invalid_field("required", "oidc.client_secret"));
+        }
     }
     if !o.redirect_uri.is_empty() {
         check_https_url(&o.redirect_uri, "oidc.redirect_uri")?;
@@ -684,6 +701,19 @@ mod tests {
         assert!(bypasses("10.0.0.1", "10.0.0.1"));
         assert!(!bypasses("example.internal", "badexample.internal"));
         assert!(bypasses("*", "anything"));
+    }
+
+    #[test]
+    fn no_proxy_matches_address_ranges_as_the_client_does() {
+        assert!(bypasses("10.0.0.0/8", "10.0.0.1"));
+        assert!(bypasses("example.internal, 10.0.0.9/8", "10.1.2.3"));
+        assert!(!bypasses("10.0.0.0/8", "192.0.2.1"));
+        assert!(bypasses("2001:db8::/32", "[2001:db8::1]"));
+        assert!(!bypasses("2001:db8::/32", "[2001:db9::1]"));
+        assert!(!bypasses("0.0.0.0/0", "[2001:db8::1]"));
+        // The client reads `*` as a name, so an address still goes through the proxy.
+        assert!(!bypasses("*", "10.0.0.1"));
+        assert!(bypasses("Example.Internal", "nb.example.internal"));
     }
 
     #[test]

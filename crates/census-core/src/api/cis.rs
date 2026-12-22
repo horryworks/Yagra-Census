@@ -27,7 +27,7 @@ use serde_json::{Map, Value};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::ledger::{audit, body_object, clean_name, present};
+use super::ledger::{audit, body_object, clean_name, no_nul, present};
 use super::{ApiError, AppState};
 use crate::domain::authority::{self, Authority};
 use crate::domain::{Kind, Lifecycle, Review};
@@ -185,6 +185,7 @@ async fn list(
         return Err(ApiError::invalid_field("invalid_value", "limit"));
     }
 
+    no_nul(q.q.as_deref(), "q")?;
     // `q` is matched as a literal substring: LIKE's own wildcards in it are escaped.
     let pattern =
         q.q.as_deref()
@@ -287,7 +288,7 @@ async fn history(
     }
     let rows: Vec<HistoryEntry> = sqlx::query_as(
         "SELECT at, actor, action, before, after FROM audit_log \
-         WHERE entity = 'config_item' AND entity_id = $1 ORDER BY at DESC, id DESC LIMIT 200",
+         WHERE entity = 'config_item' AND entity_id = $1 ORDER BY at DESC, id DESC",
     )
     .bind(id)
     .fetch_all(&st.pool)

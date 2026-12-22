@@ -287,7 +287,8 @@ fn check_value(f: &Field, v: &Value) -> Result<Option<Value>, ApiError> {
 }
 
 /// The CI's custom values after `patch` (an object of key → value or null) is laid over
-/// `current`. A key with no field, or a field that does not apply to the kind, is refused.
+/// `current`. A key with no field, or a new value for a field that does not apply to the kind, is
+/// refused; a value left from when it did can always be removed (ADR-028).
 pub(crate) async fn apply(
     tx: &mut Transaction<'_, Postgres>,
     kind: Kind,
@@ -305,7 +306,9 @@ pub(crate) async fn apply(
         let f = fields
             .iter()
             .find(|f| &f.key == k)
-            .filter(|f| f.kinds.is_empty() || f.kinds.iter().any(|x| x == kind.as_str()))
+            .filter(|f| {
+                v.is_null() || f.kinds.is_empty() || f.kinds.iter().any(|x| x == kind.as_str())
+            })
             .ok_or_else(|| ApiError::invalid_field("unknown_field", format!("custom.{k}")))?;
         match check_value(f, v)? {
             Some(v) => {

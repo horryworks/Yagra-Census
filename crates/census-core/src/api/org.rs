@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Teams, people and vendors (parties), all ledger for now (ADR-005 §7, ADR-011, ADR-016).
+//! Teams, people and vendors (parties), kept in the ledger (ADR-005 §7, ADR-011, ADR-016).
 //!
 //! - `GET|POST /teams`, `PATCH /teams/{id}`: a team owns CIs and services.
 //! - `PUT|DELETE /teams/{id}/members/{person_id}`: a person joins or leaves a team. A person may
 //!   be in several teams.
-//! - `GET|POST /people`, `PATCH /people/{id}`: a person, entered by hand until an IdP is
-//!   imported.
+//! - `GET|POST /people`, `PATCH /people/{id}`: a person, entered by hand or
+//!   followed from an identity source (ADR-024), whose fields nobody edits here.
 //! - `GET|POST /parties`, `PATCH /parties/{id}`: carriers, maintenance vendors, resellers and
 //!   makers, with a free-text support contact.
 
@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use super::ledger::{audit, body_object, clean_name, present, typed};
+use super::ledger::{audit, body_object, clean_name, present, typed, NAME_MAX_CHARS};
 use super::{ApiError, AppState};
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -327,11 +327,11 @@ struct PersonBody {
 
 const PERSON_KEYS: &[&str] = &["name", "name_local", "email"];
 
-/// A local name: one line of at most 200 characters; blank is none.
+/// A local name: one line of at most `NAME_MAX_CHARS` characters; blank is none.
 fn clean_local_name(raw: Option<String>) -> Result<Option<String>, ApiError> {
     match raw.as_deref().map(str::trim) {
         None | Some("") => Ok(None),
-        Some(t) if t.chars().count() > 200 || t.contains(['\n', '\r']) => {
+        Some(t) if t.chars().count() > NAME_MAX_CHARS || t.contains(['\n', '\r']) => {
             Err(ApiError::invalid_field("invalid_value", "name_local"))
         }
         Some(t) => Ok(Some(t.to_owned())),

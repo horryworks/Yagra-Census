@@ -12,7 +12,7 @@ import { treeRows } from '../components/ui/treeRows';
 import { useNameMode } from '../lib/nameMode';
 import { placeName } from '../lib/places';
 import { changedFields, saveError, type CiDraft, type EditableField } from '../lib/ciForm';
-import { customChange, customDraft } from '../lib/customFields';
+import { customChange, customDraft, takes } from '../lib/customFields';
 import { updateCi, type Ci, type CustomField, type Place, type Team } from '../services/api';
 
 export function EditCiModal({
@@ -27,7 +27,7 @@ export function EditCiModal({
 }: {
   ci: Ci;
   fields: EditableField[];
-  /** The custom fields the CI's kind takes. */
+  /** The custom fields the CI shows. One its kind no longer takes can only be cleared. */
   custom: CustomField[];
   lifecycles: string[];
   places: Place[];
@@ -155,7 +155,16 @@ export function EditCiModal({
           )}
           {custom.map((f) => (
             <Field key={f.key} label={f.label}>
-              {f.format === 'list' ? (
+              {!takes(f, ci.kind) ? (
+                <select
+                  className="field"
+                  value={customValues[f.key] ?? ''}
+                  onChange={(e) => setCustomValues((c) => ({ ...c, [f.key]: e.target.value }))}
+                >
+                  <option value="">—</option>
+                  <option value={String(ci.custom[f.key])}>{String(ci.custom[f.key])}</option>
+                </select>
+              ) : f.format === 'list' ? (
                 <select
                   className="field"
                   value={customValues[f.key] ?? ''}

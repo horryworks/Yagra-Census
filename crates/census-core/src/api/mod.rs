@@ -39,7 +39,7 @@ use time::OffsetDateTime;
 use tower_http::trace::TraceLayer;
 
 pub(crate) use error::ApiError;
-pub(crate) use ledger::{audit_as, audit_by};
+pub(crate) use ledger::{audit_as, audit_by, NAME_MAX_CHARS};
 pub(crate) use places::{clean_site_code, match_key};
 
 #[derive(Clone)]
@@ -126,13 +126,13 @@ mod tests {
     use sqlx::postgres::PgPoolOptions;
     use tower::ServiceExt;
 
-    /// A pool that never connects: enough for routes that do not touch the database.
     /// The router without the sign-in guard, for tests of a handler's own checks that need no
     /// database (the guard looks the bearer up in one).
     pub(crate) fn unguarded(state: AppState) -> Router {
         routes(&state).with_state(state)
     }
 
+    /// A pool that never connects: enough for routes that do not touch the database.
     pub(crate) fn lazy_state() -> AppState {
         AppState::new(
             PgPoolOptions::new()

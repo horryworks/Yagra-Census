@@ -17,8 +17,38 @@ pub(crate) fn body_object(
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<Map<String, Value>, ApiError> {
     match body {
-        Ok(Json(Value::Object(m))) => Ok(m),
+        Ok(Json(Value::Object(m))) => match m.iter().find_map(|(k, v)| nul_in(k, v)) {
+            Some(field) => Err(ApiError::invalid_field("invalid_value", field)),
+            None => Ok(m),
+        },
         _ => Err(ApiError::invalid("invalid_body")),
+    }
+}
+
+/// Where a NUL character is in a body, as `field.key`. PostgreSQL cannot store one, so it is the
+/// sender's mistake and not the database's failure.
+fn nul_in(key: &str, v: &Value) -> Option<String> {
+    let name = key.replace('\0', "");
+    if name != key {
+        return Some(name);
+    }
+    let inner = match v {
+        Value::String(s) => return s.contains('\0').then_some(name),
+        Value::Array(a) => a
+            .iter()
+            .enumerate()
+            .find_map(|(i, v)| nul_in(&i.to_string(), v)),
+        Value::Object(m) => m.iter().find_map(|(k, v)| nul_in(k, v)),
+        _ => None,
+    };
+    inner.map(|i| format!("{name}.{i}"))
+}
+
+/// Refuses a query parameter holding a NUL character, for the same reason as in a body.
+pub(crate) fn no_nul(value: Option<&str>, name: &'static str) -> Result<(), ApiError> {
+    match value {
+        Some(v) if v.contains('\0') => Err(ApiError::invalid_field("invalid_value", name)),
+        _ => Ok(()),
     }
 }
 
@@ -129,6 +159,23 @@ pub(crate) async fn audit_as<B: Serialize, A: Serialize>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_nul_character_is_refused_and_its_field_named() {
+        for (body, field) in [
+            (json!({"name": "a\0b"}), "name"),
+            (json!({"oidc": {"issuer": "\0"}}), "oidc.issuer"),
+            (json!({"choices": ["a", "\0"]}), "choices.1"),
+        ] {
+            let refused = match body_object(Ok(Json(body))) {
+                Err(ApiError::Invalid { field: Some(f), .. }) => f.to_string(),
+                _ => String::new(),
+            };
+            assert_eq!(refused, field);
+        }
+        assert!(body_object(Ok(Json(json!({"name": "a", "n": 1})))).is_ok());
+    }
 
     #[test]
     fn a_name_is_trimmed_and_bounded() {

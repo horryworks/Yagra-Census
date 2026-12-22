@@ -36,6 +36,10 @@ data-encoding = { workspace = true }
 openidconnect = { workspace = true }
 ring = { workspace = true }
 
+[package.metadata.cargo-machete]
+# Its library is named `webpki`, which machete does not see.
+ignored = ["rustls-webpki"]
+
 [dev-dependencies]
 tower = { workspace = true, features = ["util"] }
 tokio-rustls = { workspace = true }

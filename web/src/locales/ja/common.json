@@ -1,8 +1,6 @@
 {
   "product": "Census",
   "home": {
-    "title": "概要",
-    "subtitle": "すべての資産と、その担当者・サービス。",
     "coverage": "担当とサービスが付いた機器",
     "coverageOf": "{{count}} 台のうち {{with}} 台",
     "coverageLink": "構成アイテム",
@@ -25,8 +23,6 @@
     "sources": "観測元",
     "review": "確認待ち",
     "teams": "チーム",
-    "people": "人",
-    "vendors": "取引先",
     "places": "拠点",
     "contracts": "契約",
     "groups": {
@@ -191,6 +187,7 @@
     "wrong_password": "今のパスワードが違います。",
     "token_still_active": "先にトークンを取り消してください。",
     "field_in_use": "先にすべての項目からこの欄の値を消してください。",
+    "rack_not_empty": "先に、このラックからアイテムを移してください。",
     "unknown_field": "この欄はここでは受け付けません。",
     "invalid_url": "https のアドレスを入れてください。",
     "forbidden": "この役割ではできません。",
@@ -331,7 +328,8 @@
     "notEmpty": {
       "children": "先に、下にある場所を移すか削除してください。",
       "racks": "まだラックがあります。",
-      "cis": "まだ構成アイテムがあります。先に移してください："
+      "cis": "まだ構成アイテムがあります。先に移してください：",
+      "prefixes": "まだ IP プレフィックスがあります。先に移してください："
     },
     "siteCode": "拠点 ID",
     "siteCodeTaken": "この ID は別の拠点が使っています。",
@@ -402,13 +400,11 @@
     "objects": "観測物",
     "linked": "結んだ",
     "lastSeen": "最終観測",
-    "precedence": "優先順",
     "add": "観測元を追加",
     "new": "新しい観測元",
     "edit": "観測元を編集",
     "tool": "ツール",
     "url": "URL",
-    "token": "API トークン",
     "tokenKept": "変更しない",
     "runEvery": "取り込みの間隔",
     "hours": "時間ごと",
@@ -1083,6 +1079,7 @@
       "bad": {
         "oidc_issuer": "発行元の https のアドレスを入れてください。",
         "oidc_redirect_uri": "/sign-in/callback で終わる https のアドレスを入れてください。",
+        "oidc_client_secret": "この発行元のクライアントシークレットを入れてください。",
         "oidc_client_id": "クライアント ID を入れてください。",
         "oidc_groups_claim": "グループが入るクレームを入れてください。",
         "oidc_role_map": "グループは 1 つずつ、空にしないでください。",
@@ -1214,12 +1211,6 @@
       "huawei": "アカウント"
     },
     "unitId": "{{unit}} ID",
-    "parent": {
-      "aws": "OU",
-      "gcp": "フォルダ",
-      "azure": "管理グループ",
-      "huawei": "組織単位"
-    },
     "columns": {
       "name": "名前",
       "type": "種類",
@@ -1227,8 +1218,7 @@
       "tags": "タグ",
       "services": "サービス",
       "lastSeen": "最終確認",
-      "resources": "資源の数",
-      "owner": "担当"
+      "resources": "資源の数"
     },
     "empty": {
       "resources": "{{provider}} の資源はまだありません。{{source}} の取り込み元から届きます。",

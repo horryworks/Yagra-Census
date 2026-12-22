@@ -33,6 +33,11 @@ fn network(addr: IpAddr, len: u8) -> IpAddr {
     }
 }
 
+/// Whether both addresses are in the same `/len` network of one family.
+pub(crate) fn same_network(a: IpAddr, b: IpAddr, len: u8) -> bool {
+    bits(a) == bits(b) && network(a, len) == network(b, len)
+}
+
 /// A prefix such as `192.0.2.0/24` or `2001:db8::/32`, in the form PostgreSQL prints it. `None`
 /// for anything else, a prefix with host bits set (`192.0.2.1/24`) included: that is an address,
 /// and taking it as its network would hide a typing mistake.

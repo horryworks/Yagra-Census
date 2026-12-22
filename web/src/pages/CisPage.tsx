@@ -19,12 +19,28 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { ResultCount, TableSpacer, TableToolbar } from '../components/ui/TableToolbar';
 import { pickName, useNameMode } from '../lib/nameMode';
 import { creatableKinds } from '../lib/ciForm';
-import { getCiVocabulary, listCis, type Ci, type CiQuery, type CiVocabulary } from '../services/api';
+import { subtree } from '../components/ui/treeRows';
+import {
+  getCiVocabulary,
+  listAllCis,
+  listPlaces,
+  type Ci,
+  type CiQuery,
+  type CiVocabulary,
+} from '../services/api';
 import { NewCiModal } from './NewCiModal';
 import './CisPage.css';
 import { useCan } from '../components/shell/sessionContext';
 
-const PAGE_SIZE = 500;
+/** The items of a query. A place's are those in it and in everything below it, as its count is; the
+ *  server matches the one place, so the places below are matched here. */
+async function readItems(query: CiQuery): Promise<Ci[]> {
+  const { place_id: placeId, ...rest } = query;
+  if (!placeId) return listAllCis(rest);
+  const [places, all] = await Promise.all([listPlaces(), listAllCis(rest)]);
+  const under = subtree(places, placeId);
+  return all.filter((c) => c.place_id !== null && under.has(c.place_id));
+}
 
 type Load = { state: 'loading' } | { state: 'failed' } | { state: 'ready' };
 
@@ -53,18 +69,6 @@ const KIND_COLUMNS: Record<string, ColKey[]> = {
   hostname: ['protection', 'policies', 'owner', 'updated'],
 };
 const ALL_COLUMNS: ColKey[] = ['kind', 'model', 'os', 'site', 'owner', 'lifecycle', 'review', 'updated'];
-
-/** Read every page of a list: the filters work on all of it. */
-async function readAll(query: CiQuery): Promise<Ci[]> {
-  const out: Ci[] = [];
-  let after: string | undefined;
-  do {
-    const page = await listCis({ ...query, limit: PAGE_SIZE, after });
-    out.push(...page.items);
-    after = page.next_after;
-  } while (after);
-  return out;
-}
 
 /** One kind's list, or with no `kind`, every kind ("All items", the top bar's search). */
 export function CisPage({ kind }: { kind?: string }) {
@@ -103,7 +107,7 @@ export function CisPage({ kind }: { kind?: string }) {
   useEffect(() => {
     let live = true;
     setLoad({ state: 'loading' });
-    readAll({ kind, q: q || undefined, place_id: placeId || undefined, owner_team_id: teamId || undefined })
+    readItems({ kind, q: q || undefined, place_id: placeId || undefined, owner_team_id: teamId || undefined })
       .then((all) => {
         if (!live) return;
         setRows(all);

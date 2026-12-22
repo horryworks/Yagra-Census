@@ -8,10 +8,10 @@
 //! - `POST /places`, `PATCH /places/{id}` name, parent, a local name, and a site's site code
 //!   (ADR-014) and location: time zone, position, postal code, address (ADR-015). Cloud regions and zones come from
 //!   observations, so a person may not create those levels.
-//! - `DELETE /places/{id}` removes an empty place: nothing under it, no rack in it, no CI in it.
+//! - `DELETE /places/{id}` removes an empty place: nothing under it, and no rack, CI or prefix in it.
 //!   Its aliases go with it. An observed cloud place is not removed by a person.
 //! - `GET|POST /places/{id}/aliases`, `DELETE /place-aliases/{id}`.
-//! - `GET /racks`, `POST /racks`.
+//! - `GET /racks`, `POST /racks`, `DELETE /racks/{id}` for a rack with nothing in it.
 //! - `GET /geo/countries`, `GET /geo/countries/{code}/states`, `GET /geo/time-zones`: the lists
 //!   to choose from.
 
@@ -41,6 +41,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/places/:id/aliases", get(aliases).post(add_alias))
         .route("/place-aliases/:id", delete(remove_alias))
         .route("/racks", get(racks).post(add_rack))
+        .route("/racks/:id", delete(remove_rack))
         .route("/geo/countries", get(countries))
         .route("/geo/countries/:code/states", get(states))
         .route("/geo/time-zones", get(time_zones))
@@ -614,7 +615,7 @@ async fn update(
 }
 
 /// Removes an empty place. What still sits in it is named in `field` (`children`, `racks`,
-/// `cis`), so the screen can say what to move first; nothing is moved or removed for the person.
+/// `cis`, `prefixes`), so the screen can say what to move first; nothing is moved or removed for the person.
 async fn remove_place(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -634,15 +635,21 @@ async fn remove_place(
     if owned::is_owned(&mut *tx, owned::PLACE, id).await? {
         return Err(owned::refused("id"));
     }
-    let (children, racks, cis): (i64, i64, i64) = sqlx::query_as(
+    let (children, racks, cis, prefixes): (i64, i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM places WHERE parent_id = $1), \
                 (SELECT count(*) FROM racks WHERE place_id = $1), \
-                (SELECT count(*) FROM config_items WHERE place_id = $1)",
+                (SELECT count(*) FROM config_items WHERE place_id = $1), \
+                (SELECT count(*) FROM prefixes WHERE site_id = $1)",
     )
     .bind(id)
     .fetch_one(&mut *tx)
     .await?;
-    for (count, what) in [(children, "children"), (racks, "racks"), (cis, "cis")] {
+    for (count, what) in [
+        (children, "children"),
+        (racks, "racks"),
+        (cis, "cis"),
+        (prefixes, "prefixes"),
+    ] {
         if count > 0 {
             return Err(ApiError::invalid_field("place_not_empty", what));
         }
@@ -803,6 +810,37 @@ async fn add_rack(
     audit(&mut tx, "rack", row.id, "create", None::<&()>, &row).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(row)))
+}
+
+async fn remove_rack(
+    State(st): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let mut tx = st.pool.begin().await?;
+    let gone: Rack =
+        sqlx::query_as("SELECT id, place_id, name FROM racks WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(ApiError::NotFound)?;
+    let used: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM network_devices WHERE rack_id = $1) \
+             OR EXISTS (SELECT 1 FROM servers WHERE rack_id = $1)",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if used {
+        return Err(ApiError::invalid_field("rack_not_empty", "cis"));
+    }
+    sqlx::query("DELETE FROM racks WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(ApiError::from_write)?;
+    audit(&mut tx, "rack", id, "delete", Some(&gone), &Value::Null).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]

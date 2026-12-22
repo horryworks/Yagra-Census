@@ -899,11 +899,16 @@ async fn netbox_fills_sites_prefixes_and_addresses(pool: sqlx::PgPool) {
 /// A Meraki with four organisations: one on co-term, one on per-device licences over two pages,
 /// one on subscriptions, and one whose API is off. Its first call answers 429 once. When `later`
 /// is set, the co-term organisation drops a licence name and moves its end date.
-fn fake_meraki(later: Arc<AtomicBool>, busy_once: Arc<AtomicBool>) -> Router {
+fn fake_meraki(
+    later: Arc<AtomicBool>,
+    busy_once: Arc<AtomicBool>,
+    closed: Arc<AtomicBool>,
+) -> Router {
     #[derive(Clone)]
     struct S {
         later: Arc<AtomicBool>,
         busy_once: Arc<AtomicBool>,
+        closed: Arc<AtomicBool>,
     }
     fn day(days: i64) -> time::Date {
         time::OffsetDateTime::now_utc().date() + time::Duration::days(days)
@@ -929,6 +934,9 @@ fn fake_meraki(later: Arc<AtomicBool>, busy_once: Arc<AtomicBool>) -> Router {
         State(s): State<S>,
         axum::extract::Path(org): axum::extract::Path<String>,
     ) -> Response {
+        if s.closed.load(Ordering::SeqCst) {
+            return StatusCode::FORBIDDEN.into_response();
+        }
         match org.as_str() {
             "1" => {
                 let d = day(if s.later.load(Ordering::SeqCst) {
@@ -990,7 +998,13 @@ fn fake_meraki(later: Arc<AtomicBool>, busy_once: Arc<AtomicBool>) -> Router {
         ]))
         .into_response()
     }
-    async fn subscriptions(Query(q): Query<std::collections::HashMap<String, String>>) -> Response {
+    async fn subscriptions(
+        State(s): State<S>,
+        Query(q): Query<std::collections::HashMap<String, String>>,
+    ) -> Response {
+        if s.closed.load(Ordering::SeqCst) {
+            return StatusCode::FORBIDDEN.into_response();
+        }
         match q.get("organizationIds[]").map(String::as_str) {
             Some("3") => Json(json!([{
                 "subscriptionId": "S-100", "name": "Campus switching", "status": "active",
@@ -1012,14 +1026,20 @@ fn fake_meraki(later: Arc<AtomicBool>, busy_once: Arc<AtomicBool>) -> Router {
             "/api/v1/administered/licensing/subscription/subscriptions",
             get(subscriptions),
         )
-        .with_state(S { later, busy_once })
+        .with_state(S {
+            later,
+            busy_once,
+            closed,
+        })
 }
 
 #[sqlx::test(migrations = "../../migrations")]
 #[ignore = "needs DATABASE_URL"]
 async fn meraki_fills_contracts_and_renewals(pool: sqlx::PgPool) {
     let later = Arc::new(AtomicBool::new(false));
-    let url = serve(fake_meraki(later.clone(), Arc::new(AtomicBool::new(true)))).await;
+    let closed = Arc::new(AtomicBool::new(false));
+    let busy = Arc::new(AtomicBool::new(true));
+    let url = serve(fake_meraki(later.clone(), busy, closed.clone())).await;
     let (s, src) = call(
         &pool,
         "POST",
@@ -1157,6 +1177,22 @@ async fn meraki_fills_contracts_and_renewals(pool: sqlx::PgPool) {
     .await
     .unwrap();
     assert_eq!(audited, 1);
+
+    // The API access is switched off: nothing could be read, and nothing is called gone.
+    closed.store(true, Ordering::SeqCst);
+    let r = run(&pool, &src).await;
+    assert_eq!(
+        (r["status"].as_str(), r["skipped"].as_i64()),
+        (Some("ok"), Some(4)),
+        "{r}"
+    );
+    let gone: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM record_links WHERE entity = 'contract' AND gone_at IS NOT NULL",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(gone, 0);
 }
 
 /// A fake Microsoft Graph tenant answering every part on one base (ADR-024's stand-in URL): two
@@ -1978,10 +2014,34 @@ fn fake_huawei() -> Router {
         ], "page_info": {"current_count": 2, "next_marker": null}}))
         .into_response()
     }
-    Router::new().route(
-        "/hw/v1/resource-manager/domains/dom1/all-resources",
-        get(all),
-    )
+    /// What an aggregator gathered, as Huawei's Config API names it, over two pages.
+    async fn gathered(
+        h: HeaderMap,
+        Query(q): Query<std::collections::HashMap<String, String>>,
+        Json(body): Json<Value>,
+    ) -> Json<Value> {
+        assert!(h["authorization"].to_str().unwrap().contains("Access=HWAK"));
+        assert_eq!(body, json!({"aggregator_id": "agg1"}));
+        let last = q.get("marker").map(String::as_str) == Some("m2");
+        let (n, next) = if last {
+            (2, json!(null))
+        } else {
+            (1, json!("m2"))
+        };
+        Json(json!({"resource_identifiers": [
+            {"resource_id": format!("v{n}"), "resource_name": format!("vpc-{n}"), "provider": "vpc",
+             "type": "vpcs", "source_account_id": format!("member{n}"), "region_id": "ap-southeast-1"}
+        ], "page_info": {"current_count": 1, "next_marker": next}}))
+    }
+    Router::new()
+        .route(
+            "/hw/v1/resource-manager/domains/dom1/all-resources",
+            get(all),
+        )
+        .route(
+            "/hw/v1/resource-manager/domains/dom1/aggregators/aggregate-data/aggregate-discovered-resources",
+            axum::routing::post(gathered),
+        )
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -2038,6 +2098,27 @@ async fn aws_and_huawei_fill_cloud_resources(pool: sqlx::PgPool) {
     let (_, res) = call(&pool, "GET", "/api/v1/cloud/huawei/resources", None).await;
     assert_eq!(res[0]["resource_type"], "ecs.cloudservers", "{res}");
     assert_eq!(res[0]["account"], "dom1");
+
+    // Through an aggregator, each resource is its own account's.
+    let (s, agg) = call(&pool, "POST", "/api/v1/sources",
+        Some(json!({"adapter": "huawei", "name": "Huawei all", "url": format!("{hw}/hw"), "token": "HWSK",
+                    "options": {"access_key": "HWAK", "domain_id": "dom1", "aggregator_id": "agg1"}}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{agg}");
+    let r = run(&pool, agg["id"].as_str().unwrap()).await;
+    assert_eq!(
+        (r["status"].as_str(), r["seen"].as_i64()),
+        (Some("ok"), Some(2)),
+        "{r}"
+    );
+    let (_, res) = call(&pool, "GET", "/api/v1/cloud/huawei/resources", None).await;
+    let account = |name: &str| {
+        let r = res.as_array().unwrap().iter().find(|x| x["name"] == name);
+        r.unwrap()["account"].clone()
+    };
+    assert_eq!(
+        (account("vpc-1"), account("vpc-2")),
+        (json!("member1"), json!("member2"))
+    );
 
     // A wrong key: Huawei answers 400, which is the key's fault.
     let id = src["id"].as_str().unwrap();

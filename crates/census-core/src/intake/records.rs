@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Sites, prefixes and IP addresses a source sends (ADR-019). Like devices, they come in one
+//! Sites, prefixes, IP addresses, contracts and people a source sends (ADR-019, 020, 024). Like devices, they come in one
 //! common shape and land here whatever tool sent them; nothing below asks which tool it was.
 //!
 //! A record a source fills is linked to it in `record_links`, under the source's own id. While
@@ -18,9 +18,10 @@ use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::{
-    AddressObservation, ContractObservation, PersonObservation, PrefixObservation, SiteObservation,
+    AddressObservation, ContractObservation, Kept, PersonObservation, PrefixObservation,
+    SiteObservation,
 };
-use crate::api::{audit_by, clean_site_code, match_key, ApiError};
+use crate::api::{audit_by, clean_site_code, match_key, ApiError, NAME_MAX_CHARS};
 use crate::geo::geo;
 
 const PLACE: &str = "place";
@@ -31,7 +32,6 @@ const ENTITLEMENT: &str = "entitlement";
 const PERSON: &str = "person";
 const EMAIL_MAX: usize = 254;
 
-const NAME_MAX: usize = 200;
 const TEXT_MAX: usize = 500;
 const DNS_MAX: usize = 255;
 const VRF_MAX: usize = 64;
@@ -94,18 +94,24 @@ async fn seen(
     Ok(())
 }
 
-/// Every link of this source and kind not refreshed in this transaction is gone.
+/// Every link of this source and kind not refreshed in this transaction is gone, unless it
+/// belongs to a part the read could not reach.
 async fn mark_gone(
     tx: &mut Transaction<'_, Postgres>,
     source_id: Uuid,
     entity: &str,
+    kept: &Kept,
 ) -> Result<(), ApiError> {
     sqlx::query(
         "UPDATE record_links SET gone_at = now() \
-         WHERE source_id = $1 AND entity = $2 AND gone_at IS NULL AND last_seen < now()",
+         WHERE source_id = $1 AND entity = $2 AND gone_at IS NULL AND last_seen < now() \
+           AND external_id <> ALL($3) \
+           AND NOT EXISTS (SELECT 1 FROM unnest($4::text[]) k WHERE starts_with(external_id, k))",
     )
     .bind(source_id)
     .bind(entity)
+    .bind(&kept.ids)
+    .bind(&kept.starts)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -159,7 +165,7 @@ struct SiteFields {
 
 /// The observation's fields as Census keeps them; `None` if it has no usable name.
 fn site_fields(o: &SiteObservation) -> Option<SiteFields> {
-    let name = line(&Some(o.name.clone()), NAME_MAX)?;
+    let name = line(&Some(o.name.clone()), NAME_MAX_CHARS)?;
     // A zone outside the bundled list, or half a position, is dropped rather than refused.
     let time_zone = line(&o.time_zone, 64).filter(|z| geo().time_zone_known(z));
     let (latitude, longitude) = match (o.latitude, o.longitude) {
@@ -189,6 +195,10 @@ pub(super) async fn sites(
     let actor = format!("source:{source_id}");
     let mut tx = pool.begin().await?;
     let known = links(&mut tx, source_id, PLACE).await?;
+    let read: Vec<&str> = observations
+        .iter()
+        .map(|o| o.external_id.as_str())
+        .collect();
     let mut done: HashSet<&str> = HashSet::new();
     for o in observations {
         if !done.insert(o.external_id.as_str()) {
@@ -200,7 +210,7 @@ pub(super) async fn sites(
         };
         let linked = match known.get(&o.external_id) {
             Some(id) => Some(*id),
-            None => match_site(&mut tx, o, &want).await?,
+            None => match_site(&mut tx, source_id, &read, o, &want).await?,
         };
         let id = match linked {
             Some(id) => {
@@ -212,7 +222,7 @@ pub(super) async fn sites(
         seen(&mut tx, source_id, PLACE, &o.external_id, id).await?;
         counts.sites += 1;
     }
-    mark_gone(&mut tx, source_id, PLACE).await?;
+    mark_gone(&mut tx, source_id, PLACE, &Kept::default()).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -220,11 +230,16 @@ pub(super) async fn sites(
 /// A site people entered that this observation names, when exactly one fits a rule.
 async fn match_site(
     tx: &mut Transaction<'_, Postgres>,
+    source_id: Uuid,
+    read: &[&str],
     o: &SiteObservation,
     want: &SiteFields,
 ) -> Result<Option<Uuid>, ApiError> {
+    // A site re-created in the source comes under a new id: the one this reading no longer has
+    // does not hold its place.
     const FREE: &str = "p.level = 'site' AND NOT EXISTS (SELECT 1 FROM record_links l \
-         WHERE l.entity = 'place' AND l.entity_id = p.id AND l.gone_at IS NULL)";
+         WHERE l.entity = 'place' AND l.entity_id = p.id AND l.gone_at IS NULL \
+           AND NOT (l.source_id = $2 AND l.external_id <> ALL($3)))";
     let codes: Vec<String> = [&o.slug, &o.facility]
         .into_iter()
         .filter_map(|c| line(c, 64))
@@ -255,6 +270,8 @@ async fn match_site(
         }
         let ids: Vec<Uuid> = sqlx::query_scalar(&sql)
             .bind(&keys)
+            .bind(source_id)
+            .bind(read)
             .fetch_all(&mut **tx)
             .await?;
         if ids.len() == 1 {
@@ -496,7 +513,7 @@ pub(super) async fn prefixes(
         seen(&mut tx, source_id, PREFIX, &o.external_id, id).await?;
         counts.prefixes += 1;
     }
-    mark_gone(&mut tx, source_id, PREFIX).await?;
+    mark_gone(&mut tx, source_id, PREFIX, &Kept::default()).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -672,7 +689,7 @@ pub(super) async fn addresses(
         seen(&mut tx, source_id, IP_ADDRESS, &o.external_id, id).await?;
         counts.addresses += 1;
     }
-    mark_gone(&mut tx, source_id, IP_ADDRESS).await?;
+    mark_gone(&mut tx, source_id, IP_ADDRESS, &Kept::default()).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -772,7 +789,7 @@ async fn party(
     actor: &str,
     name: &str,
 ) -> Result<Option<Uuid>, ApiError> {
-    let Some(name) = line(&Some(name.to_owned()), NAME_MAX) else {
+    let Some(name) = line(&Some(name.to_owned()), NAME_MAX_CHARS) else {
         return Ok(None);
     };
     let found: Option<Uuid> =
@@ -798,6 +815,7 @@ pub(super) async fn contracts(
     pool: &PgPool,
     source_id: Uuid,
     observations: &[ContractObservation],
+    kept: &Kept,
     counts: &mut RecordCounts,
 ) -> Result<(), ApiError> {
     let actor = format!("source:{source_id}");
@@ -809,7 +827,7 @@ pub(super) async fn contracts(
         if !done.insert(o.external_id.as_str()) {
             continue;
         }
-        let Some(name) = line(&Some(o.name.clone()), NAME_MAX) else {
+        let Some(name) = line(&Some(o.name.clone()), NAME_MAX_CHARS) else {
             counts.skipped += 1;
             continue;
         };
@@ -819,7 +837,7 @@ pub(super) async fn contracts(
             party_id: party(&mut tx, &actor, &o.vendor).await?,
             name,
             kind: o.kind.as_str().to_owned(),
-            reference: line(&o.reference, NAME_MAX),
+            reference: line(&o.reference, NAME_MAX_CHARS),
             starts_on,
             ends_on: o.ends_on,
             source_status: line(&o.status, 100),
@@ -899,7 +917,7 @@ pub(super) async fn contracts(
         entitlements(&mut tx, &actor, source_id, id, o, &known_entitlements).await?;
         counts.contracts += 1;
     }
-    mark_gone(&mut tx, source_id, CONTRACT).await?;
+    mark_gone(&mut tx, source_id, CONTRACT, kept).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -919,7 +937,7 @@ async fn entitlements(
         if !done.insert(e.external_id.as_str()) {
             continue;
         }
-        let Some(product) = line(&Some(e.product.clone()), NAME_MAX) else {
+        let Some(product) = line(&Some(e.product.clone()), NAME_MAX_CHARS) else {
             continue;
         };
         let want = EntitlementFields {
@@ -930,7 +948,7 @@ async fn entitlements(
             quantity: small(e.quantity),
             in_use: small(e.in_use),
             ends_on: e.ends_on,
-            scope: line(&e.scope, NAME_MAX),
+            scope: line(&e.scope, NAME_MAX_CHARS),
         };
         let before: Option<(Uuid, EntitlementFields)> = match known.get(&e.external_id) {
             Some(id) => sqlx::query_as::<_, EntitlementFields>(
@@ -1018,6 +1036,13 @@ async fn entitlements(
     .fetch_all(&mut **tx)
     .await?;
     for id in stale {
+        let before: EntitlementFields = sqlx::query_as(
+            "SELECT contract_id, product, binds_to, metric, quantity, in_use, ends_on, scope \
+             FROM entitlements WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await?;
         sqlx::query("DELETE FROM record_links WHERE entity = 'entitlement' AND entity_id = $1")
             .bind(id)
             .execute(&mut **tx)
@@ -1032,7 +1057,7 @@ async fn entitlements(
             "entitlement",
             id,
             "delete",
-            None::<&()>,
+            Some(&before.audit()),
             &serde_json::Value::Null,
         )
         .await?;
@@ -1077,6 +1102,101 @@ mod tests {
         );
         assert_eq!(dns_name(&Some("not a name".into())), None);
     }
+
+    async fn netbox(pool: &PgPool) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO sources (id, delivery, adapter, name, url, token) \
+             VALUES ($1, 'pull', 'netbox', 'NetBox', 'https://nb.example.com', 't')",
+        )
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_site_made_again_in_its_source_stays_the_same_place(pool: PgPool) {
+        let source = netbox(&pool).await;
+        let named = |id: &str| SiteObservation {
+            external_id: id.into(),
+            ..site("site-a")
+        };
+        let ids = || async {
+            sqlx::query_scalar::<_, Uuid>("SELECT id FROM places WHERE level = 'site' ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap()
+        };
+        let mut n = RecordCounts::default();
+        sites(&pool, source, &[named("5")], &mut n).await.unwrap();
+        let first = ids().await;
+        sites(&pool, source, &[named("9")], &mut n).await.unwrap();
+        assert_eq!(ids().await, first);
+        let link: (String, bool) =
+            sqlx::query_as("SELECT external_id, gone_at IS NULL FROM record_links")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(link, ("9".to_owned(), true));
+        // Two sites of one name that are both in the reading are two places.
+        sites(&pool, source, &[named("9"), named("10")], &mut n)
+            .await
+            .unwrap();
+        assert_eq!(ids().await.len(), 2);
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_removed_entitlement_is_audited_with_what_it_was(pool: PgPool) {
+        let source = netbox(&pool).await;
+        let mut c = ContractObservation {
+            external_id: "c1".into(),
+            vendor: "Example".into(),
+            name: "Office".into(),
+            kind: crate::domain::ContractKind::License,
+            reference: None,
+            starts_on: None,
+            ends_on: None,
+            status: None,
+            entitlements: vec![super::super::EntitlementObservation {
+                external_id: "e1".into(),
+                product: "Office E3".into(),
+                binds_to: crate::domain::BindsTo::Person,
+                metric: crate::domain::Metric::Users,
+                quantity: Some(500),
+                in_use: None,
+                ends_on: None,
+                scope: None,
+            }],
+        };
+        let mut n = RecordCounts::default();
+        contracts(
+            &pool,
+            source,
+            std::slice::from_ref(&c),
+            &Kept::default(),
+            &mut n,
+        )
+        .await
+        .unwrap();
+        c.entitlements.clear();
+        contracts(&pool, source, &[c], &Kept::default(), &mut n)
+            .await
+            .unwrap();
+        let before: serde_json::Value = sqlx::query_scalar(
+            "SELECT before FROM audit_log WHERE entity = 'entitlement' AND action = 'delete'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            (before["product"].as_str(), before["quantity"].as_i64()),
+            (Some("Office E3"), Some(500))
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1105,7 +1225,7 @@ pub(super) async fn people(
     let taken = owners(&mut tx, PERSON).await?;
     let mut done: HashSet<Uuid> = HashSet::new();
     for o in observations {
-        let name = line(&Some(o.name.clone()), NAME_MAX);
+        let name = line(&Some(o.name.clone()), NAME_MAX_CHARS);
         let email = line(&Some(o.email.clone()), EMAIL_MAX)
             .filter(|e| e.contains('@') && !e.chars().any(char::is_whitespace));
         let (Some(name), Some(email)) = (name, email) else {
@@ -1170,7 +1290,7 @@ pub(super) async fn people(
         seen(&mut tx, source_id, PERSON, &o.external_id, id).await?;
         counts.people += 1;
     }
-    mark_gone(&mut tx, source_id, PERSON).await?;
+    mark_gone(&mut tx, source_id, PERSON, &Kept::default()).await?;
     tx.commit().await?;
     Ok(())
 }

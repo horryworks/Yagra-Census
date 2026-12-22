@@ -20,7 +20,7 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use super::http::{Client, Request};
-use super::msgraph::real_serial;
+use super::ingest::real_serial;
 use super::{FetchError, Fetched, Observation};
 use crate::domain::Kind;
 
@@ -101,7 +101,7 @@ pub(super) async fn fetch(
                 tracing::info!(bmc = %host, code = ?e, "intake: a BMC could not be read");
                 first_error.get_or_insert(e);
                 found.unread += 1;
-                found.kept.push(format!("{host}/"));
+                found.kept.starts.push(format!("{host}/"));
             }
         }
     }

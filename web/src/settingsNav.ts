@@ -4,6 +4,7 @@
 // Only pages that exist are listed (ADR-011): Notifications, TLS certificate and Support bundle
 // come later.
 
+import { localStore } from './lib/browserStorage';
 import type { Privilege } from './services/api';
 
 export interface SettingsPage {
@@ -65,18 +66,13 @@ const LAST = 'census.settings.last';
 /** Where the Settings link goes: the page opened last, if it is still open to this person. */
 export function settingsLanding(can: (p: Privilege) => boolean): string {
   const pages = visiblePages(can);
-  let last: string | null = null;
-  try {
-    last = window.localStorage.getItem(LAST);
-  } catch {
-    // Private mode: start at the first page.
-  }
+  const last = localStore()?.getItem(LAST) ?? null;
   return (pages.find((p) => p.part === last) ?? pages[0] ?? SETTINGS_PAGES[0]).path;
 }
 
 export function rememberSettingsPage(part: string): void {
   try {
-    window.localStorage.setItem(LAST, part);
+    localStore()?.setItem(LAST, part);
   } catch {
     // Private mode: nothing to remember with.
   }

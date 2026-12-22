@@ -132,7 +132,7 @@ impl Default for IntakeSettings {
             Kind::Vm => 3,
             Kind::CloudResource => 1,
             Kind::Hostname => 7,
-            _ => 60,
+            Kind::Pc | Kind::Circuit | Kind::Certificate | Kind::Domain => 60,
         };
         Self {
             retire_days: OBSERVED_KINDS

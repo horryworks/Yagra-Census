@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::ledger::{audit, body_object, present, typed};
+use super::ledger::{audit, body_object, no_nul, present, typed};
 use super::owned::{self, SourceRef};
 use super::{ApiError, AppState};
 use crate::domain::{AddressStatus, PrefixStatus};
@@ -383,6 +383,7 @@ async fn addresses(
     if offset < 0 {
         return Err(ApiError::invalid_field("invalid_value", "offset"));
     }
+    no_nul(q.vrf.as_deref(), "vrf")?;
     // With `within`, the VRF is the prefix's: absent or empty is the table without a name.
     let vrf = q.vrf.as_deref().map(str::trim).unwrap_or("");
     let mut rows: Vec<AddressRow> = sqlx::query_as(

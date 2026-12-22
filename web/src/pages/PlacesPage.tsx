@@ -28,6 +28,7 @@ import {
   listAliases,
   listPlaces,
   listRacks,
+  removeRack,
   removeAlias,
   type Place,
   type PlaceAlias,
@@ -231,6 +232,7 @@ function PlaceDetail({
   const parent = places.find((p) => p.id === place.parent_id);
   const under = useMemo(() => subtree(places, place.id), [places, place.id]);
   const names = new Map(places.map((p) => [p.id, placeName(p, lang, mode)]));
+  const [rackError, setRackError] = useState<string | null>(null);
   const here = racks.filter((r) => under.has(r.place_id));
   const ciCount = places.filter((p) => under.has(p.id)).reduce((n, p) => n + p.ci_count, 0);
   const owned = isOwned(place);
@@ -295,6 +297,11 @@ function PlaceDetail({
             onChanged();
           }}
         />
+        {rackError && (
+          <p className="form-error" role="alert">
+            {rackError}
+          </p>
+        )}
         <FilteredTable
           id="racks"
           rows={here}
@@ -306,6 +313,26 @@ function PlaceDetail({
               header: t('places.room'),
               width: 'minmax(160px, 2fr)',
               cell: (r) => names.get(r.place_id) ?? '—',
+            },
+            {
+              key: 'remove',
+              header: '',
+              width: '110px',
+              cell: (r) =>
+                canEdit && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      setRackError(null);
+                      removeRack(r.id)
+                        .then(onChanged)
+                        .catch((e: unknown) => setRackError(saveError(e, t).message));
+                    }}
+                  >
+                    {t('actions.remove')}
+                  </Button>
+                ),
             },
           ]}
           empty={<EmptyState text={t('places.noRacks')} />}

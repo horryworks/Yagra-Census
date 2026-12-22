@@ -16,15 +16,16 @@
 //!    A published host name is its own identifier: it links to the CI of exactly that name, and
 //!    never waits as a device whose name starts the same (ADR-026).
 //!
-//! Every run reads everything, so an object of this source that was not in it is marked gone.
+//! Every run reads everything, so an object of this source that was not in it is marked gone,
+//! unless it belongs to a part the run could not read.
 
 use std::collections::HashMap;
 
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::Observation;
-use crate::api::{audit_by, ApiError};
+use super::{Kept, Observation, IDENTITY};
+use crate::api::{audit_by, ApiError, NAME_MAX_CHARS};
 use crate::domain::authority::{authority, Authority};
 use crate::domain::{Kind, Review};
 
@@ -40,15 +41,13 @@ pub(super) struct Counts {
 
 /// The kinds a host name is matched against.
 const DEVICE_KINDS: [&str; 4] = ["network_device", "device_stack", "server", "vm"];
-/// A CI name is at most this long (`clean_name`'s limit).
-const NAME_MAX: usize = 200;
 
 pub(super) async fn ingest(
     pool: &PgPool,
     source_id: Uuid,
     run_id: Uuid,
     observations: &[Observation],
-    kept: &[String],
+    kept: &Kept,
 ) -> Result<Counts, ApiError> {
     let actor = format!("source:{source_id}");
     // The same id twice in one read: the last one stands.
@@ -61,6 +60,11 @@ pub(super) async fn ingest(
         ..Counts::default()
     };
 
+    let reading = Reading {
+        source_id,
+        ids: by_id.keys().copied().collect(),
+        kept,
+    };
     let mut tx = pool.begin().await?;
     for o in by_id.values() {
         let (object_id, inserted) = keep(&mut tx, source_id, o).await?;
@@ -76,9 +80,10 @@ pub(super) async fn ingest(
         .fetch_one(&mut *tx)
         .await?;
         if settled {
+            rename(&mut tx, &actor, object_id, o).await?;
             continue;
         }
-        match matched(&mut tx, source_id, object_id, o).await? {
+        match matched(&mut tx, &reading, object_id, o).await? {
             Match::Strong(ci_id, rule) => {
                 link(&mut tx, object_id, Some(ci_id), rule).await?;
                 counts.linked += 1;
@@ -104,11 +109,13 @@ pub(super) async fn ingest(
     let gone = sqlx::query(
         "UPDATE observed_objects SET gone_at = now() \
          WHERE source_id = $1 AND gone_at IS NULL AND last_seen < now() \
-           AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) k \
+           AND external_id <> ALL($2) \
+           AND NOT EXISTS (SELECT 1 FROM unnest($3::text[]) k \
                            WHERE starts_with(external_id, k))",
     )
     .bind(source_id)
-    .bind(kept)
+    .bind(&kept.ids)
+    .bind(&kept.starts)
     .execute(&mut *tx)
     .await?
     .rows_affected();
@@ -124,7 +131,10 @@ async fn keep(
     source_id: Uuid,
     o: &Observation,
 ) -> Result<(Uuid, bool), ApiError> {
-    let serials: Vec<String> = o.serials.iter().map(|s| normal_serial(s)).collect();
+    if let Some(identity) = o.raw.get(IDENTITY).and_then(|v| v.as_str()) {
+        set_aside(tx, source_id, &o.external_id, identity).await?;
+    }
+    let serials = serials_of(o);
     let macs: Vec<String> = o.macs.iter().filter_map(|m| normal_mac(m)).collect();
     let row: (Uuid, bool) = sqlx::query_as(
         "INSERT INTO observed_objects \
@@ -137,7 +147,11 @@ async fn keep(
            object_kind = EXCLUDED.object_kind, hostname = EXCLUDED.hostname, \
            vendor = EXCLUDED.vendor, model = EXCLUDED.model, serials = EXCLUDED.serials, \
            os = EXCLUDED.os, os_version = EXCLUDED.os_version, primary_ip = EXCLUDED.primary_ip, \
-           macs = EXCLUDED.macs, place_hint = EXCLUDED.place_hint, raw = EXCLUDED.raw, \
+           macs = EXCLUDED.macs, place_hint = EXCLUDED.place_hint, \
+           raw = CASE WHEN EXCLUDED.raw ? $22 OR NOT observed_objects.raw ? $22 \
+                      THEN EXCLUDED.raw \
+                      ELSE EXCLUDED.raw \
+                           || jsonb_build_object($22, observed_objects.raw -> $22) END, \
            cloud_provider = EXCLUDED.cloud_provider, cloud_account = EXCLUDED.cloud_account, \
            cloud_account_name = EXCLUDED.cloud_account_name, \
            resource_type = EXCLUDED.resource_type, region = EXCLUDED.region, \
@@ -171,6 +185,7 @@ async fn keep(
             .map(|c| serde_json::Value::Object(c.tags.clone()))
             .unwrap_or_else(|| serde_json::json!({})),
     )
+    .bind(IDENTITY)
     .fetch_one(&mut **tx)
     .await?;
     if let Some(p) = &o.published {
@@ -192,6 +207,40 @@ async fn keep(
     Ok(row)
 }
 
+/// Makes room when a source gives an id to another object than before: the old one keeps its row
+/// and its CI under an id of its own, and this read then finds it gone. One that comes back (a VM
+/// restored from its backup) takes its id again.
+async fn set_aside(
+    tx: &mut Transaction<'_, Postgres>,
+    source_id: Uuid,
+    external_id: &str,
+    identity: &str,
+) -> Result<(), ApiError> {
+    let moved = sqlx::query(
+        "UPDATE observed_objects SET external_id = external_id || '#' || (raw ->> $3) \
+         WHERE source_id = $1 AND external_id = $2 AND raw ->> $3 <> $4",
+    )
+    .bind(source_id)
+    .bind(external_id)
+    .bind(IDENTITY)
+    .bind(identity)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    if moved > 0 {
+        sqlx::query(
+            "UPDATE observed_objects SET external_id = $2 \
+             WHERE source_id = $1 AND external_id = $2 || '#' || $3",
+        )
+        .bind(source_id)
+        .bind(external_id)
+        .bind(identity)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
 enum Match {
     /// The CI, and the rule that found it.
     Strong(Uuid, &'static str),
@@ -199,9 +248,16 @@ enum Match {
     Nothing,
 }
 
+/// What one read of a source shows: the ids it sent, and those it says nothing about.
+struct Reading<'a> {
+    source_id: Uuid,
+    ids: Vec<&'a str>,
+    kept: &'a Kept,
+}
+
 async fn matched(
     tx: &mut Transaction<'_, Postgres>,
-    source_id: Uuid,
+    reading: &Reading<'_>,
     object_id: Uuid,
     o: &Observation,
 ) -> Result<Match, ApiError> {
@@ -219,7 +275,7 @@ async fn matched(
             _ => Match::Ask(ci_ids.into_iter().map(Some).collect()),
         });
     }
-    let serials: Vec<String> = o.serials.iter().map(|s| normal_serial(s)).collect();
+    let serials = serials_of(o);
     if !serials.is_empty() {
         // A maker both sides name must agree on its first word ("Cisco" and "Cisco Systems").
         let ci_ids: Vec<Uuid> = sqlx::query_scalar(
@@ -242,18 +298,33 @@ async fn matched(
         }
     }
     if let Some(short) = o.hostname.as_deref().and_then(short_name) {
+        // A CI this source shows as another object, or showed as one known to differ (both have
+        // serials, or both an identity, and they are not the same), is not this one. One whose
+        // object left the source may have been made again there: people decide (ADR-028).
         let ci_ids: Vec<Uuid> = sqlx::query_scalar(
             "SELECT c.id FROM config_items c \
              WHERE c.lifecycle <> 'retired' AND c.kind = ANY($1) \
                AND lower(split_part(c.name, '.', 1)) = $2 \
                AND NOT EXISTS (SELECT 1 FROM ci_links l \
                                JOIN observed_objects o ON o.id = l.observed_object_id \
-                               WHERE l.ci_id = c.id AND o.source_id = $3) \
+                               WHERE l.ci_id = c.id AND o.source_id = $3 \
+                                 AND (o.gone_at IS NULL \
+                                        AND (o.external_id = ANY($4) OR o.external_id = ANY($5) \
+                                             OR EXISTS (SELECT 1 FROM unnest($6::text[]) k \
+                                                        WHERE starts_with(o.external_id, k))) \
+                                      OR ($7 AND o.serials <> '{}') \
+                                      OR o.raw ->> $8 <> $9)) \
              ORDER BY c.id LIMIT 5",
         )
         .bind(&DEVICE_KINDS[..])
         .bind(&short)
-        .bind(source_id)
+        .bind(reading.source_id)
+        .bind(&reading.ids)
+        .bind(&reading.kept.ids)
+        .bind(&reading.kept.starts)
+        .bind(!serials.is_empty())
+        .bind(IDENTITY)
+        .bind(o.raw.get(IDENTITY).and_then(|v| v.as_str()))
         .fetch_all(&mut **tx)
         .await?;
         if !ci_ids.is_empty() {
@@ -298,6 +369,63 @@ async fn queue(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+#[derive(serde::Serialize)]
+struct Named<'a> {
+    name: &'a str,
+}
+
+/// Keeps the name of a linked CI at what its source says now, where the name is the source's to
+/// say (a PC, a cloud resource: ADR-003). No person can write it, so nobody else would. When
+/// several sources see the CI, the one of highest precedence that saw it first names it.
+async fn rename(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: &str,
+    object_id: Uuid,
+    o: &Observation,
+) -> Result<(), ApiError> {
+    if trimmed(&o.hostname).is_none() {
+        return Ok(());
+    }
+    let ci: Option<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT c.id, c.kind, c.name FROM ci_links l JOIN config_items c ON c.id = l.ci_id \
+         WHERE l.observed_object_id = $1 AND l.part = '' \
+           AND $1 = (SELECT x.id FROM ci_links y \
+                     JOIN observed_objects x ON x.id = y.observed_object_id \
+                     JOIN sources s ON s.id = x.source_id \
+                     WHERE y.ci_id = c.id AND y.part = '' AND x.gone_at IS NULL \
+                       AND x.hostname IS NOT NULL \
+                     ORDER BY s.precedence DESC, x.first_seen, x.id LIMIT 1) \
+         FOR UPDATE OF c",
+    )
+    .bind(object_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((ci_id, kind, before)) = ci else {
+        return Ok(());
+    };
+    let device_named =
+        Kind::parse(&kind).is_some_and(|k| authority(k, "name") == Some(Authority::Device));
+    let name = ci_name(o);
+    if !device_named || name == before {
+        return Ok(());
+    }
+    sqlx::query("UPDATE config_items SET name = $2, updated_at = now() WHERE id = $1")
+        .bind(ci_id)
+        .bind(&name)
+        .execute(&mut **tx)
+        .await?;
+    audit_by(
+        tx,
+        actor,
+        "config_item",
+        ci_id,
+        "update",
+        Some(&Named { name: &before }),
+        &Named { name: &name },
+    )
+    .await
 }
 
 #[derive(serde::Serialize)]
@@ -375,10 +503,10 @@ fn line_name(o: &Observation) -> String {
     if line.is_empty() {
         return format!("{} {}", Kind::as_str(o.kind), o.external_id)
             .chars()
-            .take(NAME_MAX)
+            .take(NAME_MAX_CHARS)
             .collect();
     }
-    line.chars().take(NAME_MAX).collect()
+    line.chars().take(NAME_MAX_CHARS).collect()
 }
 
 fn trimmed(v: &Option<String>) -> Option<String> {
@@ -391,6 +519,32 @@ fn trimmed(v: &Option<String>) -> Option<String> {
 /// Serials compare without case or surrounding space.
 fn normal_serial(s: &str) -> String {
     s.trim().to_uppercase()
+}
+
+/// The serials worth keeping, in the form they are compared in.
+fn serials_of(o: &Observation) -> Vec<String> {
+    o.serials
+        .iter()
+        .filter(|s| real_serial(s))
+        .map(|s| normal_serial(s))
+        .collect()
+}
+
+/// Serials a maker leaves unset read as no serial: matching on them would join unrelated
+/// machines, whichever tool reports them.
+pub(super) fn real_serial(s: &str) -> bool {
+    let t = s.trim().to_ascii_lowercase();
+    !(t.is_empty()
+        || t.chars().all(|c| c == '0')
+        || [
+            "to be filled by o.e.m.",
+            "system serial number",
+            "default string",
+            "not specified",
+            "none",
+            "n/a",
+        ]
+        .contains(&t.as_str()))
 }
 
 /// A MAC as `aa:bb:cc:dd:ee:ff`, from colons, hyphens or dots; anything else is dropped rather
@@ -435,6 +589,15 @@ mod tests {
         assert_eq!(normal_mac("not a mac"), None);
         assert_eq!(normal_mac("aa:bb:cc"), None);
         assert_eq!(normal_serial(" foc0001 "), "FOC0001");
+        for junk in [
+            "",
+            "0000",
+            "None",
+            "Default string",
+            "To be filled by O.E.M.",
+        ] {
+            assert!(!real_serial(junk), "{junk}");
+        }
         assert_eq!(short_name("SW-01.example.com").as_deref(), Some("sw-01"));
         assert_eq!(short_name("  "), None);
     }
@@ -525,14 +688,14 @@ mod tests {
             published("1", "www.example.com"),
             published("2", "www.example.net"),
         ];
-        let c = ingest(&pool, sources[0], Uuid::now_v7(), &first, &[])
+        let c = ingest(&pool, sources[0], Uuid::now_v7(), &first, &Kept::default())
             .await
             .unwrap();
         assert_eq!((c.created_cis, c.candidates, c.linked), (2, 0, 0));
 
         // Another source, another spelling, the same name: the same CI.
         let second = [published("x", "WWW.example.com.")];
-        let c = ingest(&pool, sources[1], Uuid::now_v7(), &second, &[])
+        let c = ingest(&pool, sources[1], Uuid::now_v7(), &second, &Kept::default())
             .await
             .unwrap();
         assert_eq!((c.created_cis, c.candidates, c.linked), (0, 0, 1));
@@ -551,6 +714,196 @@ mod tests {
         .await
         .unwrap();
         assert_eq!((unconfirmed, queued), (0, 0));
+    }
+
+    async fn source(pool: &PgPool, name: &str) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO sources (id, delivery, adapter, name, url, token) \
+             VALUES ($1, 'pull', 'yagra', $2, 'https://a.example.com', 't')",
+        )
+        .bind(id)
+        .bind(name)
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    fn seen(external_id: &str, kind: Kind, hostname: &str, serial: &str) -> Observation {
+        Observation {
+            kind,
+            object_kind: "device".into(),
+            serials: vec![serial.into()],
+            ..published(external_id, hostname)
+        }
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_serial_the_maker_never_set_joins_nothing(pool: PgPool) {
+        let src = source(&pool, "A").await;
+        let hosts = [
+            seen("h1", Kind::Server, "esx-01", "Default string"),
+            seen("h2", Kind::Server, "esx-02", "Default string"),
+        ];
+        let c = ingest(&pool, src, Uuid::now_v7(), &hosts, &Kept::default())
+            .await
+            .unwrap();
+        assert_eq!((c.created_cis, c.linked), (2, 0));
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_name_the_source_owns_follows_it_and_a_reconciled_one_does_not(pool: PgPool) {
+        let (a, b) = (source(&pool, "A").await, source(&pool, "B").await);
+        let read = |pc: &str, sw: &str| {
+            [
+                seen("pc", Kind::Pc, pc, "PC0001"),
+                seen("sw", Kind::NetworkDevice, sw, "SW0001"),
+            ]
+        };
+        let none = Kept::default();
+        let run = Uuid::now_v7();
+        ingest(&pool, a, run, &read("pc-old", "sw-old"), &none)
+            .await
+            .unwrap();
+        ingest(&pool, a, run, &read("pc-new", "sw-new"), &none)
+            .await
+            .unwrap();
+        // A second source, spelling it otherwise, does not take the name over.
+        for _ in 0..2 {
+            ingest(&pool, b, run, &read("PC-NEW.example.com", "sw-b"), &none)
+                .await
+                .unwrap();
+        }
+        let names: Vec<String> = sqlx::query_scalar("SELECT name FROM config_items ORDER BY name")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(names, ["pc-new", "sw-old"]);
+        let logged: Vec<(String, String)> = sqlx::query_as(
+            "SELECT before->>'name', after->>'name' FROM audit_log WHERE action = 'update'",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(logged, [("pc-old".to_owned(), "pc-new".to_owned())]);
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_reused_id_is_another_object_and_one_that_returns_is_the_same(pool: PgPool) {
+        let src = source(&pool, "A").await;
+        let vm = |name: &str, uuid: Option<&str>| {
+            let mut o = seen("qemu/100", Kind::Vm, name, "");
+            if let Some(u) = uuid {
+                o.raw = serde_json::json!({ IDENTITY: u });
+            }
+            [o]
+        };
+        let none = Kept::default();
+        let run = Uuid::now_v7();
+        let mut counted = Vec::new();
+        for read in [
+            vm("db-01", None),        // read before Census kept the UUID
+            vm("db-01", Some("a")),   // the same VM, its UUID now known
+            vm("db-01", None),        // its config could not be read
+            vm("test-01", Some("b")), // deleted, and the number given to a new VM
+            vm("db-01", Some("a")),   // restored from its backup
+        ] {
+            let c = ingest(&pool, src, run, &read, &none).await.unwrap();
+            counted.push((c.created_cis, c.gone));
+        }
+        assert_eq!(counted, [(1, 0), (0, 0), (0, 0), (1, 1), (0, 1)]);
+        let rows: Vec<(String, String, bool)> = sqlx::query_as(
+            "SELECT o.external_id, c.name, o.gone_at IS NULL FROM observed_objects o \
+             JOIN ci_links l ON l.observed_object_id = o.id \
+             JOIN config_items c ON c.id = l.ci_id ORDER BY 1",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            rows,
+            [
+                ("qemu/100".to_owned(), "db-01".to_owned(), true),
+                ("qemu/100#b".to_owned(), "test-01".to_owned(), false),
+            ]
+        );
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_device_made_again_in_its_source_is_asked_about(pool: PgPool) {
+        let src = source(&pool, "A").await;
+        let dev = |id: &str, name: &str, serial: &str| seen(id, Kind::NetworkDevice, name, serial);
+        let none = Kept::default();
+        let kept = Kept {
+            ids: vec!["n1".into()],
+            starts: vec![],
+        };
+        let mut counted = Vec::new();
+        for (read, kept) in [
+            (vec![dev("n1", "sw-01", ""), dev("n2", "sw-02", "")], &none),
+            // Two devices of one name that are both there are two devices.
+            (vec![dev("n1", "sw-01", ""), dev("n3", "sw-01", "")], &none),
+            // Nothing says "n1" is gone, so "n4" is not it either.
+            (vec![dev("n3", "sw-01", ""), dev("n4", "sw-01", "")], &kept),
+            // "n2" was made again as "n5".
+            (vec![dev("n5", "sw-02", "")], &none),
+        ] {
+            let c = ingest(&pool, src, Uuid::now_v7(), &read, kept)
+                .await
+                .unwrap();
+            counted.push((c.created_cis, c.candidates));
+        }
+        assert_eq!(counted, [(2, 0), (1, 0), (1, 0), (0, 1)]);
+        let asked: Vec<String> = sqlx::query_scalar(
+            "SELECT c.name FROM review_items r JOIN config_items c ON c.id = r.ci_id \
+             WHERE r.kind = 'link_candidate'",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(asked, ["sw-02"]);
+
+        // A replacement whose serial differs from the old one's is known to be another device.
+        let other = source(&pool, "B").await;
+        for (id, serial, made) in [("m1", "FOC0001", 1), ("m2", "FOC0002", 1)] {
+            let read = [dev(id, "sw-09", serial)];
+            let c = ingest(&pool, other, Uuid::now_v7(), &read, &none)
+                .await
+                .unwrap();
+            assert_eq!((c.created_cis, c.candidates), (made, 0), "{id}");
+        }
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_kept_id_keeps_itself_and_not_the_longer_ones(pool: PgPool) {
+        let src = source(&pool, "A").await;
+        let both = [
+            published("www.example.co", "www.example.co"),
+            published("www.example.com", "www.example.com"),
+        ];
+        let run = Uuid::now_v7();
+        ingest(&pool, src, run, &both, &Kept::default())
+            .await
+            .unwrap();
+        let kept = Kept {
+            ids: vec!["www.example.co".into()],
+            ..Kept::default()
+        };
+        let c = ingest(&pool, src, run, &[], &kept).await.unwrap();
+        assert_eq!(c.gone, 1);
+        let gone: String = sqlx::query_scalar(
+            "SELECT external_id FROM observed_objects WHERE gone_at IS NOT NULL",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(gone, "www.example.com");
     }
 
     #[test]

@@ -1,8 +1,6 @@
 {
   "product": "Census",
   "home": {
-    "title": "Overview",
-    "subtitle": "Every asset, its owner and the services it serves.",
     "coverage": "Devices with an owner and a service",
     "coverageOf": "{{with}} of {{count}} devices",
     "coverageLink": "Configuration items",
@@ -25,8 +23,6 @@
     "sources": "Sources",
     "review": "Review queue",
     "teams": "Teams",
-    "people": "People",
-    "vendors": "Vendors",
     "places": "Sites",
     "contracts": "Contracts",
     "groups": {
@@ -191,6 +187,7 @@
     "wrong_password": "That is not the current password.",
     "token_still_active": "Revoke the token first.",
     "field_in_use": "Clear this field on every item first.",
+    "rack_not_empty": "Move the items out of this rack first.",
     "unknown_field": "This field is not accepted here.",
     "invalid_url": "Enter an https address.",
     "forbidden": "Your role cannot do this.",
@@ -331,7 +328,8 @@
     "notEmpty": {
       "children": "Move or delete the places under it first.",
       "racks": "It still holds racks.",
-      "cis": "Configuration items are still in it. Move them first:"
+      "cis": "Configuration items are still in it. Move them first:",
+      "prefixes": "IP prefixes still belong to it. Move them first:"
     },
     "siteCode": "Site ID",
     "siteCodeTaken": "Another site has this ID.",
@@ -402,13 +400,11 @@
     "objects": "Objects",
     "linked": "Linked",
     "lastSeen": "Last seen",
-    "precedence": "Precedence",
     "add": "Add source",
     "new": "New source",
     "edit": "Edit source",
     "tool": "Tool",
     "url": "URL",
-    "token": "API token",
     "tokenKept": "Unchanged",
     "runEvery": "Run every",
     "hours": "hours",
@@ -1083,6 +1079,7 @@
       "bad": {
         "oidc_issuer": "Enter the issuer’s https address.",
         "oidc_redirect_uri": "Enter an https address ending in /sign-in/callback.",
+        "oidc_client_secret": "Enter the client secret for this issuer.",
         "oidc_client_id": "Enter the client ID.",
         "oidc_groups_claim": "Enter the claim that holds the groups.",
         "oidc_role_map": "Each group once, none empty.",
@@ -1214,12 +1211,6 @@
       "huawei": "Account"
     },
     "unitId": "{{unit}} ID",
-    "parent": {
-      "aws": "OU",
-      "gcp": "Folder",
-      "azure": "Management group",
-      "huawei": "Organisation unit"
-    },
     "columns": {
       "name": "Name",
       "type": "Type",
@@ -1227,8 +1218,7 @@
       "tags": "Tags",
       "services": "Services",
       "lastSeen": "Last seen",
-      "resources": "Resources",
-      "owner": "Owner"
+      "resources": "Resources"
     },
     "empty": {
       "resources": "No {{provider}} resources yet. They come from the {{source}} source.",

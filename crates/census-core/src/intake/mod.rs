@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The observation intake (ADR-005 §7, prototype ADR-017).
 //!
-//! A pull adapter (`yagra`, `netbox`) reads its tool's public API and turns what it finds into
+//! A pull adapter (`adapters::SPECS` lists them) reads its tool's public API and turns what it finds into
 //! `Observation`s, the common format. It does nothing else: `ingest` is shared, and matching never
 //! asks which tool an observation came from.
 //!
@@ -65,7 +65,7 @@ pub(crate) struct Observation {
     pub(crate) cloud: Option<CloudFacts>,
     /// What a WAF says of a published host name; `None` for anything else.
     pub(crate) published: Option<HostnameFacts>,
-    /// The tool's own record, kept as is. Census does not read it.
+    /// The tool's own record, kept as is. Census reads nothing in it but `IDENTITY`.
     pub(crate) raw: Value,
 }
 
@@ -189,9 +189,22 @@ pub(crate) struct Fetched {
     pub(crate) people: Option<Vec<PersonObservation>>,
     /// Parts of the source it could not read (a Meraki organisation without API access).
     pub(crate) unread: i32,
-    /// Starts of external ids whose objects stay as they were: a part not read this time must not
-    /// leave what it showed before gone (ADR-024).
-    pub(crate) kept: Vec<String>,
+    /// The objects that stay as they were: a part not read this time must not leave what it
+    /// showed before gone (ADR-024).
+    pub(crate) kept: Kept,
+    /// The same for contracts.
+    pub(crate) kept_contracts: Kept,
+}
+
+/// The key in `Observation::raw` for what tells two objects apart when their source gives the id of
+/// a deleted one to a new one (a VM's own UUID). Another value under the same id is another object.
+pub(crate) const IDENTITY: &str = "census_identity";
+
+/// Which external ids a read says nothing about, by whole id or by how they start.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Kept {
+    pub(crate) ids: Vec<String>,
+    pub(crate) starts: Vec<String>,
 }
 
 /// Why a read failed, as the code the run records. The remote's own text never leaves here: it
@@ -284,22 +297,18 @@ async fn fetch(target: &PullTarget) -> Result<Fetched, FetchError> {
         return redfish::fetch(&bare, user, &target.token, &target.options).await;
     }
     // The adapters that sign each request, or trade their secret for a token first.
-    if matches!(
-        target.adapter.as_str(),
-        "msgraph" | "gcp" | "vcenter" | "proxmox" | "aws" | "huawei" | "akamai"
-    ) {
-        let bare = http::Client::bare(url, ca, &target.outbound)?;
-        let (token, options) = (&target.token, &target.options);
-        let opt = |k: &str| options[k].as_str().unwrap_or_default();
-        return match target.adapter.as_str() {
-            "msgraph" => msgraph::fetch(&bare, url, token, options).await,
-            "gcp" => gcp::fetch(&bare, url, token, options).await,
-            "vcenter" => vcenter::fetch(&bare, url, opt("username"), token).await,
-            "aws" => aws::fetch(&bare, url, token, options).await,
-            "huawei" => huawei::fetch(&bare, url, token, options).await,
-            "akamai" => akamai::fetch(&bare, url, token).await,
-            _ => proxmox::fetch(&bare, url, opt("token_id"), token).await,
-        };
+    let bare = http::Client::bare(url, ca, &target.outbound)?;
+    let (token, options) = (&target.token, &target.options);
+    let opt = |k: &str| options[k].as_str().unwrap_or_default();
+    match target.adapter.as_str() {
+        "msgraph" => return msgraph::fetch(&bare, url, token, options).await,
+        "gcp" => return gcp::fetch(&bare, url, token, options).await,
+        "vcenter" => return vcenter::fetch(&bare, url, opt("username"), token).await,
+        "proxmox" => return proxmox::fetch(&bare, url, opt("token_id"), token).await,
+        "aws" => return aws::fetch(&bare, url, token, options).await,
+        "huawei" => return huawei::fetch(&bare, url, token, options).await,
+        "akamai" => return akamai::fetch(&bare, url, token).await,
+        _ => {}
     }
     let client = http::Client::new(url, &target.token, &target.adapter, ca, &target.outbound)?;
     match target.adapter.as_str() {
@@ -351,6 +360,9 @@ pub(crate) async fn start_run(
         return Err(StartError::Paused);
     }
     let run_id = Uuid::now_v7();
+    // Both writes or neither: a run left `running` with nothing reading it would refuse every
+    // later one.
+    let mut tx = pool.begin().await?;
     let inserted = sqlx::query(
         "INSERT INTO source_runs (id, source_id, trigger) VALUES ($1, $2, $3) \
          ON CONFLICT (source_id) WHERE status = 'running' DO NOTHING",
@@ -358,7 +370,7 @@ pub(crate) async fn start_run(
     .bind(run_id)
     .bind(source_id)
     .bind(trigger)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?
     .rows_affected();
     if inserted == 0 {
@@ -370,23 +382,63 @@ pub(crate) async fn start_run(
            ELSE now() + make_interval(hours => interval_hours) END WHERE id = $1",
     )
     .bind(source_id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     let pool = pool.clone();
-    tokio::spawn(async move { execute(&pool, &target, run_id).await });
+    tokio::spawn(async move { execute(&pool, target, run_id).await });
     Ok(run_id)
 }
 
-/// Reads the source and records how it went. Never panics the task: every failure ends the run.
-async fn execute(pool: &PgPool, target: &PullTarget, run_id: Uuid) {
-    let outcome = match fetch(target).await {
+/// How a read went: what it took in, or the code and status it failed with.
+type Outcome = Result<(ingest::Counts, records::RecordCounts), (&'static str, Option<i32>)>;
+
+/// The waits between tries to save a run's end, in seconds.
+const SAVE_AGAIN_AFTER: [u64; 5] = [1, 5, 15, 60, 300];
+
+/// Reads the source and records how it went. Every failure ends the run, a panic included.
+async fn execute(pool: &PgPool, target: PullTarget, run_id: Uuid) {
+    let source_id = target.id;
+    let work = {
+        let pool = pool.clone();
+        async move { read(&pool, &target, run_id).await }
+    };
+    end(pool, source_id, run_id, guarded(work).await).await;
+}
+
+/// Runs the read as a task of its own, so that a panic in it is an answer and not a lost run.
+async fn guarded(work: impl std::future::Future<Output = Outcome> + Send + 'static) -> Outcome {
+    tokio::spawn(work).await.unwrap_or_else(|e| {
+        tracing::error!(error = %e, "intake: the read stopped unexpectedly");
+        Err(("interrupted", None))
+    })
+}
+
+async fn read(pool: &PgPool, target: &PullTarget, run_id: Uuid) -> Outcome {
+    match fetch(target).await {
         Ok(found) => take_in(pool, target.id, run_id, &found).await.map_err(|e| {
             tracing::warn!(source = %target.id, error = %e, "intake: ingest failed");
             ("ingest", None)
         }),
         Err(e) => Err((e.code(), e.status())),
-    };
-    let finished = match outcome {
+    }
+}
+
+/// Saves the run's end, and tries again while the database does not take it.
+async fn end(pool: &PgPool, source_id: Uuid, run_id: Uuid, outcome: Outcome) {
+    if let Err((code, status)) = &outcome {
+        tracing::info!(source = %source_id, code, ?status, "intake: run failed");
+    }
+    let mut waits = SAVE_AGAIN_AFTER.into_iter();
+    while let Err(e) = save_end(pool, run_id, &outcome).await {
+        tracing::error!(run = %run_id, error = %e, "intake: could not record the run's end");
+        let Some(secs) = waits.next() else { return };
+        tokio::time::sleep(Duration::from_secs(secs)).await;
+    }
+}
+
+async fn save_end(pool: &PgPool, run_id: Uuid, outcome: &Outcome) -> Result<(), sqlx::Error> {
+    match outcome {
         Ok((c, r)) => {
             sqlx::query(
                 "UPDATE source_runs SET status = 'ok', finished_at = now(), seen = $2, \
@@ -409,10 +461,9 @@ async fn execute(pool: &PgPool, target: &PullTarget, run_id: Uuid) {
             .bind(r.contracts)
             .bind(r.people)
             .execute(pool)
-            .await
+            .await?;
         }
         Err((code, status)) => {
-            tracing::info!(source = %target.id, code, ?status, "intake: run failed");
             sqlx::query(
                 "UPDATE source_runs SET status = 'failed', finished_at = now(), error = $2, \
                    error_status = $3 WHERE id = $1",
@@ -421,12 +472,10 @@ async fn execute(pool: &PgPool, target: &PullTarget, run_id: Uuid) {
             .bind(code)
             .bind(status)
             .execute(pool)
-            .await
+            .await?;
         }
-    };
-    if let Err(e) = finished {
-        tracing::error!(run = %run_id, error = %e, "intake: could not record the run's end");
     }
+    Ok(())
 }
 
 /// Takes in one read: sites first (prefixes name them), then prefixes, then devices, then the
@@ -452,7 +501,7 @@ async fn take_in(
         records::addresses(pool, source_id, addresses, &mut r).await?;
     }
     if let Some(contracts) = &found.contracts {
-        records::contracts(pool, source_id, contracts, &mut r).await?;
+        records::contracts(pool, source_id, contracts, &found.kept_contracts, &mut r).await?;
     }
     if let Some(people) = &found.people {
         records::people(pool, source_id, people, &mut r).await?;
@@ -527,6 +576,12 @@ pub(crate) async fn schedule(pool: PgPool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_read_that_panics_still_ends_its_run() {
+        let out = guarded(async { panic!("a bug in an adapter") }).await;
+        assert_eq!(out.unwrap_err(), ("interrupted", None));
+    }
 
     #[test]
     fn a_failure_keeps_only_its_code_and_status() {

@@ -3,7 +3,7 @@
 // connections, Export, Upgrade and About. A card that saves has its own Save; nothing saves by itself.
 // Someone who may not change a page sees its values and no Save (Yagra ADR-056).
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Button } from '../../components/ui/Button';
@@ -15,8 +15,10 @@ import { Field, Fields, FormError, FormFooter } from '../../components/ui/Form';
 import { Modal } from '../../components/ui/Modal';
 import { useCan } from '../../components/shell/sessionContext';
 import { saveError } from '../../lib/ciForm';
-import { ago } from '../../lib/freshness';
 import { MoveModal, RunCard } from './UpgradeRun';
+import { takeSaved } from '../../lib/settingsDraft';
+import { useLoad } from './useLoad';
+import { When } from './When';
 import { useRun } from './useRun';
 import {
   addCustomField,
@@ -50,38 +52,6 @@ import {
   type UpgradePlan,
   type UpgradeState,
 } from '../../services/api';
-
-/** Loads once (and again on `reload`), with a retry line when the server does not answer. */
-function useLoad<T>(load: () => Promise<T>): [T | null, () => void, ReactNode] {
-  const { t } = useTranslation();
-  const [value, setValue] = useState<T | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let live = true;
-    setFailed(false);
-    load()
-      .then((v) => live && setValue(v))
-      .catch(() => live && setFailed(true));
-    return () => {
-      live = false;
-    };
-    // `load` is a stable call to the API; reloading is what `attempt` is for.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attempt]);
-  const reload = useCallback(() => setAttempt((a) => a + 1), []);
-  const problem = failed ? (
-    <EmptyState
-      text={t('errors.unreachable')}
-      action={
-        <Button type="button" onClick={reload}>
-          {t('actions.retry')}
-        </Button>
-      }
-    />
-  ) : null;
-  return [value, reload, problem];
-}
 
 /** A card's Save row: what the last save did, and the button. */
 function SaveRow({
@@ -125,14 +95,6 @@ function bytes(n: number, lang: string): string {
     i += 1;
   }
   return `${new Intl.NumberFormat(lang, { maximumFractionDigits: i === 0 ? 0 : 1 }).format(v)} ${units[i]}`;
-}
-
-function When({ at }: { at: string | null }) {
-  const { t, i18n } = useTranslation();
-  if (!at) return <span className="muted">{t('settings.never')}</span>;
-  // Always something past: a server clock a second ahead must not read as "in 1 second".
-  const then = new Date(Math.min(new Date(at).getTime(), Date.now()));
-  return <time dateTime={at}>{ago(then, new Date(), i18n.language)}</time>;
 }
 
 // --- Census health ---
@@ -647,7 +609,7 @@ export function OutboundPart() {
   const { t } = useTranslation();
   const canEdit = useCan('manage_settings');
   const [list, reloadList, problem] = useLoad(listOutbound);
-  const [settings] = useLoad<OutboundSettings>(getOutboundSettings);
+  const [settings, , settingsProblem] = useLoad<OutboundSettings>(getOutboundSettings);
   const [draft, setDraft] = useState<OutboundSettings | null>(null);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -655,7 +617,7 @@ export function OutboundPart() {
   useEffect(() => {
     if (settings) setDraft(settings);
   }, [settings]);
-  if (problem) return problem;
+  if (problem || (settingsProblem && !draft)) return problem ?? settingsProblem;
   if (!list || !draft) return null;
 
   const save = async (change: Partial<OutboundSettings>) => {
@@ -663,7 +625,8 @@ export function OutboundPart() {
     setError(null);
     setSaved(false);
     try {
-      setDraft(await saveOutboundSettings(change));
+      const now = await saveOutboundSettings(change);
+      setDraft((cur) => (cur ? takeSaved(cur, now, change) : now));
       setSaved(true);
       reloadList();
     } catch (e) {

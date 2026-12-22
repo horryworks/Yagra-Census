@@ -22,6 +22,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
+use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 use super::ledger::{audit_as, body_object, typed};
@@ -391,30 +392,56 @@ async fn oidc_callback(
             return Ok(refused());
         }
     };
-    // The IdP's subject is matched through `user_identities`; a first sign-in makes the user.
     let mut tx = st.pool.begin().await?;
-    let existing: Option<(Uuid, bool)> = sqlx::query_as(
-        "SELECT u.id, u.enabled FROM user_identities i JOIN users u ON u.id = i.user_id \
+    let Some(user_id) = user_of(&mut tx, &id).await? else {
+        return Ok(refused());
+    };
+    tx.commit().await?;
+    let token = open_session(&st, user_id, &id.username, "oidc").await?;
+    Ok((StatusCode::OK, Json(json!({ "token": token }))).into_response())
+}
+
+/// The user an identity provider signed in, made at the first sign-in; `None` when they may not.
+async fn user_of(
+    tx: &mut Transaction<'_, Postgres>,
+    id: &auth::oidc::Identity,
+) -> Result<Option<Uuid>, ApiError> {
+    // The IdP's subject is matched through `user_identities`; a first sign-in makes the user.
+    let existing: Option<(Uuid, bool, String)> = sqlx::query_as(
+        "SELECT u.id, u.enabled, u.role FROM user_identities i JOIN users u ON u.id = i.user_id \
          WHERE i.issuer = $1 AND i.subject = $2",
     )
     .bind(&id.issuer)
     .bind(&id.subject)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?;
-    let user_id = match existing {
-        Some((_, false)) => {
+    Ok(Some(match existing {
+        Some((_, false, _)) => {
             tracing::info!(user = %id.username, "oidc: sign-in refused, account disabled");
-            return Ok(refused());
+            return Ok(None);
         }
-        Some((uid, true)) => {
+        Some((uid, true, role)) => {
             // The IdP decides the role and the name of someone it signs in, every time.
             sqlx::query("UPDATE users SET role = $2, display_name = $3, email = $4 WHERE id = $1")
                 .bind(uid)
                 .bind(id.role.as_str())
                 .bind(&id.display_name)
                 .bind(&id.email)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
+            if role != id.role.as_str() {
+                audit_as(
+                    tx,
+                    &id.username,
+                    "webui",
+                    "user",
+                    uid,
+                    "update",
+                    Some(&json!({ "username": id.username, "role": role })),
+                    &json!({ "username": id.username, "role": id.role, "auth_source": "oidc" }),
+                )
+                .await?;
+            }
             uid
         }
         None => {
@@ -428,12 +455,12 @@ async fn oidc_callback(
             .bind(&id.display_name)
             .bind(&id.email)
             .bind(id.role.as_str())
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await;
             if let Err(e) = made {
                 // A local account already has this name: not someone to merge silently.
                 tracing::info!(user = %id.username, error = %e, "oidc: sign-in refused, name taken");
-                return Ok(refused());
+                return Ok(None);
             }
             sqlx::query(
                 "INSERT INTO user_identities (user_id, issuer, subject) VALUES ($1, $2, $3)",
@@ -441,10 +468,10 @@ async fn oidc_callback(
             .bind(uid)
             .bind(&id.issuer)
             .bind(&id.subject)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
             audit_as(
-                &mut tx,
+                tx,
                 &id.username,
                 "webui",
                 "user",
@@ -456,10 +483,7 @@ async fn oidc_callback(
             .await?;
             uid
         }
-    };
-    tx.commit().await?;
-    let token = open_session(&st, user_id, &id.username, "oidc").await?;
-    Ok((StatusCode::OK, Json(json!({ "token": token }))).into_response())
+    }))
 }
 
 #[derive(Serialize)]
@@ -491,5 +515,42 @@ mod tests {
     fn a_new_password_needs_twelve_characters() {
         assert!(check_new_password("short", "new").is_err());
         assert!(check_new_password("twelve-chars", "new").is_ok());
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_role_the_idp_changes_is_in_the_audit_log(pool: sqlx::PgPool) {
+        let mut id = auth::oidc::Identity {
+            issuer: "https://accounts.example.com".into(),
+            subject: "s1".into(),
+            username: "pat".into(),
+            display_name: "Pat".into(),
+            email: None,
+            role: Role::Viewer,
+        };
+        for role in [Role::Viewer, Role::Admin, Role::Admin] {
+            id.role = role;
+            let mut tx = pool.begin().await.unwrap();
+            assert!(user_of(&mut tx, &id).await.unwrap().is_some());
+            tx.commit().await.unwrap();
+        }
+        let logged: Vec<(String, Option<String>, String)> = sqlx::query_as(
+            "SELECT action, before->>'role', after->>'role' FROM audit_log \
+             WHERE entity = 'user' ORDER BY at, id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            logged,
+            [
+                ("create".to_owned(), None, "viewer".to_owned()),
+                (
+                    "update".to_owned(),
+                    Some("viewer".to_owned()),
+                    "admin".to_owned()
+                ),
+            ]
+        );
     }
 }

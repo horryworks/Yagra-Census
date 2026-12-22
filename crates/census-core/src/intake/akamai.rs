@@ -158,7 +158,7 @@ fn found(answer: &Value) -> Result<Fetched, FetchError> {
         let Some(protection) = protection(&row) else {
             // A status Census does not know says nothing: what was known of it stays.
             out.unread += 1;
-            out.kept.push(name);
+            out.kept.ids.push(name);
             continue;
         };
         let (facts, raws) = by_name.entry(name).or_insert_with(|| {
@@ -296,7 +296,10 @@ mod tests {
                 ("www.example.com", "protected", 2, "a,b".to_owned()),
             ]
         );
-        assert_eq!((f.unread, f.kept), (1, vec!["new.example.com".to_owned()]));
+        assert_eq!(
+            (f.unread, f.kept.ids),
+            (1, vec!["new.example.com".to_owned()])
+        );
         assert_eq!(
             found(&json!({"detail": "?"})).unwrap_err(),
             FetchError::BadResponse

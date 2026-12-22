@@ -12,6 +12,19 @@ describe('fieldChanges', () => {
     ]);
   });
 
+  it('lists each custom field that changed, by its key', () => {
+    const before = { name: 'sw-01', custom: { cost: 3, old: 'x', same: 'y' } };
+    const after = { name: 'sw-01', custom: { cost: 4, added: 'z', same: 'y' } };
+    expect(fieldChanges(before, after)).toEqual([
+      { field: 'custom', key: 'added', before: null, after: 'z' },
+      { field: 'custom', key: 'cost', before: 3, after: 4 },
+      { field: 'custom', key: 'old', before: 'x', after: null },
+    ]);
+    expect(fieldChanges(before, { name: 'sw-01a' })).toEqual([
+      { field: 'name', before: 'sw-01', after: 'sw-01a' },
+    ]);
+  });
+
   it('lists what a creation set, and nothing it left empty', () => {
     expect(fieldChanges(null, { name: 'sw-01', lifecycle: 'active', place_id: null })).toEqual([
       { field: 'name', before: null, after: 'sw-01' },

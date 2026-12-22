@@ -12,6 +12,9 @@
 //!   when the guest agent runs. A node that is down, or a guest without an agent, answers with an
 //!   error; the guest is still listed, without those details.
 //!
+//! Proxmox gives the number of a deleted guest to a new one. A VM's own UUID (`smbios1` in its
+//! config) tells them apart; a container has nothing of the kind.
+//!
 //! Proxmox does not give a node's serial: the same box seen by Redfish meets it by name, and a
 //! person confirms (ADR-024).
 
@@ -22,7 +25,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::http::{Client, Request};
-use super::{FetchError, Fetched, Observation};
+use super::{FetchError, Fetched, Observation, IDENTITY};
 use crate::domain::Kind;
 
 /// A token id: `user@realm!name`.
@@ -248,11 +251,22 @@ fn address(nets: &Value) -> Option<IpAddr> {
         })
 }
 
+/// The VM's own UUID, from `smbios1` (`uuid=<uuid>,serial=...`).
+fn own_uuid(cfg: &Value) -> Option<String> {
+    cfg["smbios1"]
+        .as_str()?
+        .split(',')
+        .find_map(|p| p.trim().strip_prefix("uuid="))
+        .filter(|u| !u.is_empty())
+        .map(str::to_lowercase)
+}
+
 fn guest(r: &Res, config: Option<Value>, nets: Option<Value>, raw: Value) -> Observation {
     let mut cfg = config.map(|c| c["data"].clone()).unwrap_or(Value::Null);
     if let Some(m) = cfg.as_object_mut() {
         m.retain(|k, _| !NOT_KEPT.contains(&k.as_str()));
     }
+    let uuid = own_uuid(&cfg);
     Observation {
         external_id: r.id.clone(),
         object_kind: r.kind.clone(),
@@ -272,7 +286,10 @@ fn guest(r: &Res, config: Option<Value>, nets: Option<Value>, raw: Value) -> Obs
         place_hint: None,
         published: None,
         cloud: None,
-        raw: json!({ "resource": raw, "config": cfg }),
+        raw: match uuid {
+            Some(u) => json!({ "resource": raw, "config": cfg, IDENTITY: u }),
+            None => json!({ "resource": raw, "config": cfg }),
+        },
     }
 }
 
@@ -292,6 +309,14 @@ mod tests {
         ] {
             assert!(!valid_token_id(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_vm_is_told_apart_by_its_own_uuid() {
+        let uuid = "00000000-0000-4000-8000-00000000000A";
+        let cfg = json!({"smbios1": format!("base64=1,uuid={uuid},serial=eA==")});
+        assert_eq!(own_uuid(&cfg), Some(uuid.to_lowercase()));
+        assert_eq!(own_uuid(&json!({"ostype": "debian"})), None);
     }
 
     #[test]

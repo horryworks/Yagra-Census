@@ -4,9 +4,8 @@
 // The same v2 look as Yagra's `DataTable` (same class names, same CSS), without its windowing and
 // resizing. A column with `text` gets Yagra's funnel beside its header when the screen passes
 // `filter` (ADR-023, `ListFilter.tsx`), and its name becomes a sort button (`lib/tableSort.ts`); the
-// rows arrive already sorted, since `useListFilter` sorts them. Census pages its lists from the
-// server instead ("Load more"), so a page never holds more rows than it asked for; windowing comes
-// back if that stops being true.
+// rows arrive already sorted, since `useListFilter` sorts them. The lists
+// are read whole into the browser, some thousands of rows; windowing comes back when that is slow.
 
 import type { ReactNode } from 'react';
 import { columnLabel, type TableFilterBinding } from '../../lib/listFilter';

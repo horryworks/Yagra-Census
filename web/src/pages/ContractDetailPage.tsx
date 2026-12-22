@@ -15,7 +15,7 @@ import { Modal } from '../components/ui/Modal';
 import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
 import { saveError } from '../lib/ciForm';
-import { daysBetween, noticeBy, today } from '../lib/renewals';
+import { daysBetween, noticeBy, today, urgency } from '../lib/renewals';
 import {
   ApiError,
   DECISIONS,
@@ -195,9 +195,9 @@ export function ContractDetailPage() {
 /** "12 days left", "3 days ago": a word that says how pressing the date is. */
 export function DaysLeft({ days }: { days: number }) {
   const { t } = useTranslation();
-  const cls = days < 0 ? 'is-past' : days <= 30 ? 'is-soon' : days <= 90 ? 'is-near' : '';
+  const u = urgency(days);
   return (
-    <span className={`renewal-left ${cls}`}>
+    <span className={u === 'later' ? 'renewal-left' : `renewal-left is-${u}`}>
       {days < 0 ? t('renewals.overdue', { count: -days }) : t('renewals.daysLeft', { count: days })}
     </span>
   );
