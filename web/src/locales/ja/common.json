@@ -190,7 +190,16 @@
     "field_in_use": "先にすべての項目からこの欄の値を消してください。",
     "unknown_field": "この欄はここでは受け付けません。",
     "invalid_url": "https のアドレスを入れてください。",
-    "forbidden": "この役割ではできません。"
+    "forbidden": "この役割ではできません。",
+    "unknown_release": "そのリリースは一覧にもうありません。もう一度確かめてください。",
+    "already_current": "そのリリースが動いています。",
+    "upgrade_request_failed": "付き添いに依頼を渡せませんでした。",
+    "plan_expired": "準備が古くなりました。もう一度準備してください。",
+    "postgres_change": "先に PostgreSQL の変更を確認してください。",
+    "intake_running": "取り込み中です。終わってからもう一度試してください。",
+    "version_mismatch": "イメージの版がタグと違います。",
+    "below_floor": "このデータベースには古すぎます。",
+    "schema_unknown": "このデータベースには、そのリリースが知らない変更があります。"
   },
   "shell": {
     "breadcrumb": "パンくずリスト",
@@ -945,6 +954,66 @@
         "unreachable": "レジストリにつながりません。",
         "tls": "レジストリの証明書を信頼できません。",
         "unknown": "確かめられませんでした。"
+      },
+      "pick": "上げる…",
+      "back": "戻す…",
+      "preparing": "{{version}} を準備しています",
+      "moving": "{{version}} に切り替えています",
+      "moved": "{{version}} に切り替えました",
+      "planFailed": "{{version}} を準備できませんでした",
+      "moveFailed": "{{version}} への切り替えに失敗しました",
+      "restarting": "Census を再起動しています…",
+      "backup": "ホスト上のバックアップ",
+      "move": "{{version}} に上げる",
+      "moveBack": "{{version}} に戻す",
+      "plan": {
+        "database": "データベースの変更",
+        "none": "なし",
+        "postgres": "PostgreSQL",
+        "back": "あとで戻す",
+        "backYes": "できる",
+        "backNo": "できない（変更後のデータベースを v{{version}} は読めない）"
+      },
+      "consequence": "再起動のあいだ、Census は使えません。",
+      "keepsData": "v{{version}} が書いたものも含めて、データはすべて残ります。再起動のあいだ、Census は使えません。",
+      "postgresOk": "PostgreSQL も入れ替える",
+      "steps": {
+        "start": "開始",
+        "check": "ホストを確認中",
+        "pull": "イメージを取得中",
+        "plan": "リリースを確認中",
+        "backup": "データベースをバックアップ中",
+        "wait": "取り込みの終了を待機中",
+        "switch": "コンテナを入れ替え中",
+        "verify": "動いているものを確認中",
+        "return": "前の版に戻しています"
+      },
+      "blockers": {
+        "version_mismatch": "イメージの版がタグと違います。",
+        "below_floor": "このデータベースには古すぎます。",
+        "schema_unknown": "このデータベースには、そのリリースが知らない変更があります。"
+      },
+      "runErrors": {
+        "backup": "データベースをバックアップできませんでした。何も変更していません。",
+        "compose": "このホストの .env では、そのリリースを起動できません。何も変更していません。",
+        "directory": "配備のディレクトリが見つかりません。そこで docker compose up -d --force-recreate census-updater を実行してください。",
+        "disk": "ディスクの空きが足りません。何も変更していません。",
+        "image": "リリースのイメージがそろっていません。何も変更していません。",
+        "intake_running": "取り込みが終わりませんでした。何も変更していません。",
+        "interrupted": "途中で切れました。ホストで動いているものを確認してください。",
+        "no_answer": "付き添いが依頼を受け取りませんでした。census-updater コンテナを確認してください。",
+        "not_healthy": "新しい版が起動しませんでした。戻し方はバックアップの RECOVER.txt にあります。",
+        "plan_expired": "準備が古くなりました。もう一度準備してください。",
+        "postgres": "PostgreSQL のコンテナが見つかりません。何も変更していません。",
+        "postgres_change": "PostgreSQL も変わります。何も変更していません。",
+        "postgres_major": "PostgreSQL の別のメジャー版が必要です。何も変更していません。",
+        "pull": "イメージを取得できませんでした。何も変更していません。",
+        "rejected": "付き添いが依頼を断りました。",
+        "returned": "新しい版が起動しなかったので、前の版に戻しました。データは残っています。",
+        "start": "付き添いが作業を始められませんでした。",
+        "switch": "構成ファイルを書けませんでした。戻し方はバックアップの RECOVER.txt にあります。",
+        "unexpected": "予期せず止まりました。ホストで動いているものを確認してください。",
+        "unknown": "失敗しました。"
       }
     },
     "users": {
@@ -1077,7 +1146,8 @@
         "setting": "設定",
         "custom_field": "独自の項目",
         "service_member": "サービスの所属",
-        "team_member": "チームの所属"
+        "team_member": "チームの所属",
+        "upgrade": "アップグレード"
       },
       "none": "この期間には何もありません。"
     }

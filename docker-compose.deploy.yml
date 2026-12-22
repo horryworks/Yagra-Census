@@ -54,11 +54,14 @@ services:
       # Settings › Upgrade (ADR-025). The registry and its token are the host's to set: nothing in
       # the WebUI or the API can change them.
       CENSUS_UPGRADE_DIR: /data/upgrade
+      CENSUS_UPGRADE_REQUEST_DIR: /data/upgrade-request
       CENSUS_IMAGE_REPO: ${CENSUS_IMAGE_REPO:-ghcr.io/horryworks}
       CENSUS_REGISTRY_TOKEN: ${CENSUS_REGISTRY_TOKEN:-}
     volumes:
       # Written by census-updater only, so nothing core does can forge what the updater says.
       - upgradestatus:/data/upgrade:ro
+      # The other way round: core writes what it asks for, and the updater only reads it.
+      - upgraderequest:/data/upgrade-request
     restart: unless-stopped
     logging: *logging
 
@@ -73,25 +76,108 @@ services:
     restart: unless-stopped
     logging: *logging
 
-  # The part of an upgrade that will need the Docker socket (ADR-025). It does not have it yet: for
-  # now it only says that it is there. No network and no capability; root, because the socket will
-  # need it and the volume is root's.
+  # The only container with the Docker socket (ADR-025). Whoever holds the socket is root on this
+  # host, so an Admin of Census can become that too. Where that is not wanted, switch this service
+  # off in docker-compose.local.yml (`profiles: ["never"]`) and upgrade from the command line.
+  #
+  # It says that it is there, checks a request, and starts the work in a container of its own. The
+  # work (docker/census-upgrade.sh) is read out of the image of the core that is running, never
+  # from a volume. A request names a release and nothing else: the registry and the token come from
+  # `.env`.
   census-updater:
     image: docker:29.10.2-cli
     network_mode: none
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    environment:
+      REPO: ${CENSUS_IMAGE_REPO:-ghcr.io/horryworks}
+      CENSUS_REGISTRY_TOKEN: ${CENSUS_REGISTRY_TOKEN:-}
+      CENSUS_UPGRADE_MIN_FREE_BYTES: ${CENSUS_UPGRADE_MIN_FREE_BYTES:-}
     volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
       - upgradestatus:/status
+      - upgraderequest:/request:ro
     entrypoint: ["sh", "-c"]
     command:
       - |
         trap 'exit 0' TERM INT
+        UUID='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$$'
+        VERSION='^v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}(-[0-9A-Za-z.]{1,32})?$$'
+        me() { docker inspect -f "$$1" "$$(hostname)" 2>/dev/null; }
+        is() { printf '%s\n' "$$1" | grep -Eq "$$2"; }
+        field() { printf '%s\n' "$$REQ" | sed -n "s/^$$1=//p" | head -1; }
+        working() { [ -n "$$(docker ps -aq -f 'name=^/census-upgrade$$')" ]; }
+
+        # put <file>: its content is stdin. Core reads these files, and is not root.
+        put() { cat > "/status/$$1.tmp" && chmod 644 "/status/$$1.tmp" && mv "/status/$$1.tmp" "/status/$$1"; }
+        # status <state> <error in quotes, or null>
+        status() {
+          printf '{"v":1,"id":"%s","mode":"%s","tag":"%s","from":null,"state":"%s","step":"start","error":%s,"detail":null,"backup":null,"started_at":%s,"updated_at":%s}\n' \
+            "$$ID" "$$MODE" "$$TAG" "$$1" "$$2" "$$(date +%s)" "$$(date +%s)" | put status.json
+        }
+
+        start() {
+          PROJ="$$(me '{{index .Config.Labels "com.docker.compose.project"}}')"
+          WORKDIR="$$(me '{{index .Config.Labels "com.docker.compose.project.working_dir"}}')"
+          VOL="$$(me '{{range .Mounts}}{{if eq .Destination "/status"}}{{.Name}}{{end}}{{end}}')"
+          CORE="$$(docker ps -q -f "label=com.docker.compose.project=$$PROJ" -f label=com.docker.compose.service=core | head -1)"
+          IMG="$$(docker inspect -f '{{.Image}}' "$$CORE" 2>/dev/null)"
+          [ -n "$$PROJ" ] && [ -n "$$WORKDIR" ] && [ -n "$$VOL" ] && [ -n "$$IMG" ] || return 1
+          C="$$(docker create "$$IMG")" || return 1
+          WORK="$$(docker cp "$$C:/usr/share/census/census-upgrade.sh" - | tar -xOf -)"
+          docker rm "$$C" > /dev/null
+          [ -n "$$WORK" ] || return 1
+          export PROJ WORKDIR
+          docker run -d --rm --name census-upgrade --network none --tmpfs /tmp \
+            -v /var/run/docker.sock:/var/run/docker.sock -v "$$VOL:/status" -v "$$WORKDIR:$$WORKDIR" \
+            -e PROJ -e WORKDIR -e REPO -e CENSUS_REGISTRY_TOKEN -e CENSUS_UPGRADE_MIN_FREE_BYTES \
+            --entrypoint sh "$$(me '{{.Image}}')" -c "$$WORK" census-upgrade \
+            "$$MODE" "$$ID" "$$TAG" "$$PLAN" "$$PG_OK" "$$RETURN_OK" > /dev/null
+        }
+
+        # A request is taken once. What marks it is its own hash, kept where core cannot write.
+        take() {
+          REQ="$$(head -c 1000 /request/request 2>/dev/null)"
+          [ -n "$$REQ" ] || return
+          SEEN="$$(printf '%s' "$$REQ" | sha256sum)"
+          [ "$$SEEN" != "$$(cat /status/taken 2>/dev/null)" ] || return
+          printf '%s\n' "$$SEEN" | put taken
+          ID="$$(field id)"; MODE="$$(field mode)"; TAG="$$(field tag)"
+          PLAN="$$(field plan)"; PG_OK="$$(field postgres_ok)"; RETURN_OK="$$(field return_ok)"; AT="$$(field at)"
+          is "$$ID" "$$UUID" || { echo "ignored a request without a usable id"; return; }
+          if working; then echo "ignored $$ID: another is still running"; return; fi
+          is "$$TAG" "$$VERSION" || { TAG=; MODE=plan; status failed '"rejected"'; return; }
+          case "$$MODE" in
+            plan) ;;
+            apply) is "$$PLAN" "$$UUID" && is "$$PG_OK$$RETURN_OK" '^[01][01]$$' || { status failed '"rejected"'; return; } ;;
+            *) MODE=plan; status failed '"rejected"'; return ;;
+          esac
+          is "$$AT" '^[1-9][0-9]{0,11}$$' && [ "$$(($$(date +%s) - AT))" -lt 120 ] \
+            || { status failed '"rejected"'; return; }
+          echo "$$MODE $$TAG ($$ID)"
+          status running null
+          start || status failed '"start"'
+        }
+
+        # The host went down, or the work was killed, and nobody else is left to say so. The
+        # container is looked for first: work that ends in between has written its own last word.
+        close_dead() {
+          if working; then return; fi
+          grep -q '"state":"running"' /status/status.json 2>/dev/null || return
+          sed 's/"state":"running"/"state":"failed"/; s/"error":null/"error":"interrupted"/' \
+            /status/status.json | put status.json
+        }
+
+        n=0
         while :; do
-          printf '{"v":1,"at":%s}\n' "$$(date +%s)" > /status/heartbeat.json.tmp \
-            && mv /status/heartbeat.json.tmp /status/heartbeat.json
-          sleep 10 & wait $$!
+          if [ "$$((n % 5))" = 0 ] && docker version > /dev/null 2>&1; then
+            printf '{"v":1,"at":%s}\n' "$$(date +%s)" | put heartbeat.json
+            close_dead
+          fi
+          take
+          n=$$((n + 1))
+          sleep 2 & wait $$!
         done
     restart: unless-stopped
     logging: *logging
@@ -99,3 +185,4 @@ services:
 volumes:
   pgdata:
   upgradestatus:
+  upgraderequest:

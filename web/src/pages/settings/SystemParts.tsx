@@ -16,6 +16,8 @@ import { Modal } from '../../components/ui/Modal';
 import { useCan } from '../../components/shell/sessionContext';
 import { saveError } from '../../lib/ciForm';
 import { ago } from '../../lib/freshness';
+import { MoveModal, RunCard } from './UpgradeRun';
+import { useRun } from './useRun';
 import {
   addCustomField,
   checkReleases,
@@ -30,6 +32,7 @@ import {
   getUpgrade,
   listCustomFields,
   listOutbound,
+  planUpgrade,
   saveIntakeDefaults,
   saveOutboundSettings,
   saveUpgradeSettings,
@@ -44,6 +47,7 @@ import {
   type OutboundSettings,
   type BuildProfile,
   type Mechanism,
+  type UpgradePlan,
   type UpgradeState,
 } from '../../services/api';
 
@@ -875,6 +879,12 @@ const DIRECTION_KEYS: Record<Direction, string> = {
 };
 
 /** Why a check failed, in the registry's terms: its token and address are set on the host. */
+const MOVE_KEYS: Record<Exclude<Direction, 'current'>, string> = {
+  upgrade: 'settings.upgrade.pick',
+  same: 'settings.upgrade.pick',
+  rollback: 'settings.upgrade.back',
+};
+
 function checkErrorKey(code: string): string {
   switch (code) {
     case 'auth':
@@ -897,13 +907,15 @@ function checkErrorKey(code: string): string {
   }
 }
 
-/** Settings › Upgrade (ADR-025): what is running, and which releases there are. */
+/** Settings › Upgrade (ADR-025): what is running, which releases there are, and moving to one. */
 export function UpgradePart() {
   const { t } = useTranslation();
   const [loaded, , problem] = useLoad<UpgradeState>(getUpgrade);
   const [latest, setLatest] = useState<UpgradeState | null>(null);
-  if (problem) return problem;
+  const [moving, setMoving] = useState<UpgradePlan | null>(null);
   const u = latest ?? loaded;
+  const reach = useRun(u, setLatest, setMoving);
+  if (problem) return problem;
   if (!u) return null;
   const { schema } = u;
   return (
@@ -951,7 +963,21 @@ export function UpgradePart() {
           <EmptyState text={t('settings.upgrade.mechanism.unsupported')} />
         </Card>
       ) : (
-        <ReleasesCard u={u} onChange={setLatest} />
+        <>
+          {u.run && <RunCard run={u.run} reach={reach} />}
+          <ReleasesCard u={u} onChange={setLatest} onMove={setMoving} />
+        </>
+      )}
+      {moving && (
+        <MoveModal
+          u={u}
+          plan={moving}
+          onClose={() => setMoving(null)}
+          onStarted={(next) => {
+            setMoving(null);
+            setLatest(next);
+          }}
+        />
       )}
     </>
   );
@@ -960,17 +986,20 @@ export function UpgradePart() {
 function ReleasesCard({
   u,
   onChange,
+  onMove,
 }: {
   u: UpgradeState;
   onChange: (u: UpgradeState) => void;
+  /** A release that has been fetched and looked at was picked. */
+  onMove: (p: UpgradePlan) => void;
 }) {
   const { t } = useTranslation();
   const canSettings = useCan('manage_settings');
   const canAccess = useCan('manage_access');
   const canEdit = canSettings && canAccess;
-  const [busy, setBusy] = useState<'check' | 'save' | null>(null);
+  const [busy, setBusy] = useState<'check' | 'save' | 'plan' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const run = async (what: 'check' | 'save', request: () => Promise<UpgradeState>) => {
+  const run = async (what: 'check' | 'save' | 'plan', request: () => Promise<UpgradeState>) => {
     setBusy(what);
     setError(null);
     try {
@@ -982,6 +1011,11 @@ function ReleasesCard({
     }
   };
   const blocked = MECHANISM_KEYS[u.mechanism];
+  const canMove = busy === null && u.mechanism === 'ready' && u.run?.state !== 'running';
+  const pick = (tag: string) => {
+    if (u.plan?.tag === tag) onMove(u.plan);
+    else void run('plan', () => planUpgrade(tag));
+  };
   return (
     <Card
       title={t('settings.upgrade.releases')}
@@ -1058,6 +1092,11 @@ function ReleasesCard({
             <tr>
               <th scope="col">{t('settings.upgrade.version')}</th>
               <th scope="col">{t('settings.upgrade.compared')}</th>
+              {canEdit && (
+                <th scope="col">
+                  <span className="sr-only">{t('settings.actions')}</span>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -1073,6 +1112,20 @@ function ReleasesCard({
                     t(DIRECTION_KEYS[r.direction])
                   )}
                 </td>
+                {canEdit && (
+                  <td className="num">
+                    {r.direction !== 'current' && (
+                      <Button
+                        type="button"
+                        aria-label={`${t(MOVE_KEYS[r.direction])} ${r.tag}`}
+                        disabled={!canMove || r.below_floor}
+                        onClick={() => pick(r.tag)}
+                      >
+                        {t(MOVE_KEYS[r.direction])}
+                      </Button>
+                    )}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

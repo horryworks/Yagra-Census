@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Settings › Upgrade (ADR-025). Moving to another release arrives with a later increment; until
-//! then this says what is running and what there is.
+//! Settings › Upgrade (ADR-025): what is running, which releases there are, and moving to one.
 //!
 //! - `GET /system/upgrade` (`manage_settings`): version, commit, build profile, the schema this
 //!   database carries against the one this binary embeds, the rollback floor, the state of the
 //!   upgrade mechanism, and the releases the last check found.
 //! - `POST /system/upgrade/check`: asks the registry now, and answers as the GET does. A registry
 //!   that does not answer is `check.error`, not a failed request.
+//! - `POST /system/upgrade/plan` `{tag}`: fetches a release and looks at it. Nothing that runs is
+//!   touched; the GET then carries `plan`.
+//! - `POST /system/upgrade` `{plan, postgres_ok}`: moves to what that plan found, forward or back.
+//!   Both answer at once with the run they started, and the GET follows it.
 //! - `PUT /system/upgrade/settings`: the switch, and the daily check.
 //!
-//! Both writes need `manage_settings` and `manage_access` together, which only Admin holds and an
+//! Every write needs `manage_settings` and `manage_access` together, which only Admin holds and an
 //! API token never does.
 
 use axum::{
@@ -17,7 +20,7 @@ use axum::{
     routing::{get, post, put},
     Json, Router,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::ledger::body_object;
@@ -25,11 +28,13 @@ use super::system::{parse_group, rfc3339, save_group};
 use super::{ApiError, AppState};
 use crate::migrate;
 use crate::settings::{self, OutboundSettings, UpgradeSettings};
-use crate::upgrade::{self as mech, CheckError, Mechanism, Release};
+use crate::upgrade::{self as mech, CheckError, Direction, Mechanism, Release};
+use crate::upgrade_run::{self as runs, Plan, Run};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/system/upgrade", get(upgrade))
+        .route("/system/upgrade", get(upgrade).post(apply))
+        .route("/system/upgrade/plan", post(plan))
         .route("/system/upgrade/check", post(check))
         .route("/system/upgrade/settings", put(put_settings))
 }
@@ -93,6 +98,10 @@ struct Upgrade {
     check: Check,
     /// Newest first. Empty until a check has run.
     releases: Vec<Release>,
+    /// The latest plan or move, running or over.
+    run: Option<Run>,
+    /// What the last release fetched would do, while that still stands.
+    plan: Option<Plan>,
 }
 
 /// The last time the registry was asked.
@@ -105,22 +114,78 @@ struct Check {
     error_status: Option<i32>,
 }
 
-async fn check(State(st): State<AppState>) -> Result<Json<Upgrade>, ApiError> {
+/// Refuses unless the host, the updater and both switches allow it.
+async fn ready(st: &AppState) -> Result<OutboundSettings, ApiError> {
     let up = settings::load_upgrade(&st.pool).await?;
     let out: OutboundSettings = settings::load(&st.pool).await?;
     match st.upgrade.mechanism(&up, &out) {
-        Mechanism::Ready => {}
-        Mechanism::Unsupported => return Err(ApiError::invalid("upgrade_unsupported")),
-        Mechanism::Absent => return Err(ApiError::invalid("upgrade_absent")),
-        Mechanism::Stopped => return Err(ApiError::invalid("upgrade_stopped")),
-        Mechanism::Paused => return Err(ApiError::invalid("sources_paused")),
+        Mechanism::Ready => Ok(out),
+        Mechanism::Unsupported => Err(ApiError::invalid("upgrade_unsupported")),
+        Mechanism::Absent => Err(ApiError::invalid("upgrade_absent")),
+        Mechanism::Stopped => Err(ApiError::invalid("upgrade_stopped")),
+        Mechanism::Paused => Err(ApiError::invalid("sources_paused")),
     }
+}
+
+async fn check(State(st): State<AppState>) -> Result<Json<Upgrade>, ApiError> {
+    let out = ready(&st).await?;
     mech::check(&st.pool, &st.upgrade, &out)
         .await
         .map_err(|e| match e {
             CheckError::AlreadyRunning => ApiError::invalid("already_running"),
             CheckError::Database(e) => e.into(),
         })?;
+    upgrade(State(st)).await
+}
+
+#[derive(Deserialize)]
+struct PlanRequest {
+    tag: String,
+}
+
+async fn plan(
+    State(st): State<AppState>,
+    body: Result<Json<PlanRequest>, JsonRejection>,
+) -> Result<Json<Upgrade>, ApiError> {
+    let Json(req) = body.map_err(|_| ApiError::invalid("invalid_body"))?;
+    ready(&st).await?;
+    // Only a release the registry listed: a request never brings a name of its own.
+    let last = mech::last_check(&st.pool, st.upgrade.registry()).await?;
+    let floor = migrate::rollback_floor(&st.pool).await?;
+    let release = mech::releases(
+        &last.tags,
+        env!("CARGO_PKG_VERSION"),
+        build_profile() == BuildProfile::Release,
+        floor.as_deref(),
+    )
+    .into_iter()
+    .find(|r| r.tag == req.tag)
+    .ok_or(ApiError::invalid_field("unknown_release", "tag"))?;
+    if release.below_floor {
+        return Err(ApiError::invalid("below_floor"));
+    }
+    if release.direction == Direction::Current {
+        return Err(ApiError::invalid("already_current"));
+    }
+    runs::ask_plan(&st.upgrade, &release.tag).await?;
+    upgrade(State(st)).await
+}
+
+#[derive(Deserialize)]
+struct ApplyRequest {
+    plan: uuid::Uuid,
+    /// Yes to another PostgreSQL image as well, when the plan has one.
+    #[serde(default)]
+    postgres_ok: bool,
+}
+
+async fn apply(
+    State(st): State<AppState>,
+    body: Result<Json<ApplyRequest>, JsonRejection>,
+) -> Result<Json<Upgrade>, ApiError> {
+    let Json(req) = body.map_err(|_| ApiError::invalid("invalid_body"))?;
+    ready(&st).await?;
+    runs::ask_apply(&st.pool, &st.upgrade, req.plan, req.postgres_ok).await?;
     upgrade(State(st)).await
 }
 
@@ -146,6 +211,8 @@ async fn upgrade(State(st): State<AppState>) -> Result<Json<Upgrade>, ApiError> 
     Ok(Json(Upgrade {
         mechanism: st.upgrade.mechanism(&settings, &out),
         settings,
+        run: st.upgrade.run(),
+        plan: runs::plan(&st.pool, &st.upgrade).await?,
         releases: mech::releases(
             &last.tags,
             version,

@@ -35,7 +35,9 @@ COPY --from=build /etc/census-build-profile /etc/census-build-profile
 COPY --from=build /app/census-core /usr/local/bin/census-core
 # The composition this version runs with, and the example of its settings: an upgrade takes them
 # from the target image, so the two never drift apart (ADR-025 decision 6).
-COPY docker-compose.deploy.yml census.env.example /usr/share/census/
+COPY docker-compose.deploy.yml census.env.example docker/census-upgrade.sh /usr/share/census/
+# A new volume mounted here takes this directory's owner, so that core can write its requests.
+RUN install -d -o 10001 -g 10001 /data/upgrade-request
 USER census
 ENV CENSUS_API_ADDR=0.0.0.0:8180
 EXPOSE 8180

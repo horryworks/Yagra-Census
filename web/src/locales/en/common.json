@@ -190,7 +190,16 @@
     "field_in_use": "Clear this field on every item first.",
     "unknown_field": "This field is not accepted here.",
     "invalid_url": "Enter an https address.",
-    "forbidden": "Your role cannot do this."
+    "forbidden": "Your role cannot do this.",
+    "unknown_release": "That release is not in the list any more. Check again.",
+    "already_current": "That release is running.",
+    "upgrade_request_failed": "The request could not be handed to the updater.",
+    "plan_expired": "The preparation is out of date. Prepare it again.",
+    "postgres_change": "Confirm the PostgreSQL change first.",
+    "intake_running": "A source is being read. Try again when it is done.",
+    "version_mismatch": "The image is not the version its tag says.",
+    "below_floor": "Too old for this database.",
+    "schema_unknown": "This database holds changes that release does not know."
   },
   "shell": {
     "breadcrumb": "Breadcrumb",
@@ -945,6 +954,66 @@
         "unreachable": "The registry could not be reached.",
         "tls": "The registry’s certificate is not trusted.",
         "unknown": "The check failed."
+      },
+      "pick": "Upgrade…",
+      "back": "Go back…",
+      "preparing": "Preparing {{version}}",
+      "moving": "Moving to {{version}}",
+      "moved": "Now running {{version}}",
+      "planFailed": "{{version}} could not be prepared",
+      "moveFailed": "Moving to {{version}} failed",
+      "restarting": "Census is restarting…",
+      "backup": "Backup on the host",
+      "move": "Upgrade to {{version}}",
+      "moveBack": "Go back to {{version}}",
+      "plan": {
+        "database": "Database changes",
+        "none": "None",
+        "postgres": "PostgreSQL",
+        "back": "Going back later",
+        "backYes": "Possible",
+        "backNo": "Not possible: v{{version}} cannot read the changed database"
+      },
+      "consequence": "Census is unavailable while it restarts.",
+      "keepsData": "Everything stays, including what v{{version}} wrote. Census is unavailable while it restarts.",
+      "postgresOk": "Replace PostgreSQL too",
+      "steps": {
+        "start": "Starting",
+        "check": "Checking the host",
+        "pull": "Fetching the images",
+        "plan": "Looking at the release",
+        "backup": "Backing up the database",
+        "wait": "Waiting for sources being read",
+        "switch": "Replacing the containers",
+        "verify": "Checking what is running",
+        "return": "Putting the version before back"
+      },
+      "blockers": {
+        "version_mismatch": "The image is not the version its tag says.",
+        "below_floor": "Too old for this database.",
+        "schema_unknown": "This database holds changes that release does not know."
+      },
+      "runErrors": {
+        "backup": "The database could not be backed up. Nothing was changed.",
+        "compose": "The release does not start with this host’s .env. Nothing was changed.",
+        "directory": "The deployment’s directory was not found. Run docker compose up -d --force-recreate census-updater in it.",
+        "disk": "Not enough free disk space. Nothing was changed.",
+        "image": "The images are not a complete release. Nothing was changed.",
+        "intake_running": "A source was still being read. Nothing was changed.",
+        "interrupted": "It was cut short. Check what is running on the host.",
+        "no_answer": "The updater did not take the request. Check the census-updater container.",
+        "not_healthy": "The new version did not start. RECOVER.txt in the backup says how to go back.",
+        "plan_expired": "The preparation is out of date. Prepare it again.",
+        "postgres": "The PostgreSQL container was not found. Nothing was changed.",
+        "postgres_change": "PostgreSQL would change too. Nothing was changed.",
+        "postgres_major": "The release needs another major version of PostgreSQL. Nothing was changed.",
+        "pull": "The images could not be fetched. Nothing was changed.",
+        "rejected": "The updater refused the request.",
+        "returned": "The new version did not start, so the version before was put back. The data was kept.",
+        "start": "The updater could not start the work.",
+        "switch": "The composition could not be written. RECOVER.txt in the backup says how to go back.",
+        "unexpected": "It stopped unexpectedly. Check what is running on the host.",
+        "unknown": "It failed."
       }
     },
     "users": {
@@ -1077,7 +1146,8 @@
         "setting": "Setting",
         "custom_field": "Custom field",
         "service_member": "Service member",
-        "team_member": "Team member"
+        "team_member": "Team member",
+        "upgrade": "Upgrade"
       },
       "none": "Nothing in this range."
     }

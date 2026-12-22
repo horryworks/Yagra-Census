@@ -13,7 +13,7 @@
 
 use std::collections::BTreeSet;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
 /// The migration set compiled into this binary.
@@ -97,27 +97,56 @@ pub(crate) async fn run(pool: &PgPool) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[derive(Serialize)]
-struct Embedded {
-    version: i64,
-    description: String,
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub(crate) struct Embedded {
+    pub(crate) version: i64,
+    pub(crate) description: String,
+    /// The floor it declares in `schema_compat`: the oldest core that can run afterwards.
+    #[serde(default)]
+    pub(crate) min_core: Option<String>,
 }
 
-#[derive(Serialize)]
-struct Listing {
-    core_version: &'static str,
-    migrations: Vec<Embedded>,
+/// What `census-core migrations` prints. An upgrade reads the one of the release it fetched, so
+/// a field added here must stay optional.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub(crate) struct Listing {
+    pub(crate) core_version: String,
+    pub(crate) migrations: Vec<Embedded>,
+}
+
+/// A migration's SQL without its comments.
+fn code_of(sql: &str) -> String {
+    sql.lines()
+        .map(|l| l.split("--").next().unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The floor a migration's own SQL declares, before it has run anywhere: the first quoted version
+/// of its `INSERT INTO schema_compat`.
+fn declared_floor(sql: &str) -> Option<String> {
+    let code = code_of(sql).to_lowercase();
+    let insert = &code[code.find("insert into schema_compat")?..];
+    insert
+        .split(';')
+        .next()?
+        .split('\'')
+        .skip(1)
+        .step_by(2)
+        .find(|s| parse_version(s).is_some())
+        .map(str::to_owned)
 }
 
 /// `census-core migrations`: the embedded set as JSON, with no database and no configuration.
 pub(crate) fn print_embedded() -> anyhow::Result<()> {
     let listing = Listing {
-        core_version: env!("CARGO_PKG_VERSION"),
+        core_version: env!("CARGO_PKG_VERSION").to_owned(),
         migrations: MIGRATIONS
             .iter()
             .map(|m| Embedded {
                 version: m.version,
                 description: m.description.to_string(),
+                min_core: declared_floor(&m.sql),
             })
             .collect(),
     };
@@ -210,6 +239,18 @@ mod tests {
     }
 
     #[test]
+    fn a_declared_floor_is_read_from_the_sql() {
+        let sql = "-- INSERT INTO schema_compat ('9.9.9')\nALTER TABLE t DROP COLUMN c;\n\
+                   INSERT INTO schema_compat (migration_version, min_core, reason)\n\
+                   VALUES (17, '0.2.0', 'drops t.c');";
+        assert_eq!(declared_floor(sql).as_deref(), Some("0.2.0"));
+        assert_eq!(
+            declared_floor("CREATE TABLE t (a TEXT DEFAULT '1.2.3');"),
+            None
+        );
+    }
+
+    #[test]
     fn versions_compare_as_numbers() {
         assert!(parse_version("0.1.10") > parse_version("0.1.9"));
         assert_eq!(parse_version("v1.2.3-beta.1"), Some((1, 2, 3)));
@@ -261,12 +302,13 @@ mod tests {
         for path in files {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             let raw = std::fs::read_to_string(&path).expect("migration is readable");
-            let code = raw
-                .lines()
-                .map(|l| l.split("--").next().unwrap_or(""))
-                .collect::<Vec<_>>()
-                .join("\n")
-                .to_lowercase();
+            let code = code_of(&raw).to_lowercase();
+            // The upgrade page reads the floor out of the text, before the migration has run.
+            assert_eq!(
+                code.contains("insert into schema_compat"),
+                declared_floor(&raw).is_some(),
+                "{name}: its schema_compat floor does not read"
+            );
             let destructive = code.split(';').any(|stmt| {
                 let s = stmt.trim();
                 s.starts_with("update ")

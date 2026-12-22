@@ -9,7 +9,7 @@
 //! core reads the list of releases itself, through the one HTTP client the intake uses, so the
 //! registry is reached with its certificate checked and through the configured proxy. The
 //! `census-updater` container has no network at all; it writes a heartbeat to a volume core can
-//! only read.
+//! only read. Moving to a release is `upgrade_run`.
 
 use std::cmp::Ordering;
 use std::path::PathBuf;
@@ -39,13 +39,17 @@ const TICK: Duration = Duration::from_secs(300);
 #[derive(Default)]
 pub(crate) struct Host {
     /// Where the updater leaves its files. `None`: this deployment has no updater.
-    dir: Option<PathBuf>,
+    pub(crate) dir: Option<PathBuf>,
+    /// Where core leaves a request for the updater (`upgrade_run`).
+    pub(crate) request_dir: Option<PathBuf>,
     /// `host/path` the images are under.
     registry: String,
     /// A token that may read the images, while they are private.
     token: Option<String>,
     /// Held while a check runs, so two do not run at once.
     checking: tokio::sync::Mutex<()>,
+    /// Held while a request is written, so two do not pass the same "nothing is running".
+    pub(crate) asking: tokio::sync::Mutex<()>,
 }
 
 impl Host {
@@ -57,11 +61,13 @@ impl Host {
         let set = |n: &str| get(n).filter(|v| !v.trim().is_empty());
         Self {
             dir: set("CENSUS_UPGRADE_DIR").map(PathBuf::from),
+            request_dir: set("CENSUS_UPGRADE_REQUEST_DIR").map(PathBuf::from),
             registry: set("CENSUS_IMAGE_REPO")
                 .map(|r| r.trim().trim_end_matches('/').to_owned())
                 .unwrap_or_else(|| DEFAULT_REGISTRY.to_owned()),
             token: set("CENSUS_REGISTRY_TOKEN").map(|t| t.trim().to_owned()),
             checking: tokio::sync::Mutex::default(),
+            asking: tokio::sync::Mutex::default(),
         }
     }
 

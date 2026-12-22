@@ -1259,6 +1259,56 @@ export interface UpgradeSettings {
   daily_check: boolean;
 }
 
+/** A run's step and its failure: the words the shell side writes (`upgrade_run.rs`). */
+export const UPGRADE_ERRORS = [
+  'backup',
+  'compose',
+  'directory',
+  'disk',
+  'image',
+  'intake_running',
+  'interrupted',
+  'no_answer',
+  'not_healthy',
+  'plan_expired',
+  'postgres',
+  'postgres_change',
+  'postgres_major',
+  'pull',
+  'rejected',
+  'returned',
+  'start',
+  'switch',
+  'unexpected',
+] as const;
+
+/** The latest preparation or move. */
+export interface UpgradeRun {
+  id: string;
+  mode: 'plan' | 'apply';
+  tag: string;
+  from: string | null;
+  state: 'running' | 'succeeded' | 'failed';
+  step: string;
+  error: string | null;
+  /** What Docker or the database said, one line. */
+  detail: string | null;
+  /** The backup's directory on the host. */
+  backup: string | null;
+  started_at: string;
+  updated_at: string;
+}
+
+/** What moving to a fetched release would do. */
+export interface UpgradePlan {
+  id: string;
+  tag: string;
+  migrations: { version: number; description: string }[];
+  postgres: { from: string; to: string } | null;
+  can_return: boolean;
+  blocker: 'version_mismatch' | 'below_floor' | 'schema_unknown' | null;
+}
+
 export interface UpgradeState {
   mechanism: Mechanism;
   version: string;
@@ -1277,6 +1327,8 @@ export interface UpgradeState {
   check: { at: string | null; error: string | null; error_status: number | null };
   /** Newest first, as the last good check found them. */
   releases: Release[];
+  run: UpgradeRun | null;
+  plan: UpgradePlan | null;
 }
 
 export function getUpgrade(): Promise<UpgradeState> {
@@ -1286,6 +1338,16 @@ export function getUpgrade(): Promise<UpgradeState> {
 /** Asks the registry now. A registry that does not answer is `check.error` in the result. */
 export function checkReleases(): Promise<UpgradeState> {
   return call<UpgradeState>('/api/v1/system/upgrade/check', { method: 'POST' });
+}
+
+/** Fetches a release and looks at it; `run` follows it, and `plan` is what it found. */
+export function planUpgrade(tag: string): Promise<UpgradeState> {
+  return call<UpgradeState>('/api/v1/system/upgrade/plan', sendJson('POST', { tag }));
+}
+
+/** Moves to what a plan found, forward or back. */
+export function applyUpgrade(plan: string, postgres_ok: boolean): Promise<UpgradeState> {
+  return call<UpgradeState>('/api/v1/system/upgrade', sendJson('POST', { plan, postgres_ok }));
 }
 
 export function saveUpgradeSettings(c: Partial<UpgradeSettings>): Promise<UpgradeState> {

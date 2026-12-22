@@ -39,7 +39,7 @@ use time::OffsetDateTime;
 use tower_http::trace::TraceLayer;
 
 pub(crate) use error::ApiError;
-pub(crate) use ledger::audit_by;
+pub(crate) use ledger::{audit_as, audit_by};
 pub(crate) use places::{clean_site_code, match_key};
 
 #[derive(Clone)]
