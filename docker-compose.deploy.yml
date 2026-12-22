@@ -51,6 +51,14 @@ services:
       # The first account's password, used only when the database has no users yet (ADR-022).
       # Unset: census-core makes a random one and writes it once to its log.
       CENSUS_ADMIN_PASSWORD: ${CENSUS_ADMIN_PASSWORD:-}
+      # Settings › Upgrade (ADR-025). The registry and its token are the host's to set: nothing in
+      # the WebUI or the API can change them.
+      CENSUS_UPGRADE_DIR: /data/upgrade
+      CENSUS_IMAGE_REPO: ${CENSUS_IMAGE_REPO:-ghcr.io/horryworks}
+      CENSUS_REGISTRY_TOKEN: ${CENSUS_REGISTRY_TOKEN:-}
+    volumes:
+      # Written by census-updater only, so nothing core does can forge what the updater says.
+      - upgradestatus:/data/upgrade:ro
     restart: unless-stopped
     logging: *logging
 
@@ -65,5 +73,29 @@ services:
     restart: unless-stopped
     logging: *logging
 
+  # The part of an upgrade that will need the Docker socket (ADR-025). It does not have it yet: for
+  # now it only says that it is there. No network and no capability; root, because the socket will
+  # need it and the volume is root's.
+  census-updater:
+    image: docker:29.10.2-cli
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - upgradestatus:/status
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        trap 'exit 0' TERM INT
+        while :; do
+          printf '{"v":1,"at":%s}\n' "$$(date +%s)" > /status/heartbeat.json.tmp \
+            && mv /status/heartbeat.json.tmp /status/heartbeat.json
+          sleep 10 & wait $$!
+        done
+    restart: unless-stopped
+    logging: *logging
+
 volumes:
   pgdata:
+  upgradestatus:

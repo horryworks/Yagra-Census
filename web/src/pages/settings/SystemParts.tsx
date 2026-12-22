@@ -18,6 +18,7 @@ import { saveError } from '../../lib/ciForm';
 import { ago } from '../../lib/freshness';
 import {
   addCustomField,
+  checkReleases,
   deleteCustomField,
   downloadLedgerExport,
   getAbout,
@@ -31,10 +32,12 @@ import {
   listOutbound,
   saveIntakeDefaults,
   saveOutboundSettings,
+  saveUpgradeSettings,
   updateCustomField,
   type Build,
   type CustomField,
   type Destination,
+  type Direction,
   type FieldFormat,
   type Health,
   type IntakeDefaults,
@@ -123,7 +126,9 @@ function bytes(n: number, lang: string): string {
 function When({ at }: { at: string | null }) {
   const { t, i18n } = useTranslation();
   if (!at) return <span className="muted">{t('settings.never')}</span>;
-  return <time dateTime={at}>{ago(new Date(at), new Date(), i18n.language)}</time>;
+  // Always something past: a server clock a second ahead must not read as "in 1 second".
+  const then = new Date(Math.min(new Date(at).getTime(), Date.now()));
+  return <time dateTime={at}>{ago(then, new Date(), i18n.language)}</time>;
 }
 
 // --- Census health ---
@@ -666,6 +671,8 @@ export function OutboundPart() {
   const usedBy = (d: Destination) =>
     d.used_by.kind === 'source' ? (
       <Link to="/sources">{t('settings.outbound.source', { name: d.used_by.name })}</Link>
+    ) : d.used_by.kind === 'upgrade' ? (
+      <Link to="/settings/upgrade">{t('settings.outbound.upgrade')}</Link>
     ) : (
       <Link to="/settings/authentication">{t('settings.outbound.signIn')}</Link>
     );
@@ -703,7 +710,7 @@ export function OutboundPart() {
             </thead>
             <tbody>
               {list.items.map((d) => (
-                <tr key={`${d.destination}-${d.used_by.kind === 'source' ? d.used_by.id : 'sso'}`}>
+                <tr key={`${d.destination}-${d.used_by.kind === 'source' ? d.used_by.id : d.used_by.kind}`}>
                   <td className="mono">{d.destination}</td>
                   <td>{usedBy(d)}</td>
                   <td>{t(`settings.outbound.routes.${d.route}`)}</td>
@@ -851,15 +858,52 @@ const PROFILE_KEYS: Record<BuildProfile, string> = {
   unknown: 'settings.upgrade.profile.unknown',
 };
 
-const MECHANISM_KEYS: Record<Mechanism, string> = {
+/** What stands in the way of each state, and `null` when nothing does. */
+const MECHANISM_KEYS: Record<Mechanism, string | null> = {
   unsupported: 'settings.upgrade.mechanism.unsupported',
+  absent: 'settings.upgrade.mechanism.absent',
+  stopped: 'settings.upgrade.mechanism.stopped',
+  paused: 'settings.upgrade.mechanism.paused',
+  ready: null,
 };
 
-/** Settings › Upgrade (ADR-025): what is running. Moving to another version arrives with the sidecar. */
+const DIRECTION_KEYS: Record<Direction, string> = {
+  upgrade: 'settings.upgrade.direction.upgrade',
+  current: 'settings.upgrade.direction.current',
+  same: 'settings.upgrade.direction.same',
+  rollback: 'settings.upgrade.direction.rollback',
+};
+
+/** Why a check failed, in the registry's terms: its token and address are set on the host. */
+function checkErrorKey(code: string): string {
+  switch (code) {
+    case 'auth':
+      return 'settings.upgrade.errors.auth';
+    case 'http':
+      return 'settings.upgrade.errors.http';
+    case 'dns':
+    case 'refused':
+    case 'timeout':
+    case 'unreachable':
+      return 'settings.upgrade.errors.unreachable';
+    case 'certificate':
+    case 'tls':
+    case 'tls_untrusted':
+    case 'tls_name':
+    case 'tls_expired':
+      return 'settings.upgrade.errors.tls';
+    default:
+      return 'settings.upgrade.errors.unknown';
+  }
+}
+
+/** Settings › Upgrade (ADR-025): what is running, and which releases there are. */
 export function UpgradePart() {
   const { t } = useTranslation();
-  const [u, , problem] = useLoad<UpgradeState>(getUpgrade);
+  const [loaded, , problem] = useLoad<UpgradeState>(getUpgrade);
+  const [latest, setLatest] = useState<UpgradeState | null>(null);
   if (problem) return problem;
+  const u = latest ?? loaded;
   if (!u) return null;
   const { schema } = u;
   return (
@@ -902,9 +946,138 @@ export function UpgradePart() {
           ]}
         />
       </Card>
-      <Card>
-        <EmptyState text={t(MECHANISM_KEYS[u.mechanism])} />
-      </Card>
+      {u.mechanism === 'unsupported' ? (
+        <Card>
+          <EmptyState text={t('settings.upgrade.mechanism.unsupported')} />
+        </Card>
+      ) : (
+        <ReleasesCard u={u} onChange={setLatest} />
+      )}
     </>
+  );
+}
+
+function ReleasesCard({
+  u,
+  onChange,
+}: {
+  u: UpgradeState;
+  onChange: (u: UpgradeState) => void;
+}) {
+  const { t } = useTranslation();
+  const canSettings = useCan('manage_settings');
+  const canAccess = useCan('manage_access');
+  const canEdit = canSettings && canAccess;
+  const [busy, setBusy] = useState<'check' | 'save' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (what: 'check' | 'save', request: () => Promise<UpgradeState>) => {
+    setBusy(what);
+    setError(null);
+    try {
+      onChange(await request());
+    } catch (e) {
+      setError(saveError(e, t).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const blocked = MECHANISM_KEYS[u.mechanism];
+  return (
+    <Card
+      title={t('settings.upgrade.releases')}
+      actions={
+        <>
+          <label className="settings-check">
+            <input
+              type="checkbox"
+              checked={u.settings.enabled}
+              disabled={!canEdit || busy !== null}
+              onChange={(e) => {
+                const enabled = e.target.checked;
+                void run('save', () => saveUpgradeSettings({ enabled }));
+              }}
+            />
+            {t('settings.upgrade.allow')}
+          </label>
+          <label className="settings-check">
+            <input
+              type="checkbox"
+              checked={u.settings.daily_check}
+              disabled={!canEdit || busy !== null || !u.settings.enabled}
+              onChange={(e) => {
+                const daily_check = e.target.checked;
+                void run('save', () => saveUpgradeSettings({ daily_check }));
+              }}
+            />
+            {t('settings.upgrade.daily')}
+          </label>
+          {canEdit && (
+            <Button
+              type="button"
+              disabled={busy !== null || u.mechanism !== 'ready'}
+              onClick={() => void run('check', checkReleases)}
+            >
+              {t(busy === 'check' ? 'settings.upgrade.checking' : 'settings.upgrade.checkNow')}
+            </Button>
+          )}
+        </>
+      }
+    >
+      <FormError error={error} />
+      {blocked && (
+        <p className={u.mechanism === 'absent' ? 'field-error' : 'muted'}>
+          {u.mechanism === 'paused' ? (
+            <Link to="/settings/outbound">{t(blocked)}</Link>
+          ) : (
+            t(blocked)
+          )}
+        </p>
+      )}
+      {u.check.at && (
+        <p className="muted">
+          {t('settings.upgrade.checked')} <When at={u.check.at} />
+          {u.check.error && (
+            <>
+              {' · '}
+              <span className="field-error">
+                {t(checkErrorKey(u.check.error), { status: u.check.error_status })}
+              </span>
+            </>
+          )}
+        </p>
+      )}
+      {u.releases.length === 0 ? (
+        (!u.check.at || !u.check.error) && (
+          <EmptyState
+            text={t(u.check.at ? 'settings.upgrade.noReleases' : 'settings.upgrade.notChecked')}
+          />
+        )
+      ) : (
+        <table className="settings-table">
+          <thead>
+            <tr>
+              <th scope="col">{t('settings.upgrade.version')}</th>
+              <th scope="col">{t('settings.upgrade.compared')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {u.releases.map((r) => (
+              <tr key={r.tag}>
+                <td className="mono">{r.tag}</td>
+                <td>
+                  {r.below_floor ? (
+                    <span className="muted">{t('settings.upgrade.belowFloor')}</span>
+                  ) : r.direction === 'current' ? (
+                    <Chip>{t(DIRECTION_KEYS.current)}</Chip>
+                  ) : (
+                    t(DIRECTION_KEYS[r.direction])
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Card>
   );
 }

@@ -14,6 +14,7 @@ mod intake;
 mod migrate;
 mod net;
 mod settings;
+mod upgrade;
 
 use anyhow::Context;
 use sqlx::postgres::PgPoolOptions;
@@ -47,7 +48,9 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("creating the first account")?;
     tokio::spawn(intake::schedule(pool.clone()));
-    let app = api::router(api::AppState::new(pool));
+    let upgrade = std::sync::Arc::new(upgrade::Host::from_env());
+    tokio::spawn(upgrade::schedule(pool.clone(), upgrade.clone()));
+    let app = api::router(api::AppState::new(pool).with_upgrade(upgrade));
     let listener = tokio::net::TcpListener::bind(cfg.api_addr)
         .await
         .with_context(|| format!("binding {}", cfg.api_addr))?;

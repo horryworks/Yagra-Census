@@ -25,7 +25,7 @@ const MAX_RETRY_AFTER: u64 = 30;
 const MAX_BODY: usize = 64 * 1024 * 1024;
 
 #[derive(Clone)]
-pub(super) struct Client {
+pub(crate) struct Client {
     http: reqwest::Client,
     base: Url,
     /// The header that carries the credential, if this client sends one.
@@ -34,7 +34,7 @@ pub(super) struct Client {
 
 /// A request to send: a method, a path under the base URL, a query, extra headers and a body.
 /// The signing adapters (AWS, Huawei) see it whole before it goes, through `Client::url_of`.
-pub(super) struct Request<'a> {
+pub(crate) struct Request<'a> {
     pub(super) method: reqwest::Method,
     pub(super) path: &'a str,
     pub(super) query: &'a [(&'a str, String)],
@@ -45,7 +45,7 @@ pub(super) struct Request<'a> {
 }
 
 impl<'a> Request<'a> {
-    pub(super) fn get(path: &'a str, query: &'a [(&'a str, String)]) -> Self {
+    pub(crate) fn get(path: &'a str, query: &'a [(&'a str, String)]) -> Self {
         Self {
             method: reqwest::Method::GET,
             path,
@@ -91,7 +91,7 @@ impl<'a> Request<'a> {
 
     /// Adds a header; a value that is not a valid header is a bad credential, not a panic.
     #[allow(dead_code)] // the signing adapters (ADR-024)
-    pub(super) fn header(mut self, name: &'static str, value: &str) -> Result<Self, FetchError> {
+    pub(crate) fn header(mut self, name: &'static str, value: &str) -> Result<Self, FetchError> {
         let mut v = header::HeaderValue::from_str(value).map_err(|_| FetchError::Auth(401))?;
         if name.eq_ignore_ascii_case("authorization") {
             v.set_sensitive(true);
@@ -143,7 +143,7 @@ impl Client {
 
     /// A client with no credential of its own: an adapter that signs each request, or one that
     /// first trades its secret for a token, adds what it needs per request or with `with_auth`.
-    pub(super) fn bare(
+    pub(crate) fn bare(
         base: &str,
         ca_cert: Option<&str>,
         outbound: &crate::settings::OutboundSettings,
@@ -175,7 +175,7 @@ impl Client {
     /// The same connection settings (proxy, trusted certificates) at another base URL, with a
     /// credential in `name`. The base is one the adapter derived from the URL a person entered
     /// (ADR-024), never one a remote answer named.
-    pub(super) fn with_auth(
+    pub(crate) fn with_auth(
         &self,
         base: &Url,
         name: &'static str,
@@ -208,7 +208,7 @@ impl Client {
     }
 
     #[allow(dead_code)] // the signing adapters (ADR-024)
-    pub(super) fn base(&self) -> &Url {
+    pub(crate) fn base(&self) -> &Url {
         &self.base
     }
 
@@ -223,7 +223,7 @@ impl Client {
     }
 
     /// Sends `req`, and reads a 2xx answer as JSON.
-    pub(super) async fn json(&self, req: Request<'_>) -> Result<Value, FetchError> {
+    pub(crate) async fn json(&self, req: Request<'_>) -> Result<Value, FetchError> {
         let url = self.url_of(req.path, req.query)?;
         let res = self
             .send_url(req.method, url, req.headers, req.body, req.retry)

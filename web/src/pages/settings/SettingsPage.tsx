@@ -33,7 +33,7 @@ const WRITE: Record<string, Privilege | null> = {
   fields: 'manage_settings',
   outbound: 'manage_settings',
   export: null,
-  upgrade: null,
+  upgrade: 'manage_access',
   about: null,
   users: 'manage_access',
   roles: null,

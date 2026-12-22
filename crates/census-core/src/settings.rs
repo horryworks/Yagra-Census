@@ -163,7 +163,7 @@ impl Group for IntakeSettings {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct OutboundSettings {
-    /// No source is read while this is on, by schedule or by hand.
+    /// No source is read and no release list fetched while this is on, by schedule or by hand.
     pub(crate) sources_paused: bool,
     /// The proxy for outbound HTTPS; empty = the process's HTTP(S)_PROXY, if any.
     pub(crate) proxy: String,
@@ -190,6 +190,48 @@ impl OutboundSettings {
             Err(_) => builder,
         }
     }
+}
+
+// --- Upgrade ---
+
+/// ADR-025: a person can switch upgrading off and on, within what the host set up.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct UpgradeSettings {
+    pub(crate) enabled: bool,
+    /// Ask the registry for new releases once a day. Off until someone wants it: every outbound
+    /// connection is opt-in.
+    pub(crate) daily_check: bool,
+}
+
+impl Default for UpgradeSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            daily_check: false,
+        }
+    }
+}
+
+impl Group for UpgradeSettings {
+    const KEY: &'static str = "upgrade";
+}
+
+/// The upgrade switch, read closed: a stored value that no longer reads is "off", where `load`
+/// would fall back to the default and quietly switch it on again.
+pub(crate) async fn load_upgrade(pool: &PgPool) -> Result<UpgradeSettings, sqlx::Error> {
+    let v: Option<serde_json::Value> =
+        sqlx::query_scalar("SELECT value FROM settings WHERE key = $1")
+            .bind(UpgradeSettings::KEY)
+            .fetch_optional(pool)
+            .await?;
+    Ok(match v {
+        None => UpgradeSettings::default(),
+        Some(v) => serde_json::from_value(v).unwrap_or(UpgradeSettings {
+            enabled: false,
+            daily_check: false,
+        }),
+    })
 }
 
 // --- Reading and writing ---

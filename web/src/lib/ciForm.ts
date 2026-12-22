@@ -76,6 +76,8 @@ const KNOWN_CODES = [
   'already_running',
   'owned_by_source',
   'sources_paused',
+  'upgrade_absent',
+  'upgrade_stopped',
   'last_admin',
   'password_too_short',
   'wrong_password',

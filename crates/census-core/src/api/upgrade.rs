@@ -1,22 +1,37 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Settings › Upgrade (ADR-025), first increment: what is running, never what to move to.
+//! Settings › Upgrade (ADR-025). Moving to another release arrives with a later increment; until
+//! then this says what is running and what there is.
 //!
 //! - `GET /system/upgrade` (`manage_settings`): version, commit, build profile, the schema this
-//!   database carries against the one this binary embeds, the rollback floor, and whether this
-//!   deployment has an upgrade mechanism at all.
+//!   database carries against the one this binary embeds, the rollback floor, the state of the
+//!   upgrade mechanism, and the releases the last check found.
+//! - `POST /system/upgrade/check`: asks the registry now, and answers as the GET does. A registry
+//!   that does not answer is `check.error`, not a failed request.
+//! - `PUT /system/upgrade/settings`: the switch, and the daily check.
 //!
-//! The mechanism is always `unsupported` here: the `census-updater` sidecar arrives with a later
-//! increment, and until it does no deployment can be upgraded from the WebUI. Saying so is better
-//! than drawing controls that fail (Yagra ADR-050 decision 1).
+//! Both writes need `manage_settings` and `manage_access` together, which only Admin holds and an
+//! API token never does.
 
-use axum::{extract::State, routing::get, Json, Router};
+use axum::{
+    extract::{rejection::JsonRejection, State},
+    routing::{get, post, put},
+    Json, Router,
+};
 use serde::Serialize;
+use serde_json::Value;
 
+use super::ledger::body_object;
+use super::system::{parse_group, rfc3339, save_group};
 use super::{ApiError, AppState};
 use crate::migrate;
+use crate::settings::{self, OutboundSettings, UpgradeSettings};
+use crate::upgrade::{self as mech, CheckError, Mechanism, Release};
 
 pub(crate) fn routes() -> Router<AppState> {
-    Router::new().route("/system/upgrade", get(upgrade))
+    Router::new()
+        .route("/system/upgrade", get(upgrade))
+        .route("/system/upgrade/check", post(check))
+        .route("/system/upgrade/settings", put(put_settings))
 }
 
 /// The commit an image was built from (`/etc/census-source-ref`), or `dev` outside an image.
@@ -55,14 +70,6 @@ pub(crate) fn build_profile() -> BuildProfile {
     )
 }
 
-/// Whether this deployment can upgrade itself from the WebUI.
-#[derive(Serialize, Debug, PartialEq, Eq, Clone, Copy)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum Mechanism {
-    /// No sidecar is wired into this deployment.
-    Unsupported,
-}
-
 #[derive(Serialize)]
 struct Schema {
     /// The newest migration applied to this database.
@@ -82,17 +89,77 @@ struct Upgrade {
     commit: String,
     build_profile: BuildProfile,
     schema: Schema,
+    settings: UpgradeSettings,
+    check: Check,
+    /// Newest first. Empty until a check has run.
+    releases: Vec<Release>,
+}
+
+/// The last time the registry was asked.
+#[derive(Serialize)]
+struct Check {
+    at: Option<String>,
+    /// Why it failed, as the intake's codes (`auth`, `timeout`, …). `releases` is then what the
+    /// last good check found.
+    error: Option<String>,
+    error_status: Option<i32>,
+}
+
+async fn check(State(st): State<AppState>) -> Result<Json<Upgrade>, ApiError> {
+    let up = settings::load_upgrade(&st.pool).await?;
+    let out: OutboundSettings = settings::load(&st.pool).await?;
+    match st.upgrade.mechanism(&up, &out) {
+        Mechanism::Ready => {}
+        Mechanism::Unsupported => return Err(ApiError::invalid("upgrade_unsupported")),
+        Mechanism::Absent => return Err(ApiError::invalid("upgrade_absent")),
+        Mechanism::Stopped => return Err(ApiError::invalid("upgrade_stopped")),
+        Mechanism::Paused => return Err(ApiError::invalid("sources_paused")),
+    }
+    mech::check(&st.pool, &st.upgrade, &out)
+        .await
+        .map_err(|e| match e {
+            CheckError::AlreadyRunning => ApiError::invalid("already_running"),
+            CheckError::Database(e) => e.into(),
+        })?;
+    upgrade(State(st)).await
+}
+
+async fn put_settings(
+    State(st): State<AppState>,
+    body: Result<Json<Value>, JsonRejection>,
+) -> Result<Json<Upgrade>, ApiError> {
+    let before = settings::load_upgrade(&st.pool).await?;
+    let s: UpgradeSettings = parse_group(&before, body_object(body)?)?;
+    save_group(&st, &s, &before).await?;
+    upgrade(State(st)).await
 }
 
 async fn upgrade(State(st): State<AppState>) -> Result<Json<Upgrade>, ApiError> {
     let embedded = migrate::embedded_versions();
     let applied = migrate::applied_versions(&st.pool).await;
     let rollback_floor = migrate::rollback_floor(&st.pool).await?;
+    let settings = settings::load_upgrade(&st.pool).await?;
+    let out: OutboundSettings = settings::load(&st.pool).await?;
+    let last = mech::last_check(&st.pool, st.upgrade.registry()).await?;
+    let version = env!("CARGO_PKG_VERSION");
+    let build_profile = build_profile();
     Ok(Json(Upgrade {
-        mechanism: Mechanism::Unsupported,
-        version: env!("CARGO_PKG_VERSION"),
+        mechanism: st.upgrade.mechanism(&settings, &out),
+        settings,
+        releases: mech::releases(
+            &last.tags,
+            version,
+            build_profile == BuildProfile::Release,
+            rollback_floor.as_deref(),
+        ),
+        check: Check {
+            at: last.checked_at.map(rfc3339),
+            error: last.error,
+            error_status: last.error_status,
+        },
+        version,
         commit: source_ref(),
-        build_profile: build_profile(),
+        build_profile,
         schema: Schema {
             applied: applied.iter().copied().max(),
             embedded: embedded.iter().copied().max(),

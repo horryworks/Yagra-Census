@@ -53,7 +53,7 @@ fn unix(t: i64) -> Option<String> {
     })
 }
 
-fn rfc3339(t: OffsetDateTime) -> String {
+pub(super) fn rfc3339(t: OffsetDateTime) -> String {
     t.format(&time::format_description::well_known::Rfc3339)
         .unwrap_or_default()
 }
@@ -131,7 +131,7 @@ async fn health(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
 
 /// A settings body laid over the stored group, so a body may send only what it changes.
 /// The first field the group does not have is named.
-fn parse_group<G: Group>(base: &G, body: Map<String, Value>) -> Result<G, ApiError> {
+pub(super) fn parse_group<G: Group>(base: &G, body: Map<String, Value>) -> Result<G, ApiError> {
     let known = serde_json::to_value(base).unwrap_or(Value::Null);
     if let Some(k) = body.keys().find(|k| known.get(k.as_str()).is_none()) {
         return Err(ApiError::invalid_field("unknown_field", k.as_str()));
@@ -148,7 +148,11 @@ fn parse_group<G: Group>(base: &G, body: Map<String, Value>) -> Result<G, ApiErr
     serde_json::from_value(merged).map_err(|_| ApiError::invalid("invalid_body"))
 }
 
-async fn save_group<G: Group>(st: &AppState, value: &G, before: &G) -> Result<(), ApiError> {
+pub(super) async fn save_group<G: Group>(
+    st: &AppState,
+    value: &G,
+    before: &G,
+) -> Result<(), ApiError> {
     let mut tx = st.pool.begin().await?;
     let id = settings::save(&mut tx, value).await?;
     audit(&mut tx, "setting", id, "update", Some(before), value).await?;
@@ -387,6 +391,24 @@ async fn outbound(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
                 "route": route(&host),
                 "last": Value::Null,
                 "last_ok": Value::Null,
+            }));
+        }
+    }
+    if st.upgrade.installed() {
+        if let Some(dest) = destination(&st.upgrade.registry_url().0) {
+            let host = dest
+                .rsplit_once(':')
+                .map(|(h, _)| h.to_owned())
+                .unwrap_or_default();
+            let up = settings::load_upgrade(&st.pool).await?;
+            let last = crate::upgrade::last_check(&st.pool, st.upgrade.registry()).await?;
+            items.push(json!({
+                "destination": dest,
+                "used_by": { "kind": "upgrade" },
+                "enabled": up.enabled && !out.sources_paused,
+                "route": route(&host),
+                "last": last.checked_at.map(rfc3339),
+                "last_ok": last.checked_at.map(|_| last.error.is_none()),
             }));
         }
     }

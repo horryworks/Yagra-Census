@@ -1169,7 +1169,10 @@ export function saveOutboundSettings(c: Partial<OutboundSettings>): Promise<Outb
 
 export interface Destination {
   destination: string;
-  used_by: { kind: 'source'; id: string; name: string } | { kind: 'sign_in' };
+  used_by:
+    | { kind: 'source'; id: string; name: string }
+    | { kind: 'sign_in' }
+    | { kind: 'upgrade' };
   enabled: boolean;
   route: 'direct' | 'proxy';
   last: string | null;
@@ -1234,12 +1237,27 @@ export function getBuild(): Promise<Build> {
   return call<Build>('/api/v1/about/build');
 }
 
-/** Whether this deployment can upgrade itself from the WebUI (ADR-025). More states arrive with the sidecar. */
-export const MECHANISMS = ['unsupported'] as const;
+/** Whether this deployment can upgrade itself from the WebUI (ADR-025). */
+export const MECHANISMS = ['unsupported', 'absent', 'stopped', 'paused', 'ready'] as const;
 export type Mechanism = (typeof MECHANISMS)[number];
 
 export const BUILD_PROFILES = ['release', 'dev', 'unknown'] as const;
 export type BuildProfile = (typeof BUILD_PROFILES)[number];
+
+export const DIRECTIONS = ['upgrade', 'current', 'same', 'rollback'] as const;
+export type Direction = (typeof DIRECTIONS)[number];
+
+export interface Release {
+  tag: string;
+  direction: Direction;
+  /** Older than what this database can still run. */
+  below_floor: boolean;
+}
+
+export interface UpgradeSettings {
+  enabled: boolean;
+  daily_check: boolean;
+}
 
 export interface UpgradeState {
   mechanism: Mechanism;
@@ -1254,10 +1272,24 @@ export interface UpgradeState {
     /** The oldest census-core this database can still run; `null` when any release can. */
     rollback_floor: string | null;
   };
+  settings: UpgradeSettings;
+  /** The last time the registry was asked; `error` is why that failed. */
+  check: { at: string | null; error: string | null; error_status: number | null };
+  /** Newest first, as the last good check found them. */
+  releases: Release[];
 }
 
 export function getUpgrade(): Promise<UpgradeState> {
   return call<UpgradeState>('/api/v1/system/upgrade');
+}
+
+/** Asks the registry now. A registry that does not answer is `check.error` in the result. */
+export function checkReleases(): Promise<UpgradeState> {
+  return call<UpgradeState>('/api/v1/system/upgrade/check', { method: 'POST' });
+}
+
+export function saveUpgradeSettings(c: Partial<UpgradeSettings>): Promise<UpgradeState> {
+  return call<UpgradeState>('/api/v1/system/upgrade/settings', sendJson('PUT', c));
 }
 
 /** A resource a cloud source sees (ADR-024). Every field is the cloud's. */

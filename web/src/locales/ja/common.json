@@ -181,6 +181,8 @@
     "already_running": "この観測元はいま読み込み中です。",
     "owned_by_source": "取り込み元が入れている値です。取り込み元の側で直してください。",
     "sources_paused": "取り込み元は 設定 › 外への接続 で止めてあります。",
+    "upgrade_absent": "付き添いが応答しません。census-updater コンテナを確かめてください。",
+    "upgrade_stopped": "アップグレードは止めてあります。",
     "last_admin": "サインインできる管理者が 1 人は必要です。",
     "password_too_short": "12 文字以上にしてください。",
     "wrong_password": "今のパスワードが違います。",
@@ -868,7 +870,7 @@
     },
     "outbound": {
       "destinations": "接続先",
-      "allowSources": "取り込み元の接続を許す",
+      "allowSources": "取り込み元とリリースの確認を許可",
       "destination": "接続先",
       "usedBy": "使っている所",
       "route": "経路",
@@ -881,6 +883,7 @@
       "failed": "失敗",
       "source": "取り込み元 · {{name}}",
       "signIn": "サインイン · OIDC",
+      "upgrade": "アップグレード · リリース",
       "none": "Census はまだどこにも接続していません。",
       "proxy": "プロキシ",
       "httpsProxy": "HTTPS プロキシ",
@@ -915,7 +918,33 @@
         "unknown": "不明なビルド"
       },
       "mechanism": {
-        "unsupported": "この配備は WebUI から上げられません。"
+        "unsupported": "この配備は WebUI から上げられません。",
+        "absent": "付き添いが応答しません。census-updater コンテナを確かめてください。",
+        "stopped": "アップグレードは止めてあります。",
+        "paused": "外への接続を止めてあります。"
+      },
+      "releases": "リリース",
+      "allow": "アップグレードを許可",
+      "daily": "毎日確かめる",
+      "checkNow": "今すぐ確かめる",
+      "checking": "確かめています…",
+      "checked": "確認",
+      "noReleases": "公開されたリリースはまだありません。",
+      "notChecked": "まだ確かめていません。",
+      "compared": "今の版と比べて",
+      "belowFloor": "このデータベースには古すぎる",
+      "direction": {
+        "upgrade": "新しい",
+        "current": "動いている版",
+        "same": "同じ番号のリリース",
+        "rollback": "古い"
+      },
+      "errors": {
+        "auth": "レジストリがトークンを拒みました（HTTP {{status}}）。ホストの .env の CENSUS_REGISTRY_TOKEN です。",
+        "http": "レジストリが HTTP {{status}} を返しました。",
+        "unreachable": "レジストリにつながりません。",
+        "tls": "レジストリの証明書を信頼できません。",
+        "unknown": "確かめられませんでした。"
       }
     },
     "users": {

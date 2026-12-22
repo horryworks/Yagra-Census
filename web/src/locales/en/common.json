@@ -181,6 +181,8 @@
     "already_running": "This source is being read already.",
     "owned_by_source": "A source fills this. Change it there.",
     "sources_paused": "Sources are paused under Settings › Outbound connections.",
+    "upgrade_absent": "The updater is not answering. Check the census-updater container.",
+    "upgrade_stopped": "Upgrading is switched off.",
     "last_admin": "Census needs at least one Admin who can sign in.",
     "password_too_short": "Use at least 12 characters.",
     "wrong_password": "That is not the current password.",
@@ -868,7 +870,7 @@
     },
     "outbound": {
       "destinations": "Destinations",
-      "allowSources": "Allow sources to connect",
+      "allowSources": "Allow sources and release checks",
       "destination": "Destination",
       "usedBy": "Used by",
       "route": "Route",
@@ -881,6 +883,7 @@
       "failed": "Failed",
       "source": "Source · {{name}}",
       "signIn": "Sign-in · OIDC",
+      "upgrade": "Upgrade · releases",
       "none": "Census connects nowhere yet.",
       "proxy": "Proxy",
       "httpsProxy": "HTTPS proxy",
@@ -915,7 +918,33 @@
         "unknown": "Unknown build"
       },
       "mechanism": {
-        "unsupported": "This deployment cannot upgrade itself from the WebUI."
+        "unsupported": "This deployment cannot upgrade itself from the WebUI.",
+        "absent": "The updater is not answering. Check the census-updater container.",
+        "stopped": "Upgrading is switched off.",
+        "paused": "Outbound connections are paused."
+      },
+      "releases": "Releases",
+      "allow": "Allow upgrading",
+      "daily": "Check daily",
+      "checkNow": "Check now",
+      "checking": "Checking…",
+      "checked": "Checked",
+      "noReleases": "No release is published yet.",
+      "notChecked": "Not checked yet.",
+      "compared": "Compared with this one",
+      "belowFloor": "Too old for this database",
+      "direction": {
+        "upgrade": "Newer",
+        "current": "Running",
+        "same": "Same number, released build",
+        "rollback": "Older"
+      },
+      "errors": {
+        "auth": "The registry refused the token (HTTP {{status}}). It is CENSUS_REGISTRY_TOKEN in the host’s .env.",
+        "http": "The registry answered HTTP {{status}}.",
+        "unreachable": "The registry could not be reached.",
+        "tls": "The registry’s certificate is not trusted.",
+        "unknown": "The check failed."
       }
     },
     "users": {

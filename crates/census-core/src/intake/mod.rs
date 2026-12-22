@@ -12,7 +12,7 @@
 pub(crate) mod adapters;
 mod aws;
 mod gcp;
-mod http;
+pub(crate) mod http;
 mod huawei;
 mod ingest;
 mod meraki;
@@ -206,7 +206,7 @@ pub(crate) enum FetchError {
 }
 
 impl FetchError {
-    fn code(self) -> &'static str {
+    pub(crate) fn code(self) -> &'static str {
         match self {
             FetchError::Dns => "dns",
             FetchError::Refused => "refused",
@@ -223,7 +223,7 @@ impl FetchError {
         }
     }
 
-    fn status(self) -> Option<i32> {
+    pub(crate) fn status(self) -> Option<i32> {
         match self {
             FetchError::Auth(s) | FetchError::Http(s) => Some(i32::from(s)),
             FetchError::Dns

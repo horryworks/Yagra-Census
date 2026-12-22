@@ -27,6 +27,8 @@ pub(crate) enum Need {
     Public,
     /// A privilege, from a session or a token.
     Privilege(Privilege),
+    /// Both privileges at once (upgrading Census: its settings, and who controls the host).
+    Both(Privilege, Privilege),
     /// A signed-in browser session; a token is refused (your own password, preferences).
     Session,
 }
@@ -51,6 +53,9 @@ pub(crate) fn required(method: &Method, path: &str) -> Need {
         return Need::Session;
     }
     use Privilege as P;
+    if !read && under("/system") {
+        return Need::Both(P::ManageSettings, P::ManageAccess);
+    }
     let p = if read {
         if under("/audit") {
             P::ReadAudit
@@ -173,6 +178,10 @@ pub(crate) async fn guard(State(st): State<AppState>, mut req: Request, next: Ne
         (Need::Session, Some(_)) => {}
         (Need::Privilege(p), Some(c)) if !c.can(*p) => return ApiError::Forbidden.into_response(),
         (Need::Privilege(_), Some(_)) => {}
+        (Need::Both(a, b), Some(c)) if !(c.can(*a) && c.can(*b)) => {
+            return ApiError::Forbidden.into_response()
+        }
+        (Need::Both(..), Some(_)) => {}
     }
     match caller {
         Some(c) => {
@@ -230,6 +239,16 @@ mod tests {
             required(&g, "/system/upgrade"),
             p(Privilege::ManageSettings)
         );
+        for (m, path) in [
+            (&Method::PUT, "/system/upgrade/settings"),
+            (&Method::POST, "/system/upgrade/check"),
+            (&Method::POST, "/system/upgrade"),
+        ] {
+            assert_eq!(
+                required(m, path),
+                Need::Both(Privilege::ManageSettings, Privilege::ManageAccess)
+            );
+        }
         // A route nobody listed is still guarded as a ledger write.
         assert_eq!(
             required(&Method::DELETE, "/something-new"),

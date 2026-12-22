@@ -28,6 +28,8 @@ mod session;
 mod sources;
 mod system;
 mod upgrade;
+#[cfg(test)]
+mod upgrade_flows_test;
 
 use std::sync::Arc;
 
@@ -48,6 +50,8 @@ pub(crate) struct AppState {
     /// OIDC sign-ins between "sent to the IdP" and "came back".
     pub(crate) flights: Arc<crate::auth::oidc::Flights>,
     pub(crate) started_at: OffsetDateTime,
+    /// What the host allows of upgrading from the WebUI (ADR-025).
+    pub(crate) upgrade: Arc<crate::upgrade::Host>,
 }
 
 impl AppState {
@@ -57,7 +61,15 @@ impl AppState {
             throttle: Arc::default(),
             flights: Arc::default(),
             started_at: OffsetDateTime::now_utc(),
+            upgrade: Arc::default(),
         }
+    }
+
+    /// The host's part, read from the environment once at start-up. Without it a deployment has
+    /// no updater.
+    pub(crate) fn with_upgrade(mut self, host: Arc<crate::upgrade::Host>) -> Self {
+        self.upgrade = host;
+        self
     }
 }
 
