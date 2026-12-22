@@ -26,7 +26,8 @@ use crate::upgrade::{Host, Version};
 
 /// How long a plan stands. The shell side holds the same limit.
 const PLAN_LIFE: i64 = 3600;
-/// How long the updater gets to take a request (it looks every 2 seconds).
+/// How long the updater gets to take a request (it looks every 2 seconds). Longer than the age at
+/// which the updater refuses one, so a request called failed here can never run later.
 const TAKE_WITHIN: i64 = 30;
 const RECORD_EVERY: Duration = Duration::from_secs(5);
 

@@ -153,7 +153,9 @@ services:
             apply) is "$$PLAN" "$$UUID" && is "$$PG_OK$$RETURN_OK" '^[01][01]$$' || { status failed '"rejected"'; return; } ;;
             *) MODE=plan; status failed '"rejected"'; return ;;
           esac
-          is "$$AT" '^[1-9][0-9]{0,11}$$' && [ "$$(($$(date +%s) - AT))" -lt 120 ] \
+          # Core calls a request failed after 30 seconds (TAKE_WITHIN), so an older one must never
+          # run: this limit stays below that one.
+          is "$$AT" '^[1-9][0-9]{0,11}$$' && [ "$$(($$(date +%s) - AT))" -lt 20 ] \
             || { status failed '"rejected"'; return; }
           echo "$$MODE $$TAG ($$ID)"
           status running null

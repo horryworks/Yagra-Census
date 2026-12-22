@@ -67,6 +67,14 @@ fn the_shell_the_core_and_the_page_use_the_same_words() {
     }
 }
 
+/// Otherwise a move that was recorded as failed could still be carried out.
+#[test]
+fn the_updater_refuses_a_request_before_core_calls_it_failed() {
+    let (_, rest) = COMPOSE.split_once("- AT))\" -lt ").unwrap();
+    let limit: i64 = rest.split(' ').next().unwrap().parse().unwrap();
+    assert!(limit + 5 <= TAKE_WITHIN);
+}
+
 fn asked(at: i64) -> Asked {
     Asked {
         id: Uuid::from_u128(1),
