@@ -2240,3 +2240,198 @@ async fn redfish_reads_each_bmc_and_links_by_serial(pool: sqlx::PgPool) {
         "{r}"
     );
 }
+
+/// A fake Akamai: hostname coverage for a signed call, `429` on the first one (the call is
+/// allowed once a minute). `shrunk` drops one host name.
+#[derive(Clone, Default)]
+struct FakeAkamai {
+    seen: Arc<std::sync::Mutex<Vec<String>>>,
+    shrunk: Arc<AtomicBool>,
+}
+
+fn fake_akamai(st: FakeAkamai) -> Router {
+    async fn coverage(
+        State(st): State<FakeAkamai>,
+        Query(q): Query<std::collections::HashMap<String, String>>,
+        h: HeaderMap,
+    ) -> Response {
+        let auth = h
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        let signed =
+            auth.starts_with("EG1-HMAC-SHA256 client_token=akab-client;access_token=akab-access;");
+        if !signed || !auth.contains(";signature=") {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        assert_eq!(
+            q.get("accountSwitchKey").map(String::as_str),
+            Some("1-ABCD:1-2RBL")
+        );
+        let calls = {
+            let mut seen = st.seen.lock().unwrap();
+            seen.push(auth);
+            seen.len()
+        };
+        if calls == 1 {
+            return StatusCode::TOO_MANY_REQUESTS.into_response();
+        }
+        let mut rows = vec![
+            json!({"hostname": "www.example.com", "status": "covered", "hasMatchTarget": true,
+                   "configuration": {"id": 1, "name": "Main", "version": 12},
+                   "policyNames": ["Public sites"]}),
+            json!({"hostname": "api.example.com", "status": "covered", "hasMatchTarget": false,
+                   "configuration": {"id": 1, "name": "Main", "version": 12}, "policyNames": []}),
+        ];
+        if !st.shrunk.load(Ordering::SeqCst) {
+            rows.push(
+                json!({"hostname": "old.example.com", "status": "not_covered",
+                             "hasMatchTarget": false, "policyNames": []}),
+            );
+        }
+        Json(json!({ "hostnameCoverage": rows })).into_response()
+    }
+    Router::new()
+        .route("/a/appsec/v1/hostname-coverage", get(coverage))
+        .with_state(st)
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs DATABASE_URL"]
+async fn akamai_fills_host_names_and_their_protection(pool: sqlx::PgPool) {
+    let st = FakeAkamai::default();
+    let url = format!("{}/a", serve(fake_akamai(st.clone())).await);
+    let section = "[default]\nclient_secret = c2VjcmV0LWV4YW1wbGU=\n\
+                   host = akab-example.luna.akamaiapis.net\naccess_token = akab-access\n\
+                   client_token = akab-client\naccount_key = 1-ABCD:1-2RBL\n";
+    let body = |url: &str, token: &str| json!({"adapter": "akamai", "name": "Akamai", "url": url, "token": token});
+
+    // Half a section, and a section for another Akamai host, are refused.
+    for (u, t, code) in [
+        (url.as_str(), "client_token = akab-client", "invalid_value"),
+        (
+            "https://akab-other.luna.akamaiapis.net",
+            section,
+            "wrong_host",
+        ),
+    ] {
+        let (s, e) = call(&pool, "POST", "/api/v1/sources", Some(body(u, t))).await;
+        assert_eq!(
+            (s, e["error"].as_str(), e["field"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some(code), Some("token")),
+            "{e}"
+        );
+    }
+
+    let (s, src) = call(&pool, "POST", "/api/v1/sources", Some(body(&url, section))).await;
+    assert_eq!(s, StatusCode::CREATED, "{src}");
+    assert!(!src.to_string().contains("c2VjcmV0"), "{src}");
+    let id = src["id"].as_str().unwrap().to_owned();
+    let r = run(&pool, &id).await;
+    assert_eq!(r["status"], "ok", "{r}");
+    assert_eq!(
+        (r["seen"].as_i64(), r["created_cis"].as_i64()),
+        (Some(3), Some(3)),
+        "{r}"
+    );
+    {
+        // Busy once, then asked again under a signature of its own.
+        let seen = st.seen.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert_ne!(seen[0], seen[1]);
+    }
+
+    let (_, page) = call(&pool, "GET", "/api/v1/cis?kind=hostname", None).await;
+    let mut got: Vec<_> = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            (
+                c["name"].as_str().unwrap().to_owned(),
+                c["observed_protection"].as_str().unwrap().to_owned(),
+                c["observed_policies"].clone(),
+                c["review"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    got.sort_by(|a, b| a.0.cmp(&b.0));
+    let row = |n: &str, p: &str, pol: Value| (n.to_owned(), p.to_owned(), pol, "confirmed".into());
+    assert_eq!(
+        got,
+        vec![
+            row("api.example.com", "no_match_target", json!([])),
+            row("old.example.com", "unprotected", json!([])),
+            row("www.example.com", "protected", json!(["Public sites"])),
+        ]
+    );
+    let www = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "www.example.com")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (_, obs) = call(
+        &pool,
+        "GET",
+        &format!("/api/v1/cis/{www}/observations"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        obs[0]["configurations"],
+        json!([{"name": "Main", "version": 12}]),
+        "{obs}"
+    );
+    // Protection is the WAF's to say: a person cannot write it, nor rename the host name.
+    let (s, _) = call(
+        &pool,
+        "PATCH",
+        &format!("/api/v1/cis/{www}"),
+        Some(json!({"name": "x"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // A host name that left the account is gone, and says nothing of its protection any more.
+    st.shrunk.store(true, Ordering::SeqCst);
+    let r = run(&pool, &id).await;
+    assert_eq!(
+        (r["status"].as_str(), r["gone"].as_i64()),
+        (Some("ok"), Some(1)),
+        "{r}"
+    );
+    let (_, page) = call(&pool, "GET", "/api/v1/cis?kind=hostname&q=old", None).await;
+    assert_eq!(page["items"][0]["observed_protection"], Value::Null);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs DATABASE_URL"]
+async fn the_database_takes_every_protection(pool: sqlx::PgPool) {
+    let source = uuid::Uuid::from_u128(0x0000_0000_0000_7000_8000_0000_0000_0001);
+    for p in crate::domain::Protection::ALL {
+        let id = uuid::Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO observed_objects (id, source_id, external_id, object_kind) \
+             VALUES ($1, $2, $3, 'hostname')",
+        )
+        .bind(id)
+        .bind(source)
+        .bind(p.as_str())
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO observed_hostnames (observed_object_id, protection) VALUES ($1, $2)",
+        )
+        .bind(id)
+        .bind(p.as_str())
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+}

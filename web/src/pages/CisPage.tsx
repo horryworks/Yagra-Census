@@ -30,7 +30,17 @@ type Load = { state: 'loading' } | { state: 'failed' } | { state: 'ready' };
 
 /** Which columns each kind's list shows, beyond the name: only what that kind has (a VM has no
  *  model, a certificate no site). `null` is "All items", which shows the kind as well. */
-type ColKey = 'kind' | 'model' | 'os' | 'site' | 'owner' | 'lifecycle' | 'review' | 'updated';
+type ColKey =
+  | 'kind'
+  | 'model'
+  | 'os'
+  | 'protection'
+  | 'policies'
+  | 'site'
+  | 'owner'
+  | 'lifecycle'
+  | 'review'
+  | 'updated';
 const KIND_COLUMNS: Record<string, ColKey[]> = {
   network_device: ['site', 'model', 'os', 'owner', 'lifecycle', 'review', 'updated'],
   device_stack: ['site', 'model', 'owner', 'lifecycle', 'review', 'updated'],
@@ -40,7 +50,7 @@ const KIND_COLUMNS: Record<string, ColKey[]> = {
   circuit: ['site', 'owner', 'lifecycle', 'updated'],
   certificate: ['owner', 'lifecycle', 'updated'],
   domain: ['owner', 'lifecycle', 'updated'],
-  hostname: ['owner', 'updated'],
+  hostname: ['protection', 'policies', 'owner', 'updated'],
 };
 const ALL_COLUMNS: ColKey[] = ['kind', 'model', 'os', 'site', 'owner', 'lifecycle', 'review', 'updated'];
 
@@ -116,6 +126,8 @@ export function CisPage({ kind }: { kind?: string }) {
     const site = (c: Ci) => pickName(c.place_name, c.place_name_local, mode);
     const model = (c: Ci) => [c.observed_vendor, c.observed_model].filter(Boolean).join(' ');
     const os = (c: Ci) => [c.observed_os, c.observed_os_version].filter(Boolean).join(' ');
+    const protection = (c: Ci) => (c.observed_protection ? t(`protections.${c.observed_protection}`) : '');
+    const policies = (c: Ci) => (c.observed_policies ?? []).join(', ');
     const all: Record<ColKey, Column<Ci>> = {
       kind: {
         key: 'kind',
@@ -139,6 +151,27 @@ export function CisPage({ kind }: { kind?: string }) {
         width: 'minmax(110px, 1.5fr)',
         cell: (c) => os(c) || none,
         text: os,
+      },
+      protection: {
+        key: 'protection',
+        header: <Observed label={t('observed.protection')} />,
+        label: t('observed.protection'),
+        width: 'minmax(130px, 1.5fr)',
+        cell: (c) =>
+          c.observed_protection ? (
+            <span className={c.observed_protection === 'protected' ? 'muted' : undefined}>{protection(c)}</span>
+          ) : (
+            none
+          ),
+        text: protection,
+      },
+      policies: {
+        key: 'policies',
+        header: <Observed label={t('observed.policies')} />,
+        label: t('observed.policies'),
+        width: 'minmax(120px, 2fr)',
+        cell: (c) => policies(c) || none,
+        text: policies,
       },
       site: {
         key: 'site',

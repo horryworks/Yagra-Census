@@ -10,6 +10,7 @@
 //! on the running rows refuses a second.
 
 pub(crate) mod adapters;
+mod akamai;
 mod aws;
 mod gcp;
 pub(crate) mod http;
@@ -37,6 +38,7 @@ use uuid::Uuid;
 
 use crate::domain::{
     AddressStatus, BindsTo, CloudProvider, ContractKind, Kind, Metric, PlaceStatus, PrefixStatus,
+    Protection,
 };
 
 /// One thing a source sees, in the common format (v1). Only `external_id` and `kind` are needed;
@@ -61,8 +63,25 @@ pub(crate) struct Observation {
     pub(crate) place_hint: Option<String>,
     /// Where a cloud resource is and who owns it; `None` for anything not in a public cloud.
     pub(crate) cloud: Option<CloudFacts>,
+    /// What a WAF says of a published host name; `None` for anything else.
+    pub(crate) published: Option<HostnameFacts>,
     /// The tool's own record, kept as is. Census does not read it.
     pub(crate) raw: Value,
+}
+
+/// What a WAF says of a published host name (ADR-026), in no vendor's words.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct HostnameFacts {
+    pub(crate) protection: Protection,
+    /// The WAF configurations that name it.
+    pub(crate) configurations: Vec<WafConfiguration>,
+    pub(crate) policies: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub(crate) struct WafConfiguration {
+    pub(crate) name: String,
+    pub(crate) version: Option<i64>,
 }
 
 /// What a public cloud says of where a resource is (ADR-024).
@@ -267,7 +286,7 @@ async fn fetch(target: &PullTarget) -> Result<Fetched, FetchError> {
     // The adapters that sign each request, or trade their secret for a token first.
     if matches!(
         target.adapter.as_str(),
-        "msgraph" | "gcp" | "vcenter" | "proxmox" | "aws" | "huawei"
+        "msgraph" | "gcp" | "vcenter" | "proxmox" | "aws" | "huawei" | "akamai"
     ) {
         let bare = http::Client::bare(url, ca, &target.outbound)?;
         let (token, options) = (&target.token, &target.options);
@@ -278,6 +297,7 @@ async fn fetch(target: &PullTarget) -> Result<Fetched, FetchError> {
             "vcenter" => vcenter::fetch(&bare, url, opt("username"), token).await,
             "aws" => aws::fetch(&bare, url, token, options).await,
             "huawei" => huawei::fetch(&bare, url, token, options).await,
+            "akamai" => akamai::fetch(&bare, url, token).await,
             _ => proxmox::fetch(&bare, url, opt("token_id"), token).await,
         };
     }

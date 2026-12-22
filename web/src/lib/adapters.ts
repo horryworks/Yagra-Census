@@ -2,7 +2,20 @@
 // What each pull adapter asks for (ADR-024), mirroring `intake/adapters.rs`: whether it has a URL,
 // the URL to start from, its settings, and what its one secret is.
 
-export type SecretKind = 'token' | 'clientSecret' | 'password' | 'serviceAccountKey' | 'secretKey';
+export type SecretKind = 'token' | 'clientSecret' | 'password' | 'serviceAccountKey' | 'secretKey' | 'edgeRc';
+
+/** Secrets pasted over several lines, with what each looks like. */
+export const MULTILINE_SECRETS: Partial<Record<SecretKind, string>> = {
+  serviceAccountKey: '{ "type": "service_account", … }',
+  edgeRc:
+    'client_secret = …\nhost = akab-….luna.akamaiapis.net\naccess_token = akab-…\nclient_token = akab-…',
+};
+
+/** The server an `.edgerc` section names, as a URL: it fills in a URL left blank. */
+export function edgeRcUrl(text: string): string | undefined {
+  const host = /^\s*host\s*=\s*(?:https:\/\/)?([a-z0-9.-]+)/im.exec(text)?.[1];
+  return host ? `https://${host}` : undefined;
+}
 
 export interface AdapterForm {
   /** False only for Redfish, which reads a list of BMCs instead. */
@@ -80,6 +93,12 @@ export const ADAPTER_FORMS = {
       { key: 'hosts', hint: 'bmc-01.example.com\n192.0.2.21', multiline: true },
     ],
     secret: 'password',
+  },
+  akamai: {
+    url: true,
+    urlHint: 'https://akab-example.luna.akamaiapis.net',
+    options: [],
+    secret: 'edgeRc',
   },
 } satisfies Record<string, AdapterForm>;
 

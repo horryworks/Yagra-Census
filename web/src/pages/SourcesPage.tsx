@@ -14,7 +14,7 @@ import { Field, Fields, FormError, FormFooter } from '../components/ui/Form';
 import { Modal } from '../components/ui/Modal';
 import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
-import { ADAPTERS, adapterForm, type Adapter } from '../lib/adapters';
+import { ADAPTERS, adapterForm, edgeRcUrl, MULTILINE_SECRETS, type Adapter } from '../lib/adapters';
 import { saveError } from '../lib/ciForm';
 import { ago } from '../lib/freshness';
 import {
@@ -272,6 +272,12 @@ function SourceModal({ source, onClose, onSaved }: { source?: Source; onClose: (
   const [formError, setFormError] = useState<string | null>(null);
   const set = (k: keyof Draft) => (e: { target: { value: string } }) =>
     setDraft((d) => ({ ...d, [k]: e.target.value }));
+  const multilineSecret = MULTILINE_SECRETS[form.secret];
+  const setToken = (e: { target: { value: string } }) => {
+    const token = e.target.value;
+    const url = form.secret === 'edgeRc' ? edgeRcUrl(token) : undefined;
+    setDraft((d) => ({ ...d, token, url: d.url.trim() === '' && url ? url : d.url }));
+  };
   const hours = draft.hours.trim() === '' ? null : Number(draft.hours);
   const hoursOk = hours === null || (Number.isInteger(hours) && hours >= 1 && hours <= 168);
   // The stored token goes only to the server it was given for: a new URL, or trusting another
@@ -301,7 +307,7 @@ function SourceModal({ source, onClose, onSaved }: { source?: Source; onClose: (
       const fields = {
         name: draft.name.trim(),
         ...(form.url ? { url: draft.url.trim() } : {}),
-        token: form.secret === 'serviceAccountKey' || form.secret === 'password' ? draft.token : draft.token.trim(),
+        token: multilineSecret || form.secret === 'password' ? draft.token : draft.token.trim(),
         interval_hours: hours,
         ca_cert: draft.caCert.trim() || null,
         options,
@@ -323,7 +329,9 @@ function SourceModal({ source, onClose, onSaved }: { source?: Source; onClose: (
           e.field === 'token' && e.code === 'required'
             ? t('sources.tokenForUrl')
             : e.field === 'token'
-              ? t(`sources.bad.secret.${form.secret}`)
+              ? e.code === 'wrong_host'
+                ? t('sources.bad.wrongHost')
+                : t(`sources.bad.secret.${form.secret}`)
               : t(`sources.bad.${e.field}`);
         setErrors({ [e.field]: message });
       } else {
@@ -405,15 +413,15 @@ function SourceModal({ source, onClose, onSaved }: { source?: Source; onClose: (
             </Field>
           ))}
           <Field label={t(`sources.secret.${form.secret}`)} error={errors.token}>
-            {form.secret === 'serviceAccountKey' ? (
+            {multilineSecret ? (
               <textarea
                 className="field mono"
                 rows={4}
                 spellCheck={false}
                 autoComplete="off"
-                placeholder={source?.has_token && !targetChanged ? t('sources.tokenKept') : '{ "type": "service_account", … }'}
+                placeholder={source?.has_token && !targetChanged ? t('sources.tokenKept') : multilineSecret}
                 value={draft.token}
-                onChange={set('token')}
+                onChange={setToken}
               />
             ) : (
               <input

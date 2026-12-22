@@ -177,6 +177,7 @@ fn resource(raw: Value, domain: &str) -> Option<Observation> {
         primary_ip: None,
         macs: Vec::new(),
         place_hint: i.region_id.clone(),
+        published: None,
         cloud: Some(CloudFacts {
             provider: CloudProvider::Huawei,
             account,

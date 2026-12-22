@@ -268,6 +268,7 @@ fn resource(
         primary_ip: None,
         macs: Vec::new(),
         place_hint: region.clone(),
+        published: None,
         cloud: Some(CloudFacts {
             provider: CloudProvider::Gcp,
             account_name: names.get(&project).cloned(),

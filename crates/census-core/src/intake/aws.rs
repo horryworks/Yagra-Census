@@ -211,6 +211,7 @@ fn resource(raw: Value) -> Option<Observation> {
         primary_ip: None,
         macs: Vec::new(),
         place_hint: i.aws_region.clone(),
+        published: None,
         cloud: Some(CloudFacts {
             provider: CloudProvider::Aws,
             account: i.account_id,

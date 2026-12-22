@@ -179,6 +179,15 @@ fn clean_token(spec: &Spec, raw: &str) -> Result<String, ApiError> {
         .ok_or_else(|| ApiError::invalid_field("invalid_value", "token"))
 }
 
+/// Refuses a secret that names another server than the source's URL (an `.edgerc` section).
+fn fits_url(spec: &Spec, secret: &str, url: Option<&str>) -> Result<(), ApiError> {
+    if adapters::secret_fits(spec, secret, url) {
+        Ok(())
+    } else {
+        Err(ApiError::invalid_field("wrong_host", "token"))
+    }
+}
+
 /// The options, as the adapter takes them. A refused one names its key as `options.<key>`.
 fn clean_options(spec: &Spec, raw: &Value) -> Result<Value, ApiError> {
     adapters::clean_options(spec, raw).map_err(|e| {
@@ -269,6 +278,7 @@ async fn create(
             .as_deref()
             .ok_or_else(|| ApiError::invalid_field("required", "token"))?,
     )?;
+    fits_url(spec, &token, url.as_deref())?;
     let options = clean_options(spec, f.options.as_ref().unwrap_or(&Value::Null))?;
     let interval = clean_interval(f.interval_hours.flatten())?;
     let enabled = f.enabled.unwrap_or(true);
@@ -365,6 +375,9 @@ async fn update(
         None | Some("") => None,
         Some(_) => Some(clean_token(spec, f.token.as_deref().unwrap_or_default())?),
     };
+    if let Some(t) = &token {
+        fits_url(spec, t, url.as_deref())?;
+    }
     let options = match &f.options {
         Some(v) => clean_options(spec, v)?,
         None => before.options.clone(),
@@ -498,6 +511,11 @@ struct Seen {
     gone_at: Option<OffsetDateTime>,
     linked_by: String,
     rule: Option<String>,
+    /// What a WAF says of a published host name (ADR-026); null for anything else.
+    protection: Option<String>,
+    /// `[{"name", "version"}]`.
+    configurations: Option<Value>,
+    policies: Option<Vec<String>>,
 }
 
 async fn observations(
@@ -515,10 +533,12 @@ async fn observations(
     let rows: Vec<Seen> = sqlx::query_as(
         "SELECT o.source_id, s.name AS source_name, o.external_id, o.object_kind, o.hostname, \
            o.vendor, o.model, o.serials, o.os, o.os_version, host(o.primary_ip) AS primary_ip, \
-           o.place_hint, o.first_seen, o.last_seen, o.gone_at, l.linked_by, l.rule \
+           o.place_hint, o.first_seen, o.last_seen, o.gone_at, l.linked_by, l.rule, \
+           h.protection, h.configurations, h.policies \
          FROM ci_links l \
          JOIN observed_objects o ON o.id = l.observed_object_id \
          JOIN sources s ON s.id = o.source_id \
+         LEFT JOIN observed_hostnames h ON h.observed_object_id = o.id \
          WHERE l.ci_id = $1 AND l.part = '' \
          ORDER BY s.precedence DESC, o.last_seen DESC",
     )

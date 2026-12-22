@@ -162,6 +162,7 @@ fn system(host: &str, sys: &Value, chassis: Option<&Value>) -> Observation {
         primary_ip: None,
         macs: Vec::new(),
         place_hint: None,
+        published: None,
         cloud: None,
         raw: json!({ "bmc": host, "system": sys, "chassis": chassis }),
     }

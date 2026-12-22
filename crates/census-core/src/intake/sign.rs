@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Request signing for the cloud sources that sign each call (ADR-024): AWS Signature Version 4
+//! Request signing for the sources that sign each call (ADR-024, ADR-026): AWS Signature Version 4,
+//! Akamai's EdgeGrid,
 //! and Huawei Cloud's SDK-HMAC-SHA256, which is SigV4's canonical request with a simpler string to
 //! sign. HMAC and SHA-256 come from `ring`.
 
@@ -150,7 +151,57 @@ pub(super) fn huawei(
     }
 }
 
-/// Now, as both schemes write it.
+/// Akamai's EdgeGrid (EG1-HMAC-SHA256), for a request with no body and no signed headers. The
+/// signing key is the timestamp under the client secret; path and query are signed as sent.
+/// `stamp` is `edgegrid_stamp`'s; Akamai takes it within 30 seconds of its own clock.
+pub(super) fn edgegrid(
+    method: &str,
+    url: &Url,
+    client_token: &str,
+    client_secret: &str,
+    access_token: &str,
+    stamp: &str,
+    nonce: &str,
+) -> String {
+    let b64 = |b: &[u8]| data_encoding::BASE64.encode(b);
+    let unsigned = format!(
+        "EG1-HMAC-SHA256 client_token={client_token};access_token={access_token};\
+         timestamp={stamp};nonce={nonce};"
+    );
+    let path = match url.query() {
+        Some(q) => format!("{}?{q}", url.path()),
+        None => url.path().to_owned(),
+    };
+    // The two empty fields are the signed headers and the body's hash.
+    let to_sign = [
+        method,
+        url.scheme(),
+        &host_header(url),
+        &path,
+        "",
+        "",
+        &unsigned,
+    ]
+    .join("\t");
+    let key = b64(&hmac_sha256(client_secret.as_bytes(), stamp.as_bytes()));
+    let signature = b64(&hmac_sha256(key.as_bytes(), to_sign.as_bytes()));
+    format!("{unsigned}signature={signature}")
+}
+
+/// Now, as EdgeGrid writes it: `20261222T01:02:03+0000`.
+pub(super) fn edgegrid_stamp(now: time::OffsetDateTime) -> String {
+    format!(
+        "{:04}{:02}{:02}T{:02}:{:02}:{:02}+0000",
+        now.year(),
+        u8::from(now.month()),
+        now.day(),
+        now.hour(),
+        now.minute(),
+        now.second()
+    )
+}
+
+/// Now, as AWS and Huawei write it.
 pub(super) fn stamp(now: time::OffsetDateTime) -> String {
     format!(
         "{:04}{:02}{:02}T{:02}{:02}{:02}Z",
@@ -221,5 +272,34 @@ mod tests {
         )
         .assume_utc();
         assert_eq!(stamp(t), "20261222T010203Z");
+        assert_eq!(edgegrid_stamp(t), "20261222T01:02:03+0000");
+    }
+
+    /// The signatures are what Akamai's own signer (AkamaiOPEN-edgegrid-python) gives for the
+    /// same made-up credential; Akamai publishes no worked example.
+    #[test]
+    fn edgegrid_matches_akamais_own_signer() {
+        for (query, want) in [
+            ("", "jxm2XIevQiKz5x+SvGN9+OTtbxMdxX3CNLUNA/l7Eho="),
+            (
+                "?accountSwitchKey=1-ABCD%3A1-2RBL",
+                "4L9l3deqnv9BxdRA7kJW23A1iN2Q/thRXBNE34X3lgs=",
+            ),
+        ] {
+            let url = Url::parse(&format!(
+                "https://akab-example.luna.akamaiapis.net/appsec/v1/hostname-coverage{query}"
+            ))
+            .unwrap();
+            let got = edgegrid(
+                "GET",
+                &url,
+                "akab-client-token-example",
+                "c2VjcmV0LWV4YW1wbGU=",
+                "akab-access-token-example",
+                "20261222T01:02:03+0000",
+                "nonce-example",
+            );
+            assert_eq!(got.split_once("signature=").unwrap().1, want);
+        }
     }
 }

@@ -451,8 +451,10 @@
         "clientSecret": "Paste the secret’s value without spaces.",
         "password": "Enter the password.",
         "serviceAccountKey": "Paste the whole JSON key file Google gave for the service account.",
-        "secretKey": "Paste the secret key without spaces."
+        "secretKey": "Paste the secret key without spaces.",
+        "edgeRc": "Paste one whole section of the .edgerc file."
       },
+      "wrongHost": "This section is for another host than the URL.",
       "optionHosts": "One host name or address per line, with an optional port; up to 500."
     },
     "tokenForUrl": "Enter the token again for the new URL.",
@@ -482,7 +484,8 @@
       "clientSecret": "Client secret",
       "password": "Password",
       "serviceAccountKey": "Service account key (JSON)",
-      "secretKey": "Secret key"
+      "secretKey": "Secret key",
+      "edgeRc": "API client credentials (.edgerc)"
     },
     "hostCount_one": "{{count}} host",
     "hostCount_other": "{{count}} hosts",
@@ -546,9 +549,18 @@
     "proxmox": "Proxmox VE",
     "aws": "AWS",
     "huawei": "Huawei Cloud",
-    "redfish": "Redfish (BMC)"
+    "redfish": "Redfish (BMC)",
+    "akamai": "Akamai"
+  },
+  "protections": {
+    "protected": "Protected",
+    "no_match_target": "No match target",
+    "unprotected": "Not protected"
   },
   "observed": {
+    "protection": "Protection",
+    "configurations": "WAF configuration",
+    "policies": "WAF policy",
     "hostname": "Host name",
     "vendor": "Maker",
     "model": "Model",
@@ -560,6 +572,7 @@
     "linked": "Linked by",
     "rules": {
       "serial": "Same serial number",
+      "hostname": "Same host name",
       "created": "Created from this source",
       "person": "A person",
       "auto": "Automatically"

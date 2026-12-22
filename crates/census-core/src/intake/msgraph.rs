@@ -338,6 +338,7 @@ async fn intune(graph: &Client) -> Result<Option<Vec<Pc>>, FetchError> {
                     .filter(|m| !m.trim().is_empty())
                     .collect(),
                 place_hint: None,
+                published: None,
                 cloud: None,
                 raw: json!({ "intune": raw }),
             },
@@ -394,6 +395,7 @@ async fn defender(client: &Client) -> Result<Option<Vec<Pc>>, FetchError> {
                 primary_ip: m.last_ip_address.and_then(|a| a.parse::<IpAddr>().ok()),
                 macs: Vec::new(),
                 place_hint: None,
+                published: None,
                 cloud: None,
                 raw: json!({ "defender": raw }),
             },
@@ -647,6 +649,7 @@ fn azure_resource(r: Resource, names: &HashMap<String, String>, raw: Value) -> O
         primary_ip: None,
         macs: Vec::new(),
         place_hint: r.location.clone(),
+        published: None,
         cloud: Some(CloudFacts {
             provider: CloudProvider::Azure,
             account_name: names.get(&r.subscription_id).cloned(),
@@ -680,6 +683,7 @@ mod tests {
                 primary_ip: ip.map(|a| a.parse().unwrap()),
                 macs: Vec::new(),
                 place_hint: None,
+                published: None,
                 cloud: None,
                 raw: json!({ id: true }),
             },

@@ -119,18 +119,23 @@ struct CiView {
     observed_model: Option<String>,
     observed_os: Option<String>,
     observed_os_version: Option<String>,
+    /// Whether a WAF protects it, for a published host name (ADR-026).
+    observed_protection: Option<String>,
+    observed_policies: Option<Vec<String>>,
 }
 
 const VIEW_SELECT: &str = "SELECT c.id, c.kind, c.name, c.lifecycle, c.review, c.place_id, \
      c.owner_team_id, c.created_at, c.updated_at, c.retired_at, c.custom, \
      p.name AS place_name, p.name_local AS place_name_local, t.name AS owner_team_name, \
      obs.vendor AS observed_vendor, obs.model AS observed_model, obs.os AS observed_os, \
-     obs.os_version AS observed_os_version \
+     obs.os_version AS observed_os_version, obs.protection AS observed_protection, \
+     obs.policies AS observed_policies \
      FROM config_items c \
      LEFT JOIN places p ON p.id = c.place_id \
      LEFT JOIN teams t ON t.id = c.owner_team_id \
-     LEFT JOIN LATERAL (SELECT o.vendor, o.model, o.os, o.os_version \
+     LEFT JOIN LATERAL (SELECT o.vendor, o.model, o.os, o.os_version, h.protection, h.policies \
        FROM ci_links l JOIN observed_objects o ON o.id = l.observed_object_id \
+       LEFT JOIN observed_hostnames h ON h.observed_object_id = o.id \
        JOIN sources s ON s.id = o.source_id \
        WHERE l.ci_id = c.id AND l.part = '' AND o.gone_at IS NULL \
        ORDER BY s.precedence DESC, o.last_seen DESC LIMIT 1) obs ON TRUE";

@@ -451,8 +451,10 @@
         "clientSecret": "シークレットの値を空白を含めずに貼り付けてください。",
         "password": "パスワードを入れてください。",
         "serviceAccountKey": "Google が出したサービスアカウントの JSON 鍵を、ファイルの中身のまま全部貼ってください。",
-        "secretKey": "空白を含めずに貼り付けてください。"
+        "secretKey": "空白を含めずに貼り付けてください。",
+        "edgeRc": ".edgerc の 1 つの節を、全部貼ってください。"
       },
+      "wrongHost": "URL とは別のホスト用の節です。",
       "optionHosts": "1 行に 1 つ、ホスト名かアドレスを入れてください（ポートは任意、500 まで）。"
     },
     "tokenForUrl": "URL を変えたときは、トークンも入れ直してください。",
@@ -482,7 +484,8 @@
       "clientSecret": "クライアントシークレット",
       "password": "パスワード",
       "serviceAccountKey": "サービスアカウントの鍵（JSON）",
-      "secretKey": "シークレットキー"
+      "secretKey": "シークレットキー",
+      "edgeRc": "API クライアントの認証情報（.edgerc）"
     },
     "hostCount_one": "{{count}} 台",
     "hostCount_other": "{{count}} 台",
@@ -546,9 +549,18 @@
     "proxmox": "Proxmox VE",
     "aws": "AWS",
     "huawei": "Huawei Cloud",
-    "redfish": "Redfish（BMC）"
+    "redfish": "Redfish（BMC）",
+    "akamai": "Akamai"
+  },
+  "protections": {
+    "protected": "保護あり",
+    "no_match_target": "マッチターゲットなし",
+    "unprotected": "保護なし"
   },
   "observed": {
+    "protection": "保護",
+    "configurations": "WAF の設定",
+    "policies": "WAF のポリシー",
     "hostname": "ホスト名",
     "vendor": "メーカー",
     "model": "機種",
@@ -560,6 +572,7 @@
     "linked": "ひも付け",
     "rules": {
       "serial": "シリアル番号が一致",
+      "hostname": "ホスト名が一致",
       "created": "この観測元から作成",
       "person": "人が手で",
       "auto": "自動"

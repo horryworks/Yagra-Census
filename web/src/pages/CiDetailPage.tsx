@@ -315,7 +315,13 @@ function ObservedSummary({ observations }: { observations: Observation[] }) {
       items={observations.map((o) => ({
         key: o.source_id + o.external_id,
         label: <SourceTag o={o} />,
-        value: [o.vendor, o.model, o.serials.join(', '), o.primary_ip].filter(Boolean).join(' · ') || '—',
+        value:
+          (o.protection
+            ? [t(`protections.${o.protection}`), ...(o.policies ?? [])]
+            : [o.vendor, o.model, o.serials.join(', '), o.primary_ip]
+          )
+            .filter(Boolean)
+            .join(' · ') || '—',
       }))}
     />
   );
@@ -348,12 +354,33 @@ function SourcesPart({ observations }: { observations: Observation[] }) {
           <Facts
             items={[
               { key: 'host', label: t('observed.hostname'), value: or(o.hostname) },
-              { key: 'vendor', label: t('observed.vendor'), value: or(o.vendor) },
-              { key: 'model', label: t('observed.model'), value: or(o.model) },
-              { key: 'serials', label: t('observed.serials'), value: <span className="mono">{or(o.serials.join(', '))}</span> },
-              { key: 'os', label: t('observed.os'), value: or([o.os, o.os_version].filter(Boolean).join(' ')) },
-              { key: 'ip', label: t('observed.ip'), value: <span className="mono">{or(o.primary_ip)}</span> },
-              { key: 'site', label: t('observed.placeHint'), value: or(o.place_hint) },
+              // A published host name has a WAF's word on it, and none of a machine's facts.
+              ...(o.protection
+                ? [
+                    { key: 'protection', label: t('observed.protection'), value: t(`protections.${o.protection}`) },
+                    {
+                      key: 'configurations',
+                      label: t('observed.configurations'),
+                      value: or(
+                        (o.configurations ?? [])
+                          .map((c) => (c.version === null ? c.name : `${c.name} v${c.version}`))
+                          .join(', '),
+                      ),
+                    },
+                    { key: 'policies', label: t('observed.policies'), value: or((o.policies ?? []).join(', ')) },
+                  ]
+                : [
+                    { key: 'vendor', label: t('observed.vendor'), value: or(o.vendor) },
+                    { key: 'model', label: t('observed.model'), value: or(o.model) },
+                    {
+                      key: 'serials',
+                      label: t('observed.serials'),
+                      value: <span className="mono">{or(o.serials.join(', '))}</span>,
+                    },
+                    { key: 'os', label: t('observed.os'), value: or([o.os, o.os_version].filter(Boolean).join(' ')) },
+                    { key: 'ip', label: t('observed.ip'), value: <span className="mono">{or(o.primary_ip)}</span> },
+                    { key: 'site', label: t('observed.placeHint'), value: or(o.place_hint) },
+                  ]),
               { key: 'first', label: t('observed.firstSeen'), value: when.format(new Date(o.first_seen)) },
               { key: 'link', label: t('observed.linked'), value: t(`observed.rules.${o.rule ?? o.linked_by}`) },
             ]}

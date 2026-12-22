@@ -173,6 +173,22 @@ async fn keep(
     )
     .fetch_one(&mut **tx)
     .await?;
+    if let Some(p) = &o.published {
+        sqlx::query(
+            "INSERT INTO observed_hostnames \
+               (observed_object_id, protection, configurations, policies) \
+             VALUES ($1, $2, $3, $4) \
+             ON CONFLICT (observed_object_id) DO UPDATE SET \
+               protection = EXCLUDED.protection, configurations = EXCLUDED.configurations, \
+               policies = EXCLUDED.policies",
+        )
+        .bind(row.0)
+        .bind(p.protection.as_str())
+        .bind(sqlx::types::Json(&p.configurations))
+        .bind(&p.policies)
+        .execute(&mut **tx)
+        .await?;
+    }
     Ok(row)
 }
 
@@ -438,6 +454,7 @@ mod tests {
             primary_ip: None,
             macs: vec![],
             place_hint: None,
+            published: None,
             cloud: None,
             raw: serde_json::Value::Null,
         };
@@ -474,6 +491,7 @@ mod tests {
             primary_ip: None,
             macs: vec![],
             place_hint: None,
+            published: None,
             cloud: None,
             raw: serde_json::json!({}),
         }

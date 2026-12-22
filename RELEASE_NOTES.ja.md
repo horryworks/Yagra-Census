@@ -20,6 +20,7 @@
 
 ### 新機能
 
+- **Akamai の取り込み元**（取り込み元 › 追加 › Akamai）。Akamai のアカウントにある公開ホスト名をすべて読み、WAF で守られているかを 3 つに分けて示します。`protected`（保護あり）、`no_match_target`（WAF の設定には入っているが、ポリシーに通す指定が無い）、`unprotected`（保護なし）です。秘密には、API クライアントの `.edgerc` の節をそのまま貼ります。節の中のホストが URL と違うと断ります。「証明書 › 公開ホスト名」に、WAF のポリシーと一緒に並びます。詳細では、設定の名前と版も見られます。`GET /api/v1/cis` に `observed_protection` と `observed_policies`、`GET /api/v1/cis/{id}/observations` に `protection`・`configurations`・`policies` を足しました。Akamai を通していないホスト名は見えません。確かめたのは偽の Akamai だけです。
 - **サーバー用の compose。** `docker-compose.deploy.yml` は、公開したイメージ（`ghcr.io/horryworks/census-core` と `census-web`、x86-64）を動かします。設定は `.env` に書きます（`census.env.example` を元にします）。データベースのポートは公開しません。画面は、`CENSUS_WEB_BIND` で開かない限り 127.0.0.1 だけで待ち受けます。core のイメージは、同じリリースの compose を `/usr/share/census/` に持ちます。どちらのイメージも、作り方を `/etc/census-build-profile` に残します。`docker-compose.yml` は開発用のままです。`docker-compose.lab.yml` は無くなりました。
 - **設定 › アップグレード** に、動いている版、リリースか開発版か、ビルド元のコミット、データベースの版、このデータベースでどの版まで戻せるかを出します（`GET /api/v1/system/upgrade`、管理者）。コンテナレジストリにあるリリースも、新しい・動いている・古いの別をつけて並べます。取りにいくのは **今すぐ確かめる** を押したとき（`POST /api/v1/system/upgrade/check`）と、**毎日確かめる** がオンのときの 1 日 1 回だけです（既定はオフ。2 つのスイッチは `PUT /api/v1/system/upgrade/settings`、管理者）。レジストリは 外への接続 に載り、そこのプロキシを使い、そこで接続を止めている間はつなぎません。イメージが非公開の間は `.env` に `CENSUS_REGISTRY_TOKEN` を入れます。`census-core migrations` は、バイナリが持つマイグレーションをデータベース無しで JSON に出します。また census-core は、新しい census-core がマイグレーションしたデータベースでも起動するようになりました。知らないマイグレーションがどれも自分のものより新しい場合に限ります。これで前の版に戻しても、新しい版が書いた物は残ります。
 - **画面から別のリリースへ切り替えられます。** 設定 › アップグレード でリリースを選ぶと、イメージを取得し、何が起きるかを先に見せます（データベースの変更、PostgreSQL の変更、あとで戻せるか）。確認すると、データベースをバックアップし、コンテナを入れ替え、動いているものを確かめます。古いリリースに戻すのも同じ手順で、データは 1 行も消えません。失敗したときは、何かを変更したかどうかを示します。新しい版が起動しないときは、データを残したまま自動で前の版に戻します。ただし、前の版が読めない形にデータベースが変わったときは戻しません。手で戻す手順は、バックアップ（配備のディレクトリの `census-backup-<時刻>/`、root だけが読める）の `RECOVER.txt` にあります。依頼と結果は監査ログに残ります。API は `POST /api/v1/system/upgrade/plan` `{tag}` と `POST /api/v1/system/upgrade` `{plan, postgres_ok}`（管理者だけ。API トークンでは呼べません）。`GET /api/v1/system/upgrade` に `run` と `plan` が加わりました。
@@ -65,7 +66,7 @@
 ### 改善
 
 - **PC とクラウド資産が、最初に届いたときに確認待ちに積まれなくなりました。** あるかどうかは取り込み元が決めるので、最初から `confirmed`（確認済み）で作ります。ネットワーク機器・サーバー・VM は、今までどおり人の確認を待ちます。
-- **公開ホスト名の種類**（`hostname`）を足しました。登録したドメイン名とは別の種類です。`GET /api/v1/ci-vocabulary` と「設定 › 取り込みの既定」に出て、メニューの「証明書」の中に一覧があります。値を入れる取り込み元は、まだありません。
+- **公開ホスト名の種類**（`hostname`）を足しました。登録したドメイン名とは別の種類です。`GET /api/v1/ci-vocabulary` と「設定 › 取り込みの既定」に出て、メニューの「証明書」の中に一覧があります。
 - **PC をサービスに入れられるようになりました。** たとえば「社員用 PC」という基盤のサービスに入れます。`PUT /api/v1/services/{id}/members/{ci_id}` は PC を断らなくなりました（`422 kind_not_allowed` は返りません）。PC の画面でも、ほかのアイテムと同じようにサービスを選べます。
 
 - **Teams・People・Vendors をメニューに出しました。** 設定の中から、左のメニューの Ledger に移しました。Settings は無くなり、古い `/settings` のリンクは Teams か Vendors に移ります。

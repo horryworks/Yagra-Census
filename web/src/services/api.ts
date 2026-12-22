@@ -120,12 +120,17 @@ export interface Ci {
   observed_model: string | null;
   observed_os: string | null;
   observed_os_version: string | null;
+  /** Whether a WAF protects it, for a published host name (ADR-026). */
+  observed_protection: Protection | null;
+  observed_policies: string[] | null;
   created_at: string;
   updated_at: string;
   retired_at: string | null;
   /** Values of the custom fields (Settings › Fields & tags), by key. */
   custom: Record<string, CustomValue>;
 }
+
+export type Protection = 'protected' | 'no_match_target' | 'unprotected';
 
 export type CustomValue = string | number;
 
@@ -629,6 +634,10 @@ export interface Observation {
   gone_at: string | null;
   linked_by: 'auto' | 'person';
   rule: string | null;
+  /** What a WAF says of a published host name (ADR-026); null for anything else. */
+  protection: Protection | null;
+  configurations: { name: string; version: number | null }[] | null;
+  policies: string[] | null;
 }
 
 export function getOverview(): Promise<Overview> {

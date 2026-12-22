@@ -18,6 +18,8 @@ pub(crate) enum Secret {
     Password,
     /// A Google service-account key, as the JSON file Google gives.
     ServiceAccountKey,
+    /// An Akamai API client's `.edgerc` section, as Akamai gives it.
+    EdgeRc,
 }
 
 /// What one option holds.
@@ -160,6 +162,12 @@ pub(crate) const SPECS: &[Spec] = &[
             },
         ],
     },
+    Spec {
+        name: "akamai",
+        url: true,
+        secret: Secret::EdgeRc,
+        options: &[],
+    },
 ];
 
 pub(crate) fn spec(name: &str) -> Option<&'static Spec> {
@@ -298,6 +306,18 @@ pub(crate) fn clean_secret(spec: &Spec, raw: &str) -> Option<String> {
                     .is_some_and(|k| k.contains("PRIVATE KEY"));
             ok.then(|| t.to_owned())
         }
+        Secret::EdgeRc => {
+            let t = raw.trim();
+            (t.len() <= 4096 && super::akamai::parse_edgerc(t).is_some()).then(|| t.to_owned())
+        }
+    }
+}
+
+/// Whether the secret is one for the server at `url`, where the secret itself names its server.
+pub(crate) fn secret_fits(spec: &Spec, secret: &str, url: Option<&str>) -> bool {
+    match spec.secret {
+        Secret::EdgeRc => url.is_some_and(|u| super::akamai::fits(secret, u)),
+        Secret::Token | Secret::Password | Secret::ServiceAccountKey => true,
     }
 }
 

@@ -153,6 +153,7 @@ fn host(h: &HostRow, hw: Option<&Value>) -> Observation {
         primary_ip: h.name.parse().ok(),
         macs: Vec::new(),
         place_hint: None,
+        published: None,
         cloud: None,
         raw: json!({ "host": h.host, "name": h.name, "hardware": hw }),
     }
@@ -192,6 +193,7 @@ fn vm(v: &VmRow, h: &HostRow, detail: Option<Value>, guest: Option<Value>) -> Ob
         primary_ip: g["ip_address"].as_str().and_then(|a| a.parse().ok()),
         macs,
         place_hint: None,
+        published: None,
         cloud: None,
         raw: json!({ "vm": v.vm, "name": v.name, "host": h.host, "detail": d, "guest": g }),
     }

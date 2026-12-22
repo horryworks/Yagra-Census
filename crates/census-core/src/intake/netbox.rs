@@ -315,6 +315,7 @@ fn observe(raw: Value, object_kind: &str) -> Result<Observation, FetchError> {
             .and_then(|a| a.split('/').next().and_then(|h| h.parse::<IpAddr>().ok())),
         macs: Vec::new(),
         place_hint: r.site.and_then(|s| s.name),
+        published: None,
         cloud: None,
         raw,
     })

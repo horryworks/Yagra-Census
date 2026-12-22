@@ -185,6 +185,7 @@ fn node_observation(r: &Res, node: &str, status: Option<Value>, raw: Value) -> O
         primary_ip: None,
         macs: Vec::new(),
         place_hint: None,
+        published: None,
         cloud: None,
         raw: json!({ "resource": raw, "status": st }),
     }
@@ -269,6 +270,7 @@ fn guest(r: &Res, config: Option<Value>, nets: Option<Value>, raw: Value) -> Obs
         primary_ip: nets.as_ref().and_then(address),
         macs: macs(&cfg),
         place_hint: None,
+        published: None,
         cloud: None,
         raw: json!({ "resource": raw, "config": cfg }),
     }

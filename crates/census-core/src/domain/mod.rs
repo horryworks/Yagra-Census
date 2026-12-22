@@ -229,6 +229,16 @@ status_enum! {
     CloudProvider { Aws => "aws", Gcp => "gcp", Azure => "azure", Huawei => "huawei" }
 }
 
+status_enum! {
+    /// Whether a WAF protects a published host name (ADR-026). `NoMatchTarget`: a WAF
+    /// configuration names it, but nothing sends its traffic to a policy.
+    Protection {
+        Protected => "protected",
+        NoMatchTarget => "no_match_target",
+        Unprotected => "unprotected",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
