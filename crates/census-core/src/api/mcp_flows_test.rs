@@ -221,6 +221,7 @@ async fn the_tools_answer_what_the_ledger_holds(pool: PgPool) {
     let v = ok(&app, &viewer, "get_ci", json!({"id": sw_id})).await;
     assert_eq!(v["item"]["owner_team_name"], "Network");
     assert_eq!(v["ip_addresses"].as_array().unwrap().len(), 3);
+    assert_eq!(v["more_ip_addresses"], false);
     assert_eq!(v["services"].as_array().unwrap().len(), 2);
     assert_eq!(v["history_total"], 1);
 
@@ -362,4 +363,59 @@ async fn every_tool_answers_a_read_only_token_and_no_secret_comes_out(pool: PgPo
             assert!(!v.to_string().contains(SECRET), "{name}: {v}");
         }
     }
+}
+
+/// An item with more addresses than one answer holds says so.
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs the dev PostgreSQL"]
+async fn an_item_with_too_many_addresses_says_the_list_was_cut(pool: PgPool) {
+    let app = app(&pool);
+    let admin = admin_bearer(&pool).await;
+    let body = json!({"kind": "server", "name": "lb-01"});
+    let (_, ci) = rest(&app, &admin, "POST", "/cis", body).await;
+    let id: uuid::Uuid = ci["id"].as_str().unwrap().parse().unwrap();
+    sqlx::query(
+        "INSERT INTO ip_addresses (id, address, prefix_length, status, ci_id) \
+         SELECT gen_random_uuid(), '10.0.0.0'::inet + n, 32, 'active', $1 \
+         FROM generate_series(1, 501) n",
+    )
+    .bind(id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let v = ok(&app, &admin, "get_ci", json!({"id": id})).await;
+    assert_eq!(v["ip_addresses"].as_array().unwrap().len(), 500);
+    assert_eq!(v["more_ip_addresses"], true);
+}
+
+/// `CENSUS_MCP_ALLOWED_HOSTS` may name a port, which is only seen if nginx passes it on.
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs the dev PostgreSQL"]
+async fn an_allowed_host_with_a_port_admits_that_port_only(pool: PgPool) {
+    let admin = admin_bearer(&pool).await;
+    let app = crate::mcp::router(
+        AppState::new(pool.clone()),
+        vec!["census.example.com:8280".to_owned()],
+    );
+    for (host, want) in [
+        ("census.example.com:8280", StatusCode::OK),
+        ("census.example.com", StatusCode::FORBIDDEN),
+        ("other.example.com:8280", StatusCode::FORBIDDEN),
+    ] {
+        let msg = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} });
+        let req = Request::post("/mcp")
+            .header(header::HOST, host)
+            .header(header::AUTHORIZATION, &admin)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ACCEPT, "application/json, text/event-stream")
+            .body(Body::from(msg.to_string()))
+            .unwrap();
+        assert_eq!(send(&app, req).await.0, want, "{host}");
+    }
+}
+
+#[test]
+fn nginx_passes_the_host_on_with_its_port() {
+    let conf = include_str!("../../../../web/nginx-proxy-core.conf");
+    assert!(conf.contains("proxy_set_header Host $http_host;"));
 }

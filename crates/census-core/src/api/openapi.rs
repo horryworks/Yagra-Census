@@ -193,4 +193,35 @@ mod tests {
         assert!(compared > 65, "only {compared} handlers were compared");
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
+    /// A handler that names its status answers with the one documented.
+    #[test]
+    fn every_documented_status_is_the_one_its_handler_answers() {
+        let mut compared = 0;
+        let mut wrong = Vec::new();
+        for (file, src) in crate::api::route_table::api_sources() {
+            for chunk in src.split("#[utoipa::path(").skip(1) {
+                let (attr, after) = chunk.split_once("\n)]").expect("a closed attribute");
+                let handler = after.split("\n}\n").next().unwrap_or_default();
+                let Some(name) = handler
+                    .split_once("Ok((StatusCode::")
+                    .and_then(|(_, r)| r.split_once(','))
+                    .map(|(n, _)| n)
+                else {
+                    continue;
+                };
+                let code = match name {
+                    "OK" => 200,
+                    "CREATED" => 201,
+                    "ACCEPTED" => 202,
+                    other => panic!("{file}: teach this test {other}"),
+                };
+                compared += 1;
+                if !attr.contains(&format!("(status = {code},")) {
+                    wrong.push(format!("{file}: answers {code}: {}", attr.trim()));
+                }
+            }
+        }
+        assert!(compared > 12, "only {compared} handlers were compared");
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
 }

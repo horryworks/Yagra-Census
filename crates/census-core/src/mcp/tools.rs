@@ -330,24 +330,31 @@ impl CensusMcp {
     async fn ci(&self, c: &Caller, id: Uuid) -> Result<Value, Refused> {
         // The item first: an id that is not one is then a single `not_found`.
         let item = self.get(c, &format!("/cis/{id}"), &[]).await?;
-        let addresses = [("ci_id", id.to_string()), ("limit", MAX_LIMIT.to_string())];
-        let (services, observations, history, addresses) = (
+        // One more than is given tells whether the list was cut.
+        let of_item = [
+            ("ci_id", id.to_string()),
+            ("limit", (MAX_LIMIT + 1).to_string()),
+        ];
+        let (services, observations, history) = (
             format!("/cis/{id}/services"),
             format!("/cis/{id}/observations"),
             format!("/cis/{id}/history"),
-            addresses,
         );
         let (services, observations, history, addresses) = tokio::try_join!(
             self.get(c, &services, &[]),
             self.get(c, &observations, &[]),
             self.list(c, &history),
-            self.get(c, "/ip-addresses", &addresses),
+            self.get(c, "/ip-addresses", &of_item),
         )?;
+        let mut addresses = rows(addresses);
+        let more_addresses = addresses.len() > MAX_LIMIT;
+        addresses.truncate(MAX_LIMIT);
         Ok(json!({
             "item": item,
             "services": services,
             "observations": observations,
             "ip_addresses": addresses,
+            "more_ip_addresses": more_addresses,
             "history_total": history.len(),
             "history": history.into_iter().take(HISTORY_ENTRIES).collect::<Vec<_>>(),
         }))
@@ -573,9 +580,10 @@ impl CensusMcp {
 
     #[tool(
         description = "Everything about one item: its ledger fields, what each source observes of it \
-                       (serials, model, OS, when last seen, gone or not), its IP addresses, the \
-                       services it is in (`member`) and those they support (`through`), and its 20 \
-                       newest changes."
+                       (serials, model, OS, when last seen, gone or not), its IP addresses (at most \
+                       500; when `more_ip_addresses` is true, list_ip_addresses with `ci_id` gives \
+                       all), the services it is in (`member`) and those they support (`through`), \
+                       and its 20 newest changes."
     )]
     async fn get_ci(
         &self,

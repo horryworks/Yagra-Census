@@ -4953,8 +4953,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            201: {
+            /** @description Started */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
