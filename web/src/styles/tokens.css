@@ -2,7 +2,7 @@
    Change the two together until the tokens move into a shared package. */
 
 /* Yagra design tokens — the single source of truth for color/type/space.
-   Authoritative per .claude/docs/design-system.md §1 (UI implementation contract): implement tokens as
+   Authoritative per the design system, §1 (UI implementation contract): implement tokens as
    CSS variables, not prose. Components reference these via var(); never hardcode a hex
    outside this file (uPlot canvas strokes are the one exemption — see ui-conventions.md).
 
@@ -237,8 +237,8 @@
   /* The spacing scale - the only values a padding, margin or gap may take (ADR-246 decision 1).
      Eight steps: 2, 4, 6, 8, 12, 16, 24, 32px. The names keep the original 4px-base numbering, so
      the half steps read as such (`--space-1-5` is 1.5 x 4px). `web/src/uiBudget.test.ts` counts
-     every raw px value against a ceiling that only goes down, and the edit hook in
-     `.claude/hooks/ui-guard.js` reports one the moment it is written. A value between two steps
+     every raw px value against a ceiling that only goes down, and an edit hook
+     reports one the moment it is written. A value between two steps
      goes to the smaller one inside a component and to the larger one between blocks. */
   --space-0-5: 2px;
   --space-1: 4px;

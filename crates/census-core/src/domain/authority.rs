@@ -46,7 +46,7 @@ pub(crate) const COMMON_FIELDS: [&str; 5] = [
     "owner_team_id",
 ];
 
-/// (kind, field, authority). Source: `.claude/docs/scope.md`, "管理する項目の正本".
+/// (kind, field, authority). Source: the scope document, "管理する項目の正本".
 const RULES: &[(Kind, &str, Authority)] = &[
     // Network devices: existence and name are compared with what is observed.
     (NetworkDevice, "existence", Reconciled),
