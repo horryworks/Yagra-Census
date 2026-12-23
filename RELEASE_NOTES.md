@@ -13,6 +13,7 @@
 ### Improvements
 
 - **The images are public.** Installing and upgrading need no sign-in to the registry, and `CENSUS_REGISTRY_TOKEN` can stay empty.
+- **The images are built by GitHub Actions from the release's tag,** with a signed record of the commit they came from: `gh attestation verify oci://ghcr.io/horryworks/census-core:<tag> --repo horryworks/Yagra-Census`.
 
 ### Security
 

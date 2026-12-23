@@ -13,6 +13,7 @@
 ### 改善
 
 - **イメージを公開しました。** インストールとアップグレードに、レジストリへのサインインは要りません。`CENSUS_REGISTRY_TOKEN` は空のままで構いません。
+- **イメージは、リリースのタグから GitHub Actions が作ります。** どのコミットから作ったかの署名付きの記録が付きます。`gh attestation verify oci://ghcr.io/horryworks/census-core:<タグ> --repo horryworks/Yagra-Census` で確かめられます。
 
 ### セキュリティ
 

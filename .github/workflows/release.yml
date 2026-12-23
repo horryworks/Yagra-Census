@@ -1,0 +1,115 @@
+# The release build: a `v*` tag is tested, built and pushed to GHCR here, not on someone's PC.
+#
+# Only a tag or a run started by hand gets here. There is no `pull_request` trigger, so nothing a
+# stranger can send runs in this repository. A run started by hand is a rehearsal: it does all of it
+# except the push.
+#
+# The build itself is scripts/publish-images.sh, the same script that publishes from a PC, so there
+# is one set of checks on what goes out. The GitHub release is made afterwards, by hand: it must
+# never name images that do not exist.
+#
+# Actions are pinned by commit: a moved tag would run new code here with nothing to read.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time, and never cut short: a cancelled push can leave one image of the two published.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  test-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        # The version docker-compose.deploy.yml runs.
+        image: postgres:17.12-alpine
+        env:
+          POSTGRES_USER: census
+          POSTGRES_PASSWORD: census
+          POSTGRES_DB: census
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U census" --health-interval 5s --health-retries 12
+    env:
+      DATABASE_URL: postgres://census:census@127.0.0.1:5432/census
+      CENSUS_DATABASE_URL: postgres://census:census@127.0.0.1:5432/census
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The compiler of docker/census-core.Dockerfile, so that what is tested is what is shipped.
+      - run: |
+          v="$(sed -n 's/^FROM rust:\([0-9.]*\)-.*/\1/p' docker/census-core.Dockerfile)"
+          test -n "$v"
+          rustup toolchain install "$v" --profile minimal
+          rustup default "$v"
+      - run: cargo test --workspace --locked -- --include-ignored
+
+  test-web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run test
+
+  images:
+    needs: [test-core, test-web]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      # A signed statement of which commit and which run made each image.
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag is on main
+        if: github.event_name == 'push'
+        run: git merge-base --is-ancestor HEAD origin/main
+      - name: Sign in to the registry
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Rehearse
+        if: github.event_name != 'push'
+        run: sh scripts/publish-images.sh --dry-run
+      - name: Build, check and push
+        id: publish
+        if: github.event_name == 'push'
+        run: sh scripts/publish-images.sh "${GITHUB_REF_NAME#v}"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: github.event_name == 'push'
+        with:
+          subject-name: ghcr.io/horryworks/census-core
+          subject-digest: ${{ steps.publish.outputs.census-core }}
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: github.event_name == 'push'
+        with:
+          subject-name: ghcr.io/horryworks/census-web
+          subject-digest: ${{ steps.publish.outputs.census-web }}
+      - if: always()
+        run: docker logout ghcr.io

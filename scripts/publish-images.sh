@@ -2,17 +2,19 @@
 # Build a tagged release's two images and push them to the registry (ADR-025 decision 17).
 #
 #   scripts/publish-images.sh <version>        # 0.1.0, with HEAD at the tag v0.1.0
+#   scripts/publish-images.sh --dry-run        # everything but the push, at any commit
 #
-# There is no CI, so this runs on the development PC. DOCKER selects the docker command
-# (DOCKER="wsl.exe -e docker" on Windows), and that docker must already be signed in to the
-# registry with write:packages. This script handles no credential except the token `gh` already
-# holds, used to ask ghcr.io which tags exist.
+# .github/workflows/release.yml runs this for every `v*` tag. It also runs on a PC, should GitHub
+# Actions be down: DOCKER selects the docker command (DOCKER="wsl.exe -e docker" on Windows), and
+# that docker must already be signed in to the registry with write:packages. This script handles no
+# credential except the token `gh` already holds, used to ask ghcr.io which tags exist and whether
+# it may push.
 #
 # A published tag is never overwritten. Running it again after a failed push is safe: an image
 # already there is accepted only when it was built from this same commit.
 set -eu
 
-version="${1:?usage: publish-images.sh <version>}"
+version="${1:?usage: publish-images.sh <version> | --dry-run}"
 docker_cmd="${DOCKER:-docker}"
 registry="${CENSUS_IMAGE_REPO:-ghcr.io/horryworks}"
 cd "$(dirname "$0")/.."
@@ -21,14 +23,40 @@ cd "$(dirname "$0")/.."
 dkr() { MSYS_NO_PATHCONV=1 $docker_cmd "$@"; }
 die() { echo "publish-images: $*" >&2; exit 1; }
 
+dry_run=
+if [ "$version" = --dry-run ]; then
+  dry_run=1
+  version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+fi
 echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' \
   || die "'$version' is not a version (0.1.0, without the v)"
 tag="v$version"
 [ -z "$(git status --porcelain)" ] || die "the working tree is not clean"
-[ "$(git rev-parse -q --verify "refs/tags/$tag^{commit}")" = "$(git rev-parse HEAD)" ] \
+[ -n "$dry_run" ] || [ "$(git rev-parse -q --verify "refs/tags/$tag^{commit}")" = "$(git rev-parse HEAD)" ] \
   || die "HEAD is not at the tag $tag"
 grep -q "^version = \"$version\"$" Cargo.toml || die "Cargo.toml does not say $version"
 ref="$(git rev-parse --short HEAD)"
+
+# registry_token <repo> <actions>: ghcr.io's own token for those actions.
+registry_token() {
+  printf 'user = "x:%s"\n' "$(gh auth token)" \
+    | curl -fsS -K - "https://ghcr.io/token?service=ghcr.io&scope=repository:$1:$2" \
+    | sed 's/.*"token":"\([^"]*\)".*/\1/'
+}
+
+# Opens an upload and drops it: a missing permission shows here, not after a long build.
+may_push() {
+  repo="${registry#ghcr.io/}/$1"
+  token="$(registry_token "$repo" pull,push)"
+  answer="$(printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -sS -K - -X POST \
+    -H 'Content-Length: 0' -D - -o /dev/null "https://ghcr.io/v2/$repo/blobs/uploads/" | tr -d '\r')"
+  echo "$answer" | grep -Eq '^HTTP/[0-9.]+ 202' \
+    || die "ghcr.io does not let this account push $1 ($(echo "$answer" | head -1)). For GitHub Actions: the package's settings, Manage Actions access, this repository, Write"
+  upload="$(echo "$answer" | sed -n 's/^[Ll]ocation: *//p' | head -1)"
+  case "$upload" in /*) upload="https://ghcr.io$upload" ;; https://ghcr.io/*) ;; *) return 0 ;; esac
+  printf 'header = "Authorization: Bearer %s"\n' "$token" \
+    | curl -sS -K - -X DELETE -o /dev/null "$upload" || true
+}
 
 # Prints 200 (published) or 404 (not). Anything else means we do not know, and stops the run.
 tag_status() {
@@ -37,9 +65,7 @@ tag_status() {
   path="${path#/}"
   repo="${path:+$path/}$1"
   if [ "$host" = ghcr.io ]; then
-    token="$(printf 'user = "x:%s"\n' "$(gh auth token)" \
-      | curl -fsS -K - "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull" \
-      | sed 's/.*"token":"\([^"]*\)".*/\1/')"
+    token="$(registry_token "$repo" pull)"
     printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -sS -K - -o /dev/null \
       -w '%{http_code}' -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json' \
       "https://ghcr.io/v2/$repo/manifests/$tag"
@@ -57,8 +83,18 @@ check_image() {
   [ "$got" = "$ref release " ] || die "$1 says '$got', expected '$ref release'"
 }
 
-core_status="$(tag_status census-core)"
-web_status="$(tag_status census-web)"
+case "$registry" in
+  ghcr.io/*) may_push census-core; may_push census-web ;;
+esac
+if [ -n "$dry_run" ]; then
+  # Built under a name of its own, so that it cannot be taken for the release.
+  tag="dry-run-$ref"
+  core_status=404
+  web_status=404
+else
+  core_status="$(tag_status census-core)"
+  web_status="$(tag_status census-web)"
+fi
 for s in "$core_status" "$web_status"; do
   case "$s" in 200 | 404) ;; *) die "the registry answered $s; cannot tell whether $tag exists" ;; esac
 done
@@ -82,10 +118,23 @@ dkr run --rm "$core" migrations | grep -q "\"core_version\":\"$version\"" \
 dkr run --rm --entrypoint cat "$core" /usr/share/census/docker-compose.deploy.yml \
   | cmp -s - docker-compose.deploy.yml || die "$core carries a different docker-compose.deploy.yml"
 
+if [ -n "$dry_run" ]; then
+  echo "publish-images: dry run of $version ($ref) is good; nothing was pushed"
+  exit 0
+fi
+
 # Both images are good before either is pushed.
 if [ "$core_status" = 404 ]; then dkr push "$core"; fi
 if [ "$web_status" = 404 ]; then dkr push "$registry/census-web:$tag"; fi
 
 [ "$(tag_status census-core) $(tag_status census-web)" = "200 200" ] \
   || die "pushed, but the registry does not list $tag for both images"
+# The digests, for the workflow to sign. The registry's, which is what a pull is checked against.
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  for name in census-core census-web; do
+    digest="$(dkr buildx imagetools inspect --format '{{.Manifest.Digest}}' "$registry/$name:$tag")"
+    echo "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$' || die "no digest for $name: $digest"
+    echo "$name=$digest" >>"$GITHUB_OUTPUT"
+  done
+fi
 echo "publish-images: $tag is published ($ref) in $registry"
