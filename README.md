@@ -8,8 +8,7 @@ built on observed facts. *Census reflects reality. You add meaning.*
 ## Installation
 
 Requirements: Docker with Compose, on x86-64. From a release, take `docker-compose.deploy.yml` and
-`census.env.example` into an empty directory. While the images are private, sign in once with a GitHub
-token that has `read:packages`: `docker login ghcr.io`.
+`census.env.example` into an empty directory. The images are public: no sign-in is needed.
 
 ```sh
 cp census.env.example .env && chmod 600 .env     # set CENSUS_IMAGE_TAG and CENSUS_DB_PASSWORD

@@ -7,8 +7,7 @@ Yagra Suite の CMDB です。拠点・機器・IPAM・回線・サービス・�
 ## インストール
 
 必要なもの：Docker と Compose、x86-64 の機械。リリースから `docker-compose.deploy.yml` と
-`census.env.example` を取り、空のディレクトリに置きます。イメージが非公開の間は、`read:packages` の権限を持つ
-GitHub のトークンで 1 回サインインしておきます：`docker login ghcr.io`。
+`census.env.example` を取り、空のディレクトリに置きます。イメージは公開されているので、サインインは要りません。
 
 ```sh
 cp census.env.example .env && chmod 600 .env     # CENSUS_IMAGE_TAG と CENSUS_DB_PASSWORD を入れる

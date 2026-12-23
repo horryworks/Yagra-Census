@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### Improvements
+
+- **The images are public.** Installing and upgrading need no sign-in to the registry, and `CENSUS_REGISTRY_TOKEN` can stay empty.
+
 ## v0.1.1 — MCP server for AI clients, token surfaces, OpenAPI
 
 ### New Features
