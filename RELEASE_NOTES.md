@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.1.2 — Sign-in hardening, public images with a signed build record
+
 ### Improvements
 
 - **The images are public.** Installing and upgrading need no sign-in to the registry, and `CENSUS_REGISTRY_TOKEN` can stay empty.

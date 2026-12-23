@@ -3,7 +3,7 @@
 The CMDB of the Yagra Suite — sites, devices, IPAM, circuits, services and licences,
 built on observed facts. *Census reflects reality. You add meaning.*
 
-> Status: v0.1.1 — MCP server for AI clients, token surfaces, OpenAPI
+> Status: v0.1.2 — Sign-in hardening, public images with a signed build record
 
 ## Installation
 
