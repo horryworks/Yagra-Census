@@ -127,5 +127,19 @@ jobs:
         with:
           subject-name: ghcr.io/horryworks/census-web
           subject-digest: ${{ steps.publish.outputs.census-web }}
+      # A second run signs nothing it finds published, so it must not pass for a good release when
+      # the first one pushed an image and then failed to sign it. The answer can lag the signing.
+      - name: Both images carry a record from this workflow and this tag
+        run: |
+          for name in census-core census-web; do
+            for _ in 1 2 3 4 5; do
+              gh attestation verify "oci://ghcr.io/horryworks/$name:$GITHUB_REF_NAME" \
+                --repo "$GITHUB_REPOSITORY" --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" && continue 2
+              sleep 10
+            done
+            echo "::error::$name:$GITHUB_REF_NAME is published without a signed record of this build"
+            exit 1
+          done
       - if: always()
         run: docker logout ghcr.io
