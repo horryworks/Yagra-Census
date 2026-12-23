@@ -19,7 +19,7 @@
           "about"
         ],
         "summary": "What this server is",
-        "operationId": "about",
+        "operationId": "about_about",
         "responses": {
           "200": {
             "description": "OK",
@@ -53,7 +53,7 @@
           "system"
         ],
         "summary": "Version, commit and schema",
-        "operationId": "build",
+        "operationId": "system_build",
         "responses": {
           "200": {
             "description": "OK",
@@ -84,7 +84,7 @@
           "access"
         ],
         "summary": "API tokens, without their secrets",
-        "operationId": "tokens",
+        "operationId": "access_tokens",
         "responses": {
           "200": {
             "description": "OK",
@@ -113,7 +113,7 @@
           "access"
         ],
         "summary": "Make an API token; its secret is in this answer only",
-        "operationId": "add_token",
+        "operationId": "access_add_token",
         "requestBody": {
           "content": {
             "application/json": {
@@ -154,7 +154,7 @@
           "access"
         ],
         "summary": "Delete a revoked or expired API token",
-        "operationId": "delete_token",
+        "operationId": "access_delete_token",
         "parameters": [
           {
             "name": "id",
@@ -189,7 +189,7 @@
           "access"
         ],
         "summary": "Revoke an API token",
-        "operationId": "revoke_token",
+        "operationId": "access_revoke_token",
         "parameters": [
           {
             "name": "id",
@@ -231,7 +231,7 @@
           "audit"
         ],
         "summary": "The audit log, newest first",
-        "operationId": "list",
+        "operationId": "audit_list",
         "parameters": [
           {
             "name": "q",
@@ -300,7 +300,7 @@
           "audit"
         ],
         "summary": "The audit log as CSV",
-        "operationId": "csv",
+        "operationId": "audit_csv",
         "parameters": [
           {
             "name": "q",
@@ -369,7 +369,7 @@
           "cis"
         ],
         "summary": "Kinds, lifecycles, and what a person may write for each kind",
-        "operationId": "vocabulary",
+        "operationId": "cis_vocabulary",
         "responses": {
           "200": {
             "description": "OK",
@@ -400,7 +400,7 @@
           "cis"
         ],
         "summary": "Items, in the order they were created",
-        "operationId": "list",
+        "operationId": "cis_list",
         "parameters": [
           {
             "name": "kind",
@@ -484,7 +484,7 @@
           "cis"
         ],
         "summary": "Add an item",
-        "operationId": "create",
+        "operationId": "cis_create",
         "requestBody": {
           "content": {
             "application/json": {
@@ -525,7 +525,7 @@
           "cis"
         ],
         "summary": "One item",
-        "operationId": "get_one",
+        "operationId": "cis_get_one",
         "parameters": [
           {
             "name": "id",
@@ -565,7 +565,7 @@
           "cis"
         ],
         "summary": "Change the fields a person may write",
-        "operationId": "update",
+        "operationId": "cis_update",
         "parameters": [
           {
             "name": "id",
@@ -617,7 +617,7 @@
           "cis"
         ],
         "summary": "An item's audit entries, newest first",
-        "operationId": "history",
+        "operationId": "cis_history",
         "parameters": [
           {
             "name": "id",
@@ -662,7 +662,7 @@
           "sources"
         ],
         "summary": "What each source sees of an item",
-        "operationId": "observations",
+        "operationId": "sources_observations",
         "parameters": [
           {
             "name": "id",
@@ -707,7 +707,7 @@
           "cis"
         ],
         "summary": "The services an item is in, and those they support",
-        "operationId": "services_of",
+        "operationId": "cis_services_of",
         "parameters": [
           {
             "name": "id",
@@ -752,7 +752,7 @@
           "cloud"
         ],
         "summary": "A provider's accounts, projects or subscriptions",
-        "operationId": "accounts",
+        "operationId": "cloud_accounts",
         "parameters": [
           {
             "name": "provider",
@@ -796,7 +796,7 @@
           "cloud"
         ],
         "summary": "A provider's resources as its sources see them",
-        "operationId": "resources",
+        "operationId": "cloud_resources",
         "parameters": [
           {
             "name": "provider",
@@ -840,7 +840,7 @@
           "contracts"
         ],
         "summary": "Every contract",
-        "operationId": "list",
+        "operationId": "contracts_list",
         "responses": {
           "200": {
             "description": "OK",
@@ -874,7 +874,7 @@
           "contracts"
         ],
         "summary": "One contract with what it entitles",
-        "operationId": "get_one",
+        "operationId": "contracts_get_one",
         "parameters": [
           {
             "name": "id",
@@ -914,7 +914,7 @@
           "contracts"
         ],
         "summary": "Record the decision, owner, notice period or note",
-        "operationId": "update",
+        "operationId": "contracts_update",
         "parameters": [
           {
             "name": "id",
@@ -966,7 +966,7 @@
           "fields"
         ],
         "summary": "Custom fields",
-        "operationId": "list",
+        "operationId": "fields_list",
         "responses": {
           "200": {
             "description": "OK",
@@ -995,7 +995,7 @@
           "fields"
         ],
         "summary": "Add a custom field",
-        "operationId": "create",
+        "operationId": "fields_create",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1036,7 +1036,7 @@
           "fields"
         ],
         "summary": "Remove a custom field and its values",
-        "operationId": "remove",
+        "operationId": "fields_remove",
         "parameters": [
           {
             "name": "id",
@@ -1069,7 +1069,7 @@
           "fields"
         ],
         "summary": "Change a custom field",
-        "operationId": "update",
+        "operationId": "fields_update",
         "parameters": [
           {
             "name": "id",
@@ -1121,7 +1121,7 @@
           "system"
         ],
         "summary": "The whole ledger as one JSON file, without secrets",
-        "operationId": "export_ledger",
+        "operationId": "system_export_ledger",
         "responses": {
           "200": {
             "description": "OK",
@@ -1152,7 +1152,7 @@
           "places"
         ],
         "summary": "Countries to choose from (ISO 3166-1)",
-        "operationId": "countries",
+        "operationId": "places_countries",
         "responses": {
           "200": {
             "description": "OK",
@@ -1186,7 +1186,7 @@
           "places"
         ],
         "summary": "The states of a country (ISO 3166-2)",
-        "operationId": "states",
+        "operationId": "places_states",
         "parameters": [
           {
             "name": "code",
@@ -1230,7 +1230,7 @@
           "places"
         ],
         "summary": "Time zones to choose from (IANA)",
-        "operationId": "time_zones",
+        "operationId": "places_time_zones",
         "responses": {
           "200": {
             "description": "OK",
@@ -1264,7 +1264,7 @@
           "system"
         ],
         "summary": "The database, the jobs and the storage",
-        "operationId": "health",
+        "operationId": "system_health",
         "responses": {
           "200": {
             "description": "OK",
@@ -1295,7 +1295,7 @@
           "ipam"
         ],
         "summary": "IP addresses",
-        "operationId": "addresses",
+        "operationId": "ipam_addresses",
         "parameters": [
           {
             "name": "within",
@@ -1372,7 +1372,7 @@
           "ipam"
         ],
         "summary": "Add an address",
-        "operationId": "add_address",
+        "operationId": "ipam_add_address",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1413,7 +1413,7 @@
           "ipam"
         ],
         "summary": "Remove an address",
-        "operationId": "remove_address",
+        "operationId": "ipam_remove_address",
         "parameters": [
           {
             "name": "id",
@@ -1446,7 +1446,7 @@
           "ipam"
         ],
         "summary": "Change an address",
-        "operationId": "update_address",
+        "operationId": "ipam_update_address",
         "parameters": [
           {
             "name": "id",
@@ -1498,7 +1498,7 @@
           "meta"
         ],
         "summary": "This document",
-        "operationId": "serve",
+        "operationId": "meta_serve",
         "responses": {
           "200": {
             "description": "OK",
@@ -1522,7 +1522,7 @@
           "system"
         ],
         "summary": "Every destination Census connects to",
-        "operationId": "outbound",
+        "operationId": "system_outbound",
         "responses": {
           "200": {
             "description": "OK",
@@ -1553,7 +1553,7 @@
           "overview"
         ],
         "summary": "The counts of the Overview screen",
-        "operationId": "overview",
+        "operationId": "overview_overview",
         "responses": {
           "200": {
             "description": "OK",
@@ -1584,7 +1584,7 @@
           "org"
         ],
         "summary": "Vendors, carriers and makers",
-        "operationId": "parties",
+        "operationId": "org_parties",
         "responses": {
           "200": {
             "description": "OK",
@@ -1616,7 +1616,7 @@
           "org"
         ],
         "summary": "Add a vendor",
-        "operationId": "add_party",
+        "operationId": "org_add_party",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1657,7 +1657,7 @@
           "org"
         ],
         "summary": "Change a vendor",
-        "operationId": "update_party",
+        "operationId": "org_update_party",
         "parameters": [
           {
             "name": "id",
@@ -1709,7 +1709,7 @@
           "org"
         ],
         "summary": "People",
-        "operationId": "people",
+        "operationId": "org_people",
         "responses": {
           "200": {
             "description": "OK",
@@ -1741,7 +1741,7 @@
           "org"
         ],
         "summary": "Add a person",
-        "operationId": "add_person",
+        "operationId": "org_add_person",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1782,7 +1782,7 @@
           "org"
         ],
         "summary": "Change a person",
-        "operationId": "update_person",
+        "operationId": "org_update_person",
         "parameters": [
           {
             "name": "id",
@@ -1834,7 +1834,7 @@
           "places"
         ],
         "summary": "Remove another name",
-        "operationId": "remove_alias",
+        "operationId": "places_remove_alias",
         "parameters": [
           {
             "name": "id",
@@ -1869,7 +1869,7 @@
           "places"
         ],
         "summary": "The whole tree of places, flat",
-        "operationId": "list",
+        "operationId": "places_list",
         "responses": {
           "200": {
             "description": "OK",
@@ -1901,7 +1901,7 @@
           "places"
         ],
         "summary": "Add a place",
-        "operationId": "create",
+        "operationId": "places_create",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1942,7 +1942,7 @@
           "places"
         ],
         "summary": "Remove an empty place",
-        "operationId": "remove_place",
+        "operationId": "places_remove_place",
         "parameters": [
           {
             "name": "id",
@@ -1975,7 +1975,7 @@
           "places"
         ],
         "summary": "Change a place",
-        "operationId": "update",
+        "operationId": "places_update",
         "parameters": [
           {
             "name": "id",
@@ -2027,7 +2027,7 @@
           "places"
         ],
         "summary": "The other names of a place",
-        "operationId": "aliases",
+        "operationId": "places_aliases",
         "parameters": [
           {
             "name": "id",
@@ -2070,7 +2070,7 @@
           "places"
         ],
         "summary": "Add another name",
-        "operationId": "add_alias",
+        "operationId": "places_add_alias",
         "parameters": [
           {
             "name": "id",
@@ -2122,7 +2122,7 @@
           "ipam"
         ],
         "summary": "Prefixes",
-        "operationId": "prefixes",
+        "operationId": "ipam_prefixes",
         "parameters": [
           {
             "name": "status",
@@ -2164,7 +2164,7 @@
           "ipam"
         ],
         "summary": "Add a prefix",
-        "operationId": "add_prefix",
+        "operationId": "ipam_add_prefix",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2205,7 +2205,7 @@
           "ipam"
         ],
         "summary": "Remove a prefix",
-        "operationId": "remove_prefix",
+        "operationId": "ipam_remove_prefix",
         "parameters": [
           {
             "name": "id",
@@ -2238,7 +2238,7 @@
           "ipam"
         ],
         "summary": "Change a prefix",
-        "operationId": "update_prefix",
+        "operationId": "ipam_update_prefix",
         "parameters": [
           {
             "name": "id",
@@ -2290,7 +2290,7 @@
           "places"
         ],
         "summary": "Racks",
-        "operationId": "racks",
+        "operationId": "places_racks",
         "responses": {
           "200": {
             "description": "OK",
@@ -2322,7 +2322,7 @@
           "places"
         ],
         "summary": "Add a rack",
-        "operationId": "add_rack",
+        "operationId": "places_add_rack",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2363,7 +2363,7 @@
           "places"
         ],
         "summary": "Remove an empty rack",
-        "operationId": "remove_rack",
+        "operationId": "places_remove_rack",
         "parameters": [
           {
             "name": "id",
@@ -2398,7 +2398,7 @@
           "contracts"
         ],
         "summary": "Contracts that end soon, or ended without being cancelled",
-        "operationId": "renewals",
+        "operationId": "contracts_renewals",
         "parameters": [
           {
             "name": "months",
@@ -2443,7 +2443,7 @@
           "overview"
         ],
         "summary": "What waits for a person to decide",
-        "operationId": "review_items",
+        "operationId": "overview_review_items",
         "parameters": [
           {
             "name": "status",
@@ -2487,7 +2487,7 @@
           "session"
         ],
         "summary": "What each role may do",
-        "operationId": "roles",
+        "operationId": "session_roles",
         "responses": {
           "200": {
             "description": "OK",
@@ -2518,7 +2518,7 @@
           "services"
         ],
         "summary": "Services of every tier",
-        "operationId": "list",
+        "operationId": "services_list",
         "responses": {
           "200": {
             "description": "OK",
@@ -2550,7 +2550,7 @@
           "services"
         ],
         "summary": "Add a service",
-        "operationId": "create",
+        "operationId": "services_create",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2591,7 +2591,7 @@
           "services"
         ],
         "summary": "Change a service",
-        "operationId": "update",
+        "operationId": "services_update",
         "parameters": [
           {
             "name": "id",
@@ -2643,7 +2643,7 @@
           "services"
         ],
         "summary": "`other`, one tier down, comes to support `id`",
-        "operationId": "add_dependency",
+        "operationId": "services_add_dependency",
         "parameters": [
           {
             "name": "id",
@@ -2685,7 +2685,7 @@
           "services"
         ],
         "summary": "`other` no longer supports `id`",
-        "operationId": "remove_dependency",
+        "operationId": "services_remove_dependency",
         "parameters": [
           {
             "name": "id",
@@ -2729,7 +2729,7 @@
           "services"
         ],
         "summary": "The items a service runs on",
-        "operationId": "members",
+        "operationId": "services_members",
         "parameters": [
           {
             "name": "id",
@@ -2774,7 +2774,7 @@
           "services"
         ],
         "summary": "Put an item in a service",
-        "operationId": "add_member",
+        "operationId": "services_add_member",
         "parameters": [
           {
             "name": "id",
@@ -2816,7 +2816,7 @@
           "services"
         ],
         "summary": "Take an item out of a service",
-        "operationId": "remove_member",
+        "operationId": "services_remove_member",
         "parameters": [
           {
             "name": "id",
@@ -2860,7 +2860,7 @@
           "session"
         ],
         "summary": "Who is signed in, and what they may do",
-        "operationId": "me",
+        "operationId": "session_me",
         "responses": {
           "200": {
             "description": "OK",
@@ -2889,7 +2889,7 @@
           "session"
         ],
         "summary": "Sign in with a local password",
-        "operationId": "sign_in",
+        "operationId": "session_sign_in",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2931,7 +2931,7 @@
           "session"
         ],
         "summary": "Sign out",
-        "operationId": "sign_out",
+        "operationId": "session_sign_out",
         "responses": {
           "204": {
             "description": "Done"
@@ -2958,7 +2958,7 @@
           "session"
         ],
         "summary": "Start signing in with the identity provider",
-        "operationId": "oidc_begin",
+        "operationId": "session_oidc_begin",
         "responses": {
           "200": {
             "description": "OK",
@@ -2992,7 +2992,7 @@
           "session"
         ],
         "summary": "Finish signing in with the identity provider",
-        "operationId": "oidc_callback",
+        "operationId": "session_oidc_callback",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3036,7 +3036,7 @@
           "session"
         ],
         "summary": "The ways to sign in",
-        "operationId": "options",
+        "operationId": "session_options",
         "responses": {
           "200": {
             "description": "OK",
@@ -3070,7 +3070,7 @@
           "session"
         ],
         "summary": "Change your own password",
-        "operationId": "change_password",
+        "operationId": "session_change_password",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3104,7 +3104,7 @@
           "session"
         ],
         "summary": "Change your own display preferences",
-        "operationId": "set_preferences",
+        "operationId": "session_set_preferences",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3145,7 +3145,7 @@
           "system"
         ],
         "summary": "Sign-in settings, without the client secret",
-        "operationId": "get_auth",
+        "operationId": "system_get_auth",
         "responses": {
           "200": {
             "description": "OK",
@@ -3174,7 +3174,7 @@
           "system"
         ],
         "summary": "Change the sign-in settings",
-        "operationId": "put_auth",
+        "operationId": "system_put_auth",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3215,7 +3215,7 @@
           "system"
         ],
         "summary": "Intake defaults",
-        "operationId": "get_intake",
+        "operationId": "system_get_intake",
         "responses": {
           "200": {
             "description": "OK",
@@ -3244,7 +3244,7 @@
           "system"
         ],
         "summary": "Change the intake defaults",
-        "operationId": "put_intake",
+        "operationId": "system_put_intake",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3285,7 +3285,7 @@
           "system"
         ],
         "summary": "Outbound settings, without the proxy password",
-        "operationId": "get_outbound",
+        "operationId": "system_get_outbound",
         "responses": {
           "200": {
             "description": "OK",
@@ -3314,7 +3314,7 @@
           "system"
         ],
         "summary": "Change the outbound settings",
-        "operationId": "put_outbound",
+        "operationId": "system_put_outbound",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3355,7 +3355,7 @@
           "sources"
         ],
         "summary": "Sources and their last run",
-        "operationId": "list",
+        "operationId": "sources_list",
         "responses": {
           "200": {
             "description": "OK",
@@ -3387,7 +3387,7 @@
           "sources"
         ],
         "summary": "Add a pull source",
-        "operationId": "create",
+        "operationId": "sources_create",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3428,7 +3428,7 @@
           "sources"
         ],
         "summary": "Change a source",
-        "operationId": "update",
+        "operationId": "sources_update",
         "parameters": [
           {
             "name": "id",
@@ -3480,7 +3480,7 @@
           "sources"
         ],
         "summary": "A source's latest runs",
-        "operationId": "runs",
+        "operationId": "sources_runs",
         "parameters": [
           {
             "name": "id",
@@ -3523,7 +3523,7 @@
           "sources"
         ],
         "summary": "Read a source now",
-        "operationId": "run_now",
+        "operationId": "sources_run_now",
         "parameters": [
           {
             "name": "id",
@@ -3565,7 +3565,7 @@
           "upgrade"
         ],
         "summary": "The running version and the releases it can move to",
-        "operationId": "upgrade",
+        "operationId": "upgrade_upgrade",
         "responses": {
           "200": {
             "description": "OK",
@@ -3594,7 +3594,7 @@
           "upgrade"
         ],
         "summary": "Move to a planned release",
-        "operationId": "apply",
+        "operationId": "upgrade_apply",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3635,7 +3635,7 @@
           "upgrade"
         ],
         "summary": "Ask the registry for releases",
-        "operationId": "check",
+        "operationId": "upgrade_check",
         "responses": {
           "200": {
             "description": "OK",
@@ -3666,7 +3666,7 @@
           "upgrade"
         ],
         "summary": "Work out what a move would change",
-        "operationId": "plan",
+        "operationId": "upgrade_plan",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3707,7 +3707,7 @@
           "upgrade"
         ],
         "summary": "Change the upgrade settings",
-        "operationId": "put_settings",
+        "operationId": "upgrade_put_settings",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3748,7 +3748,7 @@
           "org"
         ],
         "summary": "Teams",
-        "operationId": "teams",
+        "operationId": "org_teams",
         "responses": {
           "200": {
             "description": "OK",
@@ -3780,7 +3780,7 @@
           "org"
         ],
         "summary": "Add a team",
-        "operationId": "add_team",
+        "operationId": "org_add_team",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3821,7 +3821,7 @@
           "org"
         ],
         "summary": "Rename a team",
-        "operationId": "rename_team",
+        "operationId": "org_rename_team",
         "parameters": [
           {
             "name": "id",
@@ -3873,7 +3873,7 @@
           "org"
         ],
         "summary": "Put a person in a team",
-        "operationId": "add_team_member",
+        "operationId": "org_add_team_member",
         "parameters": [
           {
             "name": "id",
@@ -3915,7 +3915,7 @@
           "org"
         ],
         "summary": "Take a person out of a team",
-        "operationId": "remove_team_member",
+        "operationId": "org_remove_team_member",
         "parameters": [
           {
             "name": "id",
@@ -3959,7 +3959,7 @@
           "access"
         ],
         "summary": "Users",
-        "operationId": "users",
+        "operationId": "access_users",
         "responses": {
           "200": {
             "description": "OK",
@@ -3988,7 +3988,7 @@
           "access"
         ],
         "summary": "Add a user",
-        "operationId": "add_user",
+        "operationId": "access_add_user",
         "requestBody": {
           "content": {
             "application/json": {
@@ -4029,7 +4029,7 @@
           "access"
         ],
         "summary": "Change a user",
-        "operationId": "update_user",
+        "operationId": "access_update_user",
         "parameters": [
           {
             "name": "id",
@@ -4081,7 +4081,7 @@
           "meta"
         ],
         "summary": "Liveness",
-        "operationId": "healthz",
+        "operationId": "meta_healthz",
         "responses": {
           "200": {
             "description": "The process answers"
@@ -4098,7 +4098,7 @@
           "meta"
         ],
         "summary": "Readiness",
-        "operationId": "readyz",
+        "operationId": "meta_readyz",
         "responses": {
           "200": {
             "description": "The database answers"

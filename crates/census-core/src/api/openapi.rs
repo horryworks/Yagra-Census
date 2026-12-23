@@ -6,6 +6,7 @@
 //! Nothing in the language ties a registered route to its `#[utoipa::path]`: `super::route_table` does.
 
 use axum::{routing::get, Json, Router};
+use utoipa::openapi::path::{Operation, PathItem};
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
@@ -82,7 +83,36 @@ pub(crate) fn document() -> utoipa::openapi::OpenApi {
     for (_, part) in parts() {
         doc.merge(part);
     }
+    for item in doc.paths.paths.values_mut() {
+        for op in operations_mut(item) {
+            name_with_tag(op);
+        }
+    }
     doc
+}
+
+/// `<tag>_<handler>`, as in `cis_list`. utoipa names an operation after its handler alone, and the
+/// domains share names (`list`, `create`), while OpenAPI wants every `operationId` to be unique.
+fn name_with_tag(op: &mut Operation) {
+    let tag = op.tags.as_ref().and_then(|t| t.first());
+    if let (Some(tag), Some(id)) = (tag, &op.operation_id) {
+        op.operation_id = Some(format!("{tag}_{id}"));
+    }
+}
+
+fn operations_mut(item: &mut PathItem) -> impl Iterator<Item = &mut Operation> {
+    [
+        &mut item.get,
+        &mut item.put,
+        &mut item.post,
+        &mut item.delete,
+        &mut item.options,
+        &mut item.head,
+        &mut item.patch,
+        &mut item.trace,
+    ]
+    .into_iter()
+    .flatten()
 }
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -125,6 +155,27 @@ mod tests {
         }
         assert!(seen.len() > 60, "only {} schemas were read", seen.len());
         assert!(clashes.is_empty(), "rename one of each: {clashes:?}");
+    }
+
+    /// Client generators and docs tools drop or rename an operation whose id is taken.
+    #[test]
+    fn every_operation_has_an_id_of_its_own() {
+        let mut seen: BTreeMap<String, String> = BTreeMap::new();
+        let mut wrong = Vec::new();
+        for (path, mut item) in document().paths.paths {
+            for op in operations_mut(&mut item) {
+                let tag = op.tags.as_ref().and_then(|t| t.first());
+                let id = op.operation_id.clone().unwrap_or_default();
+                if !tag.is_some_and(|t| id.starts_with(&format!("{t}_"))) {
+                    wrong.push(format!("{path}: `{id}` is not `<tag>_<handler>`"));
+                }
+                if let Some(first) = seen.insert(id.clone(), path.clone()) {
+                    wrong.push(format!("`{id}`: {first} and {path}"));
+                }
+            }
+        }
+        assert!(seen.len() > 90, "only {} operations were read", seen.len());
+        assert!(wrong.is_empty(), "rename a handler or its tag: {wrong:#?}");
     }
 
     /// Set `UPDATE_OPENAPI=1` to write the file instead.

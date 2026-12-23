@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### Improvements
+
+- **Every operation in the OpenAPI document has an `operationId` of its own,** as `<tag>_<name>`: `list` is now `cis_list`, `places_list` and so on. Client generators no longer drop or rename the ones that clashed. A client generated before gets new method names when it is generated again; paths and answers are unchanged.
+
 ## v0.1.2 — Sign-in hardening, public images with a signed build record
 
 ### Improvements

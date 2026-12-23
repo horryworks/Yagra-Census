@@ -12,7 +12,7 @@ export interface paths {
             cookie?: never;
         };
         /** What this server is */
-        get: operations["about"];
+        get: operations["about_about"];
         put?: never;
         post?: never;
         delete?: never;
@@ -29,7 +29,7 @@ export interface paths {
             cookie?: never;
         };
         /** Version, commit and schema */
-        get: operations["build"];
+        get: operations["system_build"];
         put?: never;
         post?: never;
         delete?: never;
@@ -46,10 +46,10 @@ export interface paths {
             cookie?: never;
         };
         /** API tokens, without their secrets */
-        get: operations["tokens"];
+        get: operations["access_tokens"];
         put?: never;
         /** Make an API token; its secret is in this answer only */
-        post: operations["add_token"];
+        post: operations["access_add_token"];
         delete?: never;
         options?: never;
         head?: never;
@@ -67,7 +67,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** Delete a revoked or expired API token */
-        delete: operations["delete_token"];
+        delete: operations["access_delete_token"];
         options?: never;
         head?: never;
         patch?: never;
@@ -83,7 +83,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Revoke an API token */
-        post: operations["revoke_token"];
+        post: operations["access_revoke_token"];
         delete?: never;
         options?: never;
         head?: never;
@@ -98,7 +98,7 @@ export interface paths {
             cookie?: never;
         };
         /** The audit log, newest first */
-        get: operations["list"];
+        get: operations["audit_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -115,7 +115,7 @@ export interface paths {
             cookie?: never;
         };
         /** The audit log as CSV */
-        get: operations["csv"];
+        get: operations["audit_csv"];
         put?: never;
         post?: never;
         delete?: never;
@@ -132,7 +132,7 @@ export interface paths {
             cookie?: never;
         };
         /** Kinds, lifecycles, and what a person may write for each kind */
-        get: operations["vocabulary"];
+        get: operations["cis_vocabulary"];
         put?: never;
         post?: never;
         delete?: never;
@@ -149,10 +149,10 @@ export interface paths {
             cookie?: never;
         };
         /** Items, in the order they were created */
-        get: operations["list"];
+        get: operations["cis_list"];
         put?: never;
         /** Add an item */
-        post: operations["create"];
+        post: operations["cis_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -167,14 +167,14 @@ export interface paths {
             cookie?: never;
         };
         /** One item */
-        get: operations["get_one"];
+        get: operations["cis_get_one"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         /** Change the fields a person may write */
-        patch: operations["update"];
+        patch: operations["cis_update"];
         trace?: never;
     };
     "/api/v1/cis/{id}/history": {
@@ -185,7 +185,7 @@ export interface paths {
             cookie?: never;
         };
         /** An item's audit entries, newest first */
-        get: operations["history"];
+        get: operations["cis_history"];
         put?: never;
         post?: never;
         delete?: never;
@@ -202,7 +202,7 @@ export interface paths {
             cookie?: never;
         };
         /** What each source sees of an item */
-        get: operations["observations"];
+        get: operations["sources_observations"];
         put?: never;
         post?: never;
         delete?: never;
@@ -219,7 +219,7 @@ export interface paths {
             cookie?: never;
         };
         /** The services an item is in, and those they support */
-        get: operations["services_of"];
+        get: operations["cis_services_of"];
         put?: never;
         post?: never;
         delete?: never;
@@ -236,7 +236,7 @@ export interface paths {
             cookie?: never;
         };
         /** A provider's accounts, projects or subscriptions */
-        get: operations["accounts"];
+        get: operations["cloud_accounts"];
         put?: never;
         post?: never;
         delete?: never;
@@ -253,7 +253,7 @@ export interface paths {
             cookie?: never;
         };
         /** A provider's resources as its sources see them */
-        get: operations["resources"];
+        get: operations["cloud_resources"];
         put?: never;
         post?: never;
         delete?: never;
@@ -270,7 +270,7 @@ export interface paths {
             cookie?: never;
         };
         /** Every contract */
-        get: operations["list"];
+        get: operations["contracts_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -287,14 +287,14 @@ export interface paths {
             cookie?: never;
         };
         /** One contract with what it entitles */
-        get: operations["get_one"];
+        get: operations["contracts_get_one"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         /** Record the decision, owner, notice period or note */
-        patch: operations["update"];
+        patch: operations["contracts_update"];
         trace?: never;
     };
     "/api/v1/custom-fields": {
@@ -305,10 +305,10 @@ export interface paths {
             cookie?: never;
         };
         /** Custom fields */
-        get: operations["list"];
+        get: operations["fields_list"];
         put?: never;
         /** Add a custom field */
-        post: operations["create"];
+        post: operations["fields_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -326,11 +326,11 @@ export interface paths {
         put?: never;
         post?: never;
         /** Remove a custom field and its values */
-        delete: operations["remove"];
+        delete: operations["fields_remove"];
         options?: never;
         head?: never;
         /** Change a custom field */
-        patch: operations["update"];
+        patch: operations["fields_update"];
         trace?: never;
     };
     "/api/v1/export/ledger": {
@@ -341,7 +341,7 @@ export interface paths {
             cookie?: never;
         };
         /** The whole ledger as one JSON file, without secrets */
-        get: operations["export_ledger"];
+        get: operations["system_export_ledger"];
         put?: never;
         post?: never;
         delete?: never;
@@ -358,7 +358,7 @@ export interface paths {
             cookie?: never;
         };
         /** Countries to choose from (ISO 3166-1) */
-        get: operations["countries"];
+        get: operations["places_countries"];
         put?: never;
         post?: never;
         delete?: never;
@@ -375,7 +375,7 @@ export interface paths {
             cookie?: never;
         };
         /** The states of a country (ISO 3166-2) */
-        get: operations["states"];
+        get: operations["places_states"];
         put?: never;
         post?: never;
         delete?: never;
@@ -392,7 +392,7 @@ export interface paths {
             cookie?: never;
         };
         /** Time zones to choose from (IANA) */
-        get: operations["time_zones"];
+        get: operations["places_time_zones"];
         put?: never;
         post?: never;
         delete?: never;
@@ -409,7 +409,7 @@ export interface paths {
             cookie?: never;
         };
         /** The database, the jobs and the storage */
-        get: operations["health"];
+        get: operations["system_health"];
         put?: never;
         post?: never;
         delete?: never;
@@ -426,10 +426,10 @@ export interface paths {
             cookie?: never;
         };
         /** IP addresses */
-        get: operations["addresses"];
+        get: operations["ipam_addresses"];
         put?: never;
         /** Add an address */
-        post: operations["add_address"];
+        post: operations["ipam_add_address"];
         delete?: never;
         options?: never;
         head?: never;
@@ -447,11 +447,11 @@ export interface paths {
         put?: never;
         post?: never;
         /** Remove an address */
-        delete: operations["remove_address"];
+        delete: operations["ipam_remove_address"];
         options?: never;
         head?: never;
         /** Change an address */
-        patch: operations["update_address"];
+        patch: operations["ipam_update_address"];
         trace?: never;
     };
     "/api/v1/openapi.json": {
@@ -462,7 +462,7 @@ export interface paths {
             cookie?: never;
         };
         /** This document */
-        get: operations["serve"];
+        get: operations["meta_serve"];
         put?: never;
         post?: never;
         delete?: never;
@@ -479,7 +479,7 @@ export interface paths {
             cookie?: never;
         };
         /** Every destination Census connects to */
-        get: operations["outbound"];
+        get: operations["system_outbound"];
         put?: never;
         post?: never;
         delete?: never;
@@ -496,7 +496,7 @@ export interface paths {
             cookie?: never;
         };
         /** The counts of the Overview screen */
-        get: operations["overview"];
+        get: operations["overview_overview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -513,10 +513,10 @@ export interface paths {
             cookie?: never;
         };
         /** Vendors, carriers and makers */
-        get: operations["parties"];
+        get: operations["org_parties"];
         put?: never;
         /** Add a vendor */
-        post: operations["add_party"];
+        post: operations["org_add_party"];
         delete?: never;
         options?: never;
         head?: never;
@@ -537,7 +537,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** Change a vendor */
-        patch: operations["update_party"];
+        patch: operations["org_update_party"];
         trace?: never;
     };
     "/api/v1/people": {
@@ -548,10 +548,10 @@ export interface paths {
             cookie?: never;
         };
         /** People */
-        get: operations["people"];
+        get: operations["org_people"];
         put?: never;
         /** Add a person */
-        post: operations["add_person"];
+        post: operations["org_add_person"];
         delete?: never;
         options?: never;
         head?: never;
@@ -572,7 +572,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** Change a person */
-        patch: operations["update_person"];
+        patch: operations["org_update_person"];
         trace?: never;
     };
     "/api/v1/place-aliases/{id}": {
@@ -586,7 +586,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** Remove another name */
-        delete: operations["remove_alias"];
+        delete: operations["places_remove_alias"];
         options?: never;
         head?: never;
         patch?: never;
@@ -600,10 +600,10 @@ export interface paths {
             cookie?: never;
         };
         /** The whole tree of places, flat */
-        get: operations["list"];
+        get: operations["places_list"];
         put?: never;
         /** Add a place */
-        post: operations["create"];
+        post: operations["places_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -621,11 +621,11 @@ export interface paths {
         put?: never;
         post?: never;
         /** Remove an empty place */
-        delete: operations["remove_place"];
+        delete: operations["places_remove_place"];
         options?: never;
         head?: never;
         /** Change a place */
-        patch: operations["update"];
+        patch: operations["places_update"];
         trace?: never;
     };
     "/api/v1/places/{id}/aliases": {
@@ -636,10 +636,10 @@ export interface paths {
             cookie?: never;
         };
         /** The other names of a place */
-        get: operations["aliases"];
+        get: operations["places_aliases"];
         put?: never;
         /** Add another name */
-        post: operations["add_alias"];
+        post: operations["places_add_alias"];
         delete?: never;
         options?: never;
         head?: never;
@@ -654,10 +654,10 @@ export interface paths {
             cookie?: never;
         };
         /** Prefixes */
-        get: operations["prefixes"];
+        get: operations["ipam_prefixes"];
         put?: never;
         /** Add a prefix */
-        post: operations["add_prefix"];
+        post: operations["ipam_add_prefix"];
         delete?: never;
         options?: never;
         head?: never;
@@ -675,11 +675,11 @@ export interface paths {
         put?: never;
         post?: never;
         /** Remove a prefix */
-        delete: operations["remove_prefix"];
+        delete: operations["ipam_remove_prefix"];
         options?: never;
         head?: never;
         /** Change a prefix */
-        patch: operations["update_prefix"];
+        patch: operations["ipam_update_prefix"];
         trace?: never;
     };
     "/api/v1/racks": {
@@ -690,10 +690,10 @@ export interface paths {
             cookie?: never;
         };
         /** Racks */
-        get: operations["racks"];
+        get: operations["places_racks"];
         put?: never;
         /** Add a rack */
-        post: operations["add_rack"];
+        post: operations["places_add_rack"];
         delete?: never;
         options?: never;
         head?: never;
@@ -711,7 +711,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** Remove an empty rack */
-        delete: operations["remove_rack"];
+        delete: operations["places_remove_rack"];
         options?: never;
         head?: never;
         patch?: never;
@@ -725,7 +725,7 @@ export interface paths {
             cookie?: never;
         };
         /** Contracts that end soon, or ended without being cancelled */
-        get: operations["renewals"];
+        get: operations["contracts_renewals"];
         put?: never;
         post?: never;
         delete?: never;
@@ -742,7 +742,7 @@ export interface paths {
             cookie?: never;
         };
         /** What waits for a person to decide */
-        get: operations["review_items"];
+        get: operations["overview_review_items"];
         put?: never;
         post?: never;
         delete?: never;
@@ -759,7 +759,7 @@ export interface paths {
             cookie?: never;
         };
         /** What each role may do */
-        get: operations["roles"];
+        get: operations["session_roles"];
         put?: never;
         post?: never;
         delete?: never;
@@ -776,10 +776,10 @@ export interface paths {
             cookie?: never;
         };
         /** Services of every tier */
-        get: operations["list"];
+        get: operations["services_list"];
         put?: never;
         /** Add a service */
-        post: operations["create"];
+        post: operations["services_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -800,7 +800,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** Change a service */
-        patch: operations["update"];
+        patch: operations["services_update"];
         trace?: never;
     };
     "/api/v1/services/{id}/dependencies/{other}": {
@@ -812,10 +812,10 @@ export interface paths {
         };
         get?: never;
         /** `other`, one tier down, comes to support `id` */
-        put: operations["add_dependency"];
+        put: operations["services_add_dependency"];
         post?: never;
         /** `other` no longer supports `id` */
-        delete: operations["remove_dependency"];
+        delete: operations["services_remove_dependency"];
         options?: never;
         head?: never;
         patch?: never;
@@ -829,7 +829,7 @@ export interface paths {
             cookie?: never;
         };
         /** The items a service runs on */
-        get: operations["members"];
+        get: operations["services_members"];
         put?: never;
         post?: never;
         delete?: never;
@@ -847,10 +847,10 @@ export interface paths {
         };
         get?: never;
         /** Put an item in a service */
-        put: operations["add_member"];
+        put: operations["services_add_member"];
         post?: never;
         /** Take an item out of a service */
-        delete: operations["remove_member"];
+        delete: operations["services_remove_member"];
         options?: never;
         head?: never;
         patch?: never;
@@ -864,12 +864,12 @@ export interface paths {
             cookie?: never;
         };
         /** Who is signed in, and what they may do */
-        get: operations["me"];
+        get: operations["session_me"];
         put?: never;
         /** Sign in with a local password */
-        post: operations["sign_in"];
+        post: operations["session_sign_in"];
         /** Sign out */
-        delete: operations["sign_out"];
+        delete: operations["session_sign_out"];
         options?: never;
         head?: never;
         patch?: never;
@@ -885,7 +885,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Start signing in with the identity provider */
-        post: operations["oidc_begin"];
+        post: operations["session_oidc_begin"];
         delete?: never;
         options?: never;
         head?: never;
@@ -902,7 +902,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Finish signing in with the identity provider */
-        post: operations["oidc_callback"];
+        post: operations["session_oidc_callback"];
         delete?: never;
         options?: never;
         head?: never;
@@ -917,7 +917,7 @@ export interface paths {
             cookie?: never;
         };
         /** The ways to sign in */
-        get: operations["options"];
+        get: operations["session_options"];
         put?: never;
         post?: never;
         delete?: never;
@@ -935,7 +935,7 @@ export interface paths {
         };
         get?: never;
         /** Change your own password */
-        put: operations["change_password"];
+        put: operations["session_change_password"];
         post?: never;
         delete?: never;
         options?: never;
@@ -957,7 +957,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** Change your own display preferences */
-        patch: operations["set_preferences"];
+        patch: operations["session_set_preferences"];
         trace?: never;
     };
     "/api/v1/settings/authentication": {
@@ -968,9 +968,9 @@ export interface paths {
             cookie?: never;
         };
         /** Sign-in settings, without the client secret */
-        get: operations["get_auth"];
+        get: operations["system_get_auth"];
         /** Change the sign-in settings */
-        put: operations["put_auth"];
+        put: operations["system_put_auth"];
         post?: never;
         delete?: never;
         options?: never;
@@ -986,9 +986,9 @@ export interface paths {
             cookie?: never;
         };
         /** Intake defaults */
-        get: operations["get_intake"];
+        get: operations["system_get_intake"];
         /** Change the intake defaults */
-        put: operations["put_intake"];
+        put: operations["system_put_intake"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1004,9 +1004,9 @@ export interface paths {
             cookie?: never;
         };
         /** Outbound settings, without the proxy password */
-        get: operations["get_outbound"];
+        get: operations["system_get_outbound"];
         /** Change the outbound settings */
-        put: operations["put_outbound"];
+        put: operations["system_put_outbound"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1022,10 +1022,10 @@ export interface paths {
             cookie?: never;
         };
         /** Sources and their last run */
-        get: operations["list"];
+        get: operations["sources_list"];
         put?: never;
         /** Add a pull source */
-        post: operations["create"];
+        post: operations["sources_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1046,7 +1046,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** Change a source */
-        patch: operations["update"];
+        patch: operations["sources_update"];
         trace?: never;
     };
     "/api/v1/sources/{id}/runs": {
@@ -1057,10 +1057,10 @@ export interface paths {
             cookie?: never;
         };
         /** A source's latest runs */
-        get: operations["runs"];
+        get: operations["sources_runs"];
         put?: never;
         /** Read a source now */
-        post: operations["run_now"];
+        post: operations["sources_run_now"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1075,10 +1075,10 @@ export interface paths {
             cookie?: never;
         };
         /** The running version and the releases it can move to */
-        get: operations["upgrade"];
+        get: operations["upgrade_upgrade"];
         put?: never;
         /** Move to a planned release */
-        post: operations["apply"];
+        post: operations["upgrade_apply"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1095,7 +1095,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Ask the registry for releases */
-        post: operations["check"];
+        post: operations["upgrade_check"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1112,7 +1112,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Work out what a move would change */
-        post: operations["plan"];
+        post: operations["upgrade_plan"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1128,7 +1128,7 @@ export interface paths {
         };
         get?: never;
         /** Change the upgrade settings */
-        put: operations["put_settings"];
+        put: operations["upgrade_put_settings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1144,10 +1144,10 @@ export interface paths {
             cookie?: never;
         };
         /** Teams */
-        get: operations["teams"];
+        get: operations["org_teams"];
         put?: never;
         /** Add a team */
-        post: operations["add_team"];
+        post: operations["org_add_team"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1168,7 +1168,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** Rename a team */
-        patch: operations["rename_team"];
+        patch: operations["org_rename_team"];
         trace?: never;
     };
     "/api/v1/teams/{id}/members/{person_id}": {
@@ -1180,10 +1180,10 @@ export interface paths {
         };
         get?: never;
         /** Put a person in a team */
-        put: operations["add_team_member"];
+        put: operations["org_add_team_member"];
         post?: never;
         /** Take a person out of a team */
-        delete: operations["remove_team_member"];
+        delete: operations["org_remove_team_member"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1197,10 +1197,10 @@ export interface paths {
             cookie?: never;
         };
         /** Users */
-        get: operations["users"];
+        get: operations["access_users"];
         put?: never;
         /** Add a user */
-        post: operations["add_user"];
+        post: operations["access_add_user"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1221,7 +1221,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** Change a user */
-        patch: operations["update_user"];
+        patch: operations["access_update_user"];
         trace?: never;
     };
     "/healthz": {
@@ -1232,7 +1232,7 @@ export interface paths {
             cookie?: never;
         };
         /** Liveness */
-        get: operations["healthz"];
+        get: operations["meta_healthz"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1249,7 +1249,7 @@ export interface paths {
             cookie?: never;
         };
         /** Readiness */
-        get: operations["readyz"];
+        get: operations["meta_readyz"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2259,7 +2259,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    about: {
+    about_about: {
         parameters: {
             query?: never;
             header?: never;
@@ -2288,7 +2288,7 @@ export interface operations {
             };
         };
     };
-    build: {
+    system_build: {
         parameters: {
             query?: never;
             header?: never;
@@ -2317,7 +2317,7 @@ export interface operations {
             };
         };
     };
-    tokens: {
+    access_tokens: {
         parameters: {
             query?: never;
             header?: never;
@@ -2346,7 +2346,7 @@ export interface operations {
             };
         };
     };
-    add_token: {
+    access_add_token: {
         parameters: {
             query?: never;
             header?: never;
@@ -2379,7 +2379,7 @@ export interface operations {
             };
         };
     };
-    delete_token: {
+    access_delete_token: {
         parameters: {
             query?: never;
             header?: never;
@@ -2408,7 +2408,7 @@ export interface operations {
             };
         };
     };
-    revoke_token: {
+    access_revoke_token: {
         parameters: {
             query?: never;
             header?: never;
@@ -2439,7 +2439,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    audit_list: {
         parameters: {
             query?: {
                 /** @description Words in who, what, or the row's name. */
@@ -2476,7 +2476,7 @@ export interface operations {
             };
         };
     };
-    csv: {
+    audit_csv: {
         parameters: {
             query?: {
                 /** @description Words in who, what, or the row's name. */
@@ -2513,7 +2513,7 @@ export interface operations {
             };
         };
     };
-    vocabulary: {
+    cis_vocabulary: {
         parameters: {
             query?: never;
             header?: never;
@@ -2542,7 +2542,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    cis_list: {
         parameters: {
             query?: {
                 kind?: string;
@@ -2579,7 +2579,7 @@ export interface operations {
             };
         };
     };
-    create: {
+    cis_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -2612,7 +2612,7 @@ export interface operations {
             };
         };
     };
-    get_one: {
+    cis_get_one: {
         parameters: {
             query?: never;
             header?: never;
@@ -2643,7 +2643,7 @@ export interface operations {
             };
         };
     };
-    update: {
+    cis_update: {
         parameters: {
             query?: never;
             header?: never;
@@ -2678,7 +2678,7 @@ export interface operations {
             };
         };
     };
-    history: {
+    cis_history: {
         parameters: {
             query?: never;
             header?: never;
@@ -2709,7 +2709,7 @@ export interface operations {
             };
         };
     };
-    observations: {
+    sources_observations: {
         parameters: {
             query?: never;
             header?: never;
@@ -2740,7 +2740,7 @@ export interface operations {
             };
         };
     };
-    services_of: {
+    cis_services_of: {
         parameters: {
             query?: never;
             header?: never;
@@ -2771,7 +2771,7 @@ export interface operations {
             };
         };
     };
-    accounts: {
+    cloud_accounts: {
         parameters: {
             query?: never;
             header?: never;
@@ -2802,7 +2802,7 @@ export interface operations {
             };
         };
     };
-    resources: {
+    cloud_resources: {
         parameters: {
             query?: never;
             header?: never;
@@ -2833,7 +2833,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    contracts_list: {
         parameters: {
             query?: never;
             header?: never;
@@ -2862,7 +2862,7 @@ export interface operations {
             };
         };
     };
-    get_one: {
+    contracts_get_one: {
         parameters: {
             query?: never;
             header?: never;
@@ -2893,7 +2893,7 @@ export interface operations {
             };
         };
     };
-    update: {
+    contracts_update: {
         parameters: {
             query?: never;
             header?: never;
@@ -2928,7 +2928,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    fields_list: {
         parameters: {
             query?: never;
             header?: never;
@@ -2957,7 +2957,7 @@ export interface operations {
             };
         };
     };
-    create: {
+    fields_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -2990,7 +2990,7 @@ export interface operations {
             };
         };
     };
-    remove: {
+    fields_remove: {
         parameters: {
             query?: never;
             header?: never;
@@ -3019,7 +3019,7 @@ export interface operations {
             };
         };
     };
-    update: {
+    fields_update: {
         parameters: {
             query?: never;
             header?: never;
@@ -3054,7 +3054,7 @@ export interface operations {
             };
         };
     };
-    export_ledger: {
+    system_export_ledger: {
         parameters: {
             query?: never;
             header?: never;
@@ -3083,7 +3083,7 @@ export interface operations {
             };
         };
     };
-    countries: {
+    places_countries: {
         parameters: {
             query?: never;
             header?: never;
@@ -3112,7 +3112,7 @@ export interface operations {
             };
         };
     };
-    states: {
+    places_states: {
         parameters: {
             query?: never;
             header?: never;
@@ -3143,7 +3143,7 @@ export interface operations {
             };
         };
     };
-    time_zones: {
+    places_time_zones: {
         parameters: {
             query?: never;
             header?: never;
@@ -3172,7 +3172,7 @@ export interface operations {
             };
         };
     };
-    health: {
+    system_health: {
         parameters: {
             query?: never;
             header?: never;
@@ -3201,7 +3201,7 @@ export interface operations {
             };
         };
     };
-    addresses: {
+    ipam_addresses: {
         parameters: {
             query?: {
                 within?: string;
@@ -3236,7 +3236,7 @@ export interface operations {
             };
         };
     };
-    add_address: {
+    ipam_add_address: {
         parameters: {
             query?: never;
             header?: never;
@@ -3269,7 +3269,7 @@ export interface operations {
             };
         };
     };
-    remove_address: {
+    ipam_remove_address: {
         parameters: {
             query?: never;
             header?: never;
@@ -3298,7 +3298,7 @@ export interface operations {
             };
         };
     };
-    update_address: {
+    ipam_update_address: {
         parameters: {
             query?: never;
             header?: never;
@@ -3333,7 +3333,7 @@ export interface operations {
             };
         };
     };
-    serve: {
+    meta_serve: {
         parameters: {
             query?: never;
             header?: never;
@@ -3353,7 +3353,7 @@ export interface operations {
             };
         };
     };
-    outbound: {
+    system_outbound: {
         parameters: {
             query?: never;
             header?: never;
@@ -3382,7 +3382,7 @@ export interface operations {
             };
         };
     };
-    overview: {
+    overview_overview: {
         parameters: {
             query?: never;
             header?: never;
@@ -3411,7 +3411,7 @@ export interface operations {
             };
         };
     };
-    parties: {
+    org_parties: {
         parameters: {
             query?: never;
             header?: never;
@@ -3440,7 +3440,7 @@ export interface operations {
             };
         };
     };
-    add_party: {
+    org_add_party: {
         parameters: {
             query?: never;
             header?: never;
@@ -3473,7 +3473,7 @@ export interface operations {
             };
         };
     };
-    update_party: {
+    org_update_party: {
         parameters: {
             query?: never;
             header?: never;
@@ -3508,7 +3508,7 @@ export interface operations {
             };
         };
     };
-    people: {
+    org_people: {
         parameters: {
             query?: never;
             header?: never;
@@ -3537,7 +3537,7 @@ export interface operations {
             };
         };
     };
-    add_person: {
+    org_add_person: {
         parameters: {
             query?: never;
             header?: never;
@@ -3570,7 +3570,7 @@ export interface operations {
             };
         };
     };
-    update_person: {
+    org_update_person: {
         parameters: {
             query?: never;
             header?: never;
@@ -3605,7 +3605,7 @@ export interface operations {
             };
         };
     };
-    remove_alias: {
+    places_remove_alias: {
         parameters: {
             query?: never;
             header?: never;
@@ -3634,7 +3634,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    places_list: {
         parameters: {
             query?: never;
             header?: never;
@@ -3663,7 +3663,7 @@ export interface operations {
             };
         };
     };
-    create: {
+    places_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -3696,7 +3696,7 @@ export interface operations {
             };
         };
     };
-    remove_place: {
+    places_remove_place: {
         parameters: {
             query?: never;
             header?: never;
@@ -3725,7 +3725,7 @@ export interface operations {
             };
         };
     };
-    update: {
+    places_update: {
         parameters: {
             query?: never;
             header?: never;
@@ -3760,7 +3760,7 @@ export interface operations {
             };
         };
     };
-    aliases: {
+    places_aliases: {
         parameters: {
             query?: never;
             header?: never;
@@ -3791,7 +3791,7 @@ export interface operations {
             };
         };
     };
-    add_alias: {
+    places_add_alias: {
         parameters: {
             query?: never;
             header?: never;
@@ -3826,7 +3826,7 @@ export interface operations {
             };
         };
     };
-    prefixes: {
+    ipam_prefixes: {
         parameters: {
             query?: {
                 status?: string;
@@ -3857,7 +3857,7 @@ export interface operations {
             };
         };
     };
-    add_prefix: {
+    ipam_add_prefix: {
         parameters: {
             query?: never;
             header?: never;
@@ -3890,7 +3890,7 @@ export interface operations {
             };
         };
     };
-    remove_prefix: {
+    ipam_remove_prefix: {
         parameters: {
             query?: never;
             header?: never;
@@ -3919,7 +3919,7 @@ export interface operations {
             };
         };
     };
-    update_prefix: {
+    ipam_update_prefix: {
         parameters: {
             query?: never;
             header?: never;
@@ -3954,7 +3954,7 @@ export interface operations {
             };
         };
     };
-    racks: {
+    places_racks: {
         parameters: {
             query?: never;
             header?: never;
@@ -3983,7 +3983,7 @@ export interface operations {
             };
         };
     };
-    add_rack: {
+    places_add_rack: {
         parameters: {
             query?: never;
             header?: never;
@@ -4016,7 +4016,7 @@ export interface operations {
             };
         };
     };
-    remove_rack: {
+    places_remove_rack: {
         parameters: {
             query?: never;
             header?: never;
@@ -4045,7 +4045,7 @@ export interface operations {
             };
         };
     };
-    renewals: {
+    contracts_renewals: {
         parameters: {
             query?: {
                 months?: number;
@@ -4076,7 +4076,7 @@ export interface operations {
             };
         };
     };
-    review_items: {
+    overview_review_items: {
         parameters: {
             query?: {
                 status?: string;
@@ -4107,7 +4107,7 @@ export interface operations {
             };
         };
     };
-    roles: {
+    session_roles: {
         parameters: {
             query?: never;
             header?: never;
@@ -4136,7 +4136,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    services_list: {
         parameters: {
             query?: never;
             header?: never;
@@ -4165,7 +4165,7 @@ export interface operations {
             };
         };
     };
-    create: {
+    services_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -4198,7 +4198,7 @@ export interface operations {
             };
         };
     };
-    update: {
+    services_update: {
         parameters: {
             query?: never;
             header?: never;
@@ -4233,7 +4233,7 @@ export interface operations {
             };
         };
     };
-    add_dependency: {
+    services_add_dependency: {
         parameters: {
             query?: never;
             header?: never;
@@ -4263,7 +4263,7 @@ export interface operations {
             };
         };
     };
-    remove_dependency: {
+    services_remove_dependency: {
         parameters: {
             query?: never;
             header?: never;
@@ -4293,7 +4293,7 @@ export interface operations {
             };
         };
     };
-    members: {
+    services_members: {
         parameters: {
             query?: never;
             header?: never;
@@ -4324,7 +4324,7 @@ export interface operations {
             };
         };
     };
-    add_member: {
+    services_add_member: {
         parameters: {
             query?: never;
             header?: never;
@@ -4354,7 +4354,7 @@ export interface operations {
             };
         };
     };
-    remove_member: {
+    services_remove_member: {
         parameters: {
             query?: never;
             header?: never;
@@ -4384,7 +4384,7 @@ export interface operations {
             };
         };
     };
-    me: {
+    session_me: {
         parameters: {
             query?: never;
             header?: never;
@@ -4413,7 +4413,7 @@ export interface operations {
             };
         };
     };
-    sign_in: {
+    session_sign_in: {
         parameters: {
             query?: never;
             header?: never;
@@ -4446,7 +4446,7 @@ export interface operations {
             };
         };
     };
-    sign_out: {
+    session_sign_out: {
         parameters: {
             query?: never;
             header?: never;
@@ -4473,7 +4473,7 @@ export interface operations {
             };
         };
     };
-    oidc_begin: {
+    session_oidc_begin: {
         parameters: {
             query?: never;
             header?: never;
@@ -4502,7 +4502,7 @@ export interface operations {
             };
         };
     };
-    oidc_callback: {
+    session_oidc_callback: {
         parameters: {
             query?: never;
             header?: never;
@@ -4535,7 +4535,7 @@ export interface operations {
             };
         };
     };
-    options: {
+    session_options: {
         parameters: {
             query?: never;
             header?: never;
@@ -4564,7 +4564,7 @@ export interface operations {
             };
         };
     };
-    change_password: {
+    session_change_password: {
         parameters: {
             query?: never;
             header?: never;
@@ -4595,7 +4595,7 @@ export interface operations {
             };
         };
     };
-    set_preferences: {
+    session_set_preferences: {
         parameters: {
             query?: never;
             header?: never;
@@ -4628,7 +4628,7 @@ export interface operations {
             };
         };
     };
-    get_auth: {
+    system_get_auth: {
         parameters: {
             query?: never;
             header?: never;
@@ -4657,7 +4657,7 @@ export interface operations {
             };
         };
     };
-    put_auth: {
+    system_put_auth: {
         parameters: {
             query?: never;
             header?: never;
@@ -4690,7 +4690,7 @@ export interface operations {
             };
         };
     };
-    get_intake: {
+    system_get_intake: {
         parameters: {
             query?: never;
             header?: never;
@@ -4719,7 +4719,7 @@ export interface operations {
             };
         };
     };
-    put_intake: {
+    system_put_intake: {
         parameters: {
             query?: never;
             header?: never;
@@ -4752,7 +4752,7 @@ export interface operations {
             };
         };
     };
-    get_outbound: {
+    system_get_outbound: {
         parameters: {
             query?: never;
             header?: never;
@@ -4781,7 +4781,7 @@ export interface operations {
             };
         };
     };
-    put_outbound: {
+    system_put_outbound: {
         parameters: {
             query?: never;
             header?: never;
@@ -4814,7 +4814,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    sources_list: {
         parameters: {
             query?: never;
             header?: never;
@@ -4843,7 +4843,7 @@ export interface operations {
             };
         };
     };
-    create: {
+    sources_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -4876,7 +4876,7 @@ export interface operations {
             };
         };
     };
-    update: {
+    sources_update: {
         parameters: {
             query?: never;
             header?: never;
@@ -4911,7 +4911,7 @@ export interface operations {
             };
         };
     };
-    runs: {
+    sources_runs: {
         parameters: {
             query?: never;
             header?: never;
@@ -4942,7 +4942,7 @@ export interface operations {
             };
         };
     };
-    run_now: {
+    sources_run_now: {
         parameters: {
             query?: never;
             header?: never;
@@ -4973,7 +4973,7 @@ export interface operations {
             };
         };
     };
-    upgrade: {
+    upgrade_upgrade: {
         parameters: {
             query?: never;
             header?: never;
@@ -5002,7 +5002,7 @@ export interface operations {
             };
         };
     };
-    apply: {
+    upgrade_apply: {
         parameters: {
             query?: never;
             header?: never;
@@ -5035,7 +5035,7 @@ export interface operations {
             };
         };
     };
-    check: {
+    upgrade_check: {
         parameters: {
             query?: never;
             header?: never;
@@ -5064,7 +5064,7 @@ export interface operations {
             };
         };
     };
-    plan: {
+    upgrade_plan: {
         parameters: {
             query?: never;
             header?: never;
@@ -5097,7 +5097,7 @@ export interface operations {
             };
         };
     };
-    put_settings: {
+    upgrade_put_settings: {
         parameters: {
             query?: never;
             header?: never;
@@ -5130,7 +5130,7 @@ export interface operations {
             };
         };
     };
-    teams: {
+    org_teams: {
         parameters: {
             query?: never;
             header?: never;
@@ -5159,7 +5159,7 @@ export interface operations {
             };
         };
     };
-    add_team: {
+    org_add_team: {
         parameters: {
             query?: never;
             header?: never;
@@ -5192,7 +5192,7 @@ export interface operations {
             };
         };
     };
-    rename_team: {
+    org_rename_team: {
         parameters: {
             query?: never;
             header?: never;
@@ -5227,7 +5227,7 @@ export interface operations {
             };
         };
     };
-    add_team_member: {
+    org_add_team_member: {
         parameters: {
             query?: never;
             header?: never;
@@ -5257,7 +5257,7 @@ export interface operations {
             };
         };
     };
-    remove_team_member: {
+    org_remove_team_member: {
         parameters: {
             query?: never;
             header?: never;
@@ -5287,7 +5287,7 @@ export interface operations {
             };
         };
     };
-    users: {
+    access_users: {
         parameters: {
             query?: never;
             header?: never;
@@ -5316,7 +5316,7 @@ export interface operations {
             };
         };
     };
-    add_user: {
+    access_add_user: {
         parameters: {
             query?: never;
             header?: never;
@@ -5349,7 +5349,7 @@ export interface operations {
             };
         };
     };
-    update_user: {
+    access_update_user: {
         parameters: {
             query?: never;
             header?: never;
@@ -5384,7 +5384,7 @@ export interface operations {
             };
         };
     };
-    healthz: {
+    meta_healthz: {
         parameters: {
             query?: never;
             header?: never;
@@ -5402,7 +5402,7 @@ export interface operations {
             };
         };
     };
-    readyz: {
+    meta_readyz: {
         parameters: {
             query?: never;
             header?: never;
