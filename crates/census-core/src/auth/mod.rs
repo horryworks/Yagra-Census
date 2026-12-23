@@ -10,7 +10,8 @@
 pub(crate) mod oidc;
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::hash::Hash;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use argon2::password_hash::{rand_core::OsRng, PasswordHash, SaltString};
@@ -19,6 +20,7 @@ use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use uuid::Uuid;
 
 /// A role. The order is "how much it can do" for picking the strongest of several IdP groups:
@@ -217,6 +219,8 @@ pub(crate) fn current_actor() -> (String, &'static str) {
 
 // --- Passwords ---
 
+/// The longest name a local account can have.
+pub(crate) const USERNAME_MAX_CHARS: usize = 64;
 pub(crate) const PASSWORD_MIN_CHARS: usize = 12;
 pub(crate) const PASSWORD_MAX_CHARS: usize = 256;
 
@@ -231,7 +235,7 @@ pub(crate) fn hash_password(password: &str) -> anyhow::Result<String> {
 /// Whether `password` matches `phc`. `None` (an unknown user, or one with no local password)
 /// still runs a full Argon2 check against a fixed hash, so the answer takes the same time.
 pub(crate) fn verify_password(password: &str, phc: Option<&str>) -> bool {
-    static DUMMY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    static DUMMY: OnceLock<String> = OnceLock::new();
     let dummy = DUMMY.get_or_init(|| hash_password("census-timing-equaliser").unwrap_or_default());
     let (hash, real) = match phc {
         Some(h) => (h, true),
@@ -245,6 +249,88 @@ pub(crate) fn verify_password(password: &str, phc: Option<&str>) -> bool {
         })
         .unwrap_or(false);
     ok && real
+}
+
+/// How many passwords are checked at once: half the processors, 4 at most. One check takes a
+/// processor for its whole time and 19 MB, so without a limit a stream of sign-ins would leave
+/// nothing for the rest of the API (ADR-030).
+fn check_slots() -> &'static Arc<Semaphore> {
+    static SLOTS: OnceLock<Arc<Semaphore>> = OnceLock::new();
+    SLOTS.get_or_init(|| {
+        let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+        Arc::new(Semaphore::new((cpus / 2).clamp(1, 4)))
+    })
+}
+
+/// How long a sign-in waits for its turn to be checked.
+const CHECK_WAIT: Duration = Duration::from_secs(10);
+
+/// One password check's turn, held from before the attempt is counted: a request that gave up
+/// waiting has guessed nothing, and must not count as a failure.
+pub(crate) struct CheckTurn {
+    _permit: OwnedSemaphorePermit,
+    _place: Place,
+}
+
+/// How many checks one address may have waiting or running, whatever names it gives: so that one
+/// machine cannot fill the queue for everyone else.
+const MAX_PLACES: usize = 16;
+
+fn places() -> &'static Mutex<HashMap<String, usize>> {
+    static PLACES: OnceLock<Mutex<HashMap<String, usize>>> = OnceLock::new();
+    PLACES.get_or_init(Mutex::default)
+}
+
+/// A client's place in the queue, given back when dropped.
+struct Place(String);
+
+impl Place {
+    fn take(client: &str) -> Option<Self> {
+        let key = crate::net::client_key(client);
+        let mut map = places().lock().expect("sign-in queue mutex");
+        let n = map.entry(key.clone()).or_insert(0);
+        if *n >= MAX_PLACES {
+            return None;
+        }
+        *n += 1;
+        Some(Self(key))
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let mut map = places().lock().expect("sign-in queue mutex");
+        if let Some(n) = map.get_mut(&self.0) {
+            *n -= 1;
+            if *n == 0 {
+                map.remove(&self.0);
+            }
+        }
+    }
+}
+
+/// Waits for a turn; `None` when every one stays taken, or `client` is waiting for enough already.
+pub(crate) async fn check_turn(client: &str) -> Option<CheckTurn> {
+    let place = Place::take(client)?;
+    let permit = check_slots().clone().acquire_owned();
+    let permit = tokio::time::timeout(CHECK_WAIT, permit).await.ok()?.ok()?;
+    Some(CheckTurn {
+        _permit: permit,
+        _place: place,
+    })
+}
+
+impl CheckTurn {
+    /// [`verify_password`] off the async threads. The turn ends when the check does, even if the
+    /// caller has gone away.
+    pub(crate) async fn verify(self, password: String, phc: Option<String>) -> bool {
+        tokio::task::spawn_blocking(move || {
+            let _turn = self;
+            verify_password(&password, phc.as_deref())
+        })
+        .await
+        .unwrap_or(false)
+    }
 }
 
 // --- Tokens ---
@@ -310,6 +396,21 @@ const NAME_CEILING: u32 = 50;
 const NAME_WINDOW: Duration = Duration::from_secs(60 * 60);
 /// How long a good sign-in exempts its address from the name's ceiling.
 const KNOWN_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// The most entries each count keeps. Anyone can add one without signing in, so there has to be
+/// an end to it (ADR-030).
+const MAX_ENTRIES: usize = 10_000;
+
+/// Makes room for one more entry in a full map: a tenth goes at once, the lowest `rank` first.
+fn make_room<K: Clone + Eq + Hash, V, R: Ord>(map: &mut HashMap<K, V>, rank: impl Fn(&V) -> R) {
+    if map.len() < MAX_ENTRIES {
+        return;
+    }
+    let mut all: Vec<(R, K)> = map.iter().map(|(k, v)| (rank(v), k.clone())).collect();
+    all.sort_by(|a, b| a.0.cmp(&b.0));
+    for (_, k) in all.into_iter().take(MAX_ENTRIES / 10) {
+        map.remove(&k);
+    }
+}
 
 struct Failures {
     count: u32,
@@ -332,6 +433,22 @@ struct Counts {
     known: HashMap<(String, String), Instant>,
 }
 
+impl Counts {
+    fn wait(&self, pair: &(String, String), now: Instant) -> Option<u64> {
+        let left =
+            |until: Instant| (until > now).then(|| until.duration_since(now).as_secs().max(1));
+        let locked = self.pairs.get(pair).and_then(|f| f.locked_until);
+        if let Some(secs) = locked.and_then(left) {
+            return Some(secs);
+        }
+        let w = self.names.get(&pair.0)?;
+        if w.count < NAME_CEILING || self.known.contains_key(pair) {
+            return None;
+        }
+        left(w.started + NAME_WINDOW)
+    }
+}
+
 /// Slows down guessing a name's password. Names that do not exist are tracked the same way,
 /// so the throttle says nothing about which names do.
 #[derive(Default)]
@@ -342,6 +459,13 @@ pub(crate) struct Throttle {
 impl Throttle {
     fn key(name: &str) -> String {
         name.trim().to_lowercase()
+    }
+
+    /// The seconds `name` from `client` has to wait now, without counting an attempt: what is
+    /// going to be refused anyway takes no place in the queue.
+    pub(crate) fn waiting(&self, name: &str, client: &str, now: Instant) -> Option<u64> {
+        let c = self.inner.lock().expect("throttle mutex");
+        c.wait(&(Self::key(name), client.to_owned()), now)
     }
 
     /// Reserves one sign-in attempt for `name` from `client`: `Err(seconds)` while it has to
@@ -355,18 +479,18 @@ impl Throttle {
         c.names
             .retain(|_, w| now.duration_since(w.started) < NAME_WINDOW);
         c.known.retain(|_, at| now.duration_since(*at) < KNOWN_FOR);
-        let name = Self::key(name);
-        let pair = (name.clone(), client.to_owned());
-        if let Some(until) = c.pairs.get(&pair).and_then(|f| f.locked_until) {
-            if until > now {
-                return Err((until - now).as_secs().max(1));
-            }
+        let pair = (Self::key(name), client.to_owned());
+        if let Some(secs) = c.wait(&pair, now) {
+            return Err(secs);
         }
-        let known = c.known.contains_key(&pair);
-        if let Some(w) = c.names.get(&name).filter(|_| !known) {
-            if w.count >= NAME_CEILING {
-                return Err((w.started + NAME_WINDOW - now).as_secs().max(1));
-            }
+        let name = pair.0.clone();
+        // The fewest failures go first: a flood of made-up names has one each, and must not push
+        // out the name someone is really guessing at.
+        if !c.names.contains_key(&name) {
+            make_room(&mut c.names, |w| (w.count, w.started));
+        }
+        if !c.pairs.contains_key(&pair) {
+            make_room(&mut c.pairs, |f| (f.count, f.last));
         }
         c.names
             .entry(name)
@@ -397,6 +521,9 @@ impl Throttle {
         let name = Self::key(name);
         let pair = (name.clone(), client.to_owned());
         c.pairs.remove(&pair);
+        if !c.known.contains_key(&pair) {
+            make_room(&mut c.known, |at| *at);
+        }
         c.known.insert(pair, Instant::now());
         if let Some(w) = c.names.get_mut(&name) {
             w.count = w.count.saturating_sub(1);
@@ -555,6 +682,59 @@ mod tests {
         assert!(t.attempt("admin", "desk", later).is_ok());
         t.succeeded("admin", "desk");
         assert_eq!(t.inner.lock().unwrap().names["admin"].count, 0);
+    }
+
+    #[test]
+    fn one_address_cannot_fill_the_queue_for_the_others() {
+        let mine: Vec<_> = (0..MAX_PLACES + 5)
+            .filter_map(|_| Place::take("192.0.2.66"))
+            .collect();
+        assert_eq!(mine.len(), MAX_PLACES);
+        assert!(Place::take("192.0.2.7").is_some());
+        drop(mine);
+        assert!(Place::take("192.0.2.66").is_some());
+    }
+
+    #[test]
+    fn asking_how_long_to_wait_counts_nothing() {
+        let t = Throttle::default();
+        let now = Instant::now();
+        for _ in 0..20 {
+            assert_eq!(t.waiting("admin", "a", now), None);
+        }
+        for _ in 0..6 {
+            t.attempt("admin", "a", now).unwrap();
+        }
+        assert_eq!(t.waiting("ADMIN", "a", now), Some(2));
+        assert_eq!(t.waiting("admin", "b", now), None);
+    }
+
+    #[test]
+    fn a_flood_of_names_is_bounded_and_does_not_free_the_one_being_guessed() {
+        let t = Throttle::default();
+        let now = Instant::now();
+        for _ in 0..7 {
+            let _ = t.attempt("admin", "a", now);
+        }
+        for i in 0..MAX_ENTRIES + 50 {
+            let _ = t.attempt(&format!("n{i}"), "a", now);
+        }
+        {
+            let c = t.inner.lock().unwrap();
+            assert!(c.names.len() <= MAX_ENTRIES && c.pairs.len() <= MAX_ENTRIES);
+        }
+        assert!(t.attempt("admin", "a", now).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_check_in_its_turn_gives_the_same_verdict() {
+        let phc = hash_password("a long password").unwrap();
+        for (given, ok) in [("a long password", true), ("another one", false)] {
+            let turn = check_turn("t").await.unwrap();
+            assert_eq!(turn.verify(given.into(), Some(phc.clone())).await, ok);
+        }
+        let turn = check_turn("t").await.unwrap();
+        assert!(!turn.verify("a long password".into(), None).await);
     }
 
     #[test]

@@ -53,7 +53,9 @@ async fn main() -> anyhow::Result<()> {
     let upgrade = std::sync::Arc::new(upgrade::Host::from_env());
     tokio::spawn(upgrade::schedule(pool.clone(), upgrade.clone()));
     tokio::spawn(upgrade_run::record_results(pool.clone(), upgrade.clone()));
-    let state = api::AppState::new(pool).with_upgrade(upgrade);
+    let state = api::AppState::new(pool)
+        .with_upgrade(upgrade)
+        .with_trusted_proxies(cfg.trusted_proxies);
     let mut app = api::router(state.clone());
     if cfg.enable_mcp {
         app = app.merge(mcp::router(state, cfg.mcp_allowed_hosts));

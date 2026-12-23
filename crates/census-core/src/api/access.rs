@@ -96,11 +96,11 @@ fn role_of(s: &str, field: &'static str) -> Result<Role, ApiError> {
     Role::parse(s).ok_or_else(|| ApiError::invalid_field("invalid_value", field))
 }
 
-/// A sign-in name: 1–64 of letters, digits and `. _ - @`.
+/// A sign-in name: 1 to `USERNAME_MAX_CHARS` of letters, digits and `. _ - @`.
 fn clean_username(s: &str) -> Result<String, ApiError> {
     let s = s.trim();
     let ok = !s.is_empty()
-        && s.chars().count() <= 64
+        && s.chars().count() <= auth::USERNAME_MAX_CHARS
         && s.chars()
             .all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '@'));
     if ok {

@@ -16,7 +16,8 @@ docker compose -f docker-compose.deploy.yml up -d
 ```
 
 The WebUI is on http://localhost:8280. Census has no HTTPS yet: to reach it from a network, put a
-reverse proxy with a certificate in front rather than opening the port (`CENSUS_WEB_BIND`). Keep your own
+reverse proxy with a certificate in front rather than opening the port (`CENSUS_WEB_BIND`), and name the
+proxy in `CENSUS_TRUSTED_PROXIES` so that one person's failed sign-ins do not hold up the others. Keep your own
 changes in `.env` and `docker-compose.local.yml`; `docker-compose.deploy.yml` belongs to the release.
 
 ## AI clients (MCP) and the API

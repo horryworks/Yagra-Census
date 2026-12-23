@@ -15,7 +15,9 @@ ARG BUILD_PROFILE=dev
 RUN echo "${SOURCE_REF}" > /etc/census-source-ref \
  && echo "${BUILD_PROFILE}" > /etc/census-build-profile
 COPY . .
-RUN --mount=type=cache,target=/app/target \
+# The id keeps this apart from Yagra's cache of the same path: sharing one made each build wait for the
+# other.
+RUN --mount=type=cache,id=census-target,target=/app/target \
     --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     cargo build --release --locked --bin census-core \

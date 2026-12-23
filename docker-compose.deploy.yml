@@ -55,6 +55,9 @@ services:
       # comma-separated; empty is any.
       CENSUS_ENABLE_MCP: ${CENSUS_ENABLE_MCP:-true}
       CENSUS_MCP_ALLOWED_HOSTS: ${CENSUS_MCP_ALLOWED_HOSTS:-}
+      # The reverse proxies in front of Census, so that sign-in limits count each client by its
+      # own address (ADR-030). Empty: there is none.
+      CENSUS_TRUSTED_PROXIES: ${CENSUS_TRUSTED_PROXIES:-}
       # Settings › Upgrade (ADR-025). The registry and its token are the host's to set: nothing in
       # the WebUI or the API can change them.
       CENSUS_UPGRADE_DIR: /data/upgrade

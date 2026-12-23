@@ -29,6 +29,7 @@ use super::error::ErrorBody;
 use super::ledger::{audit_as, body_object, typed};
 use super::{ApiError, AppState};
 use crate::auth::{self, Caller, Privilege, Role};
+use crate::net::TrustedProxies;
 use crate::settings::{self, AuthSettings};
 
 /// This domain's part of the OpenAPI document (`super::openapi`).
@@ -149,13 +150,65 @@ struct LocalUser {
     password_hash: Option<String>,
 }
 
-/// Where a sign-in came from, for the throttle. The WebUI's nginx sets `X-Real-IP` to the
+/// The answer when every password check is taken: try again in a few seconds.
+const BUSY: ApiError = ApiError::TooMany(5);
+
+/// Where a sign-in came from, for the throttle (ADR-030): the address nginx was reached from, and
+/// behind a reverse proxy the host has named (`CENSUS_TRUSTED_PROXIES`), the one that proxy gives.
+fn client_address(
+    headers: &HeaderMap,
+    peer: Option<ConnectInfo<SocketAddr>>,
+    proxies: &TrustedProxies,
+) -> String {
+    let Some(reached_from) = reached_from(headers, peer) else {
+        return "unknown".to_owned();
+    };
+    // Each proxy adds the address it was reached from on the right, nginx last. Only what a named
+    // proxy added is believed: everything further left may be the client's own invention.
+    let hops: Vec<&str> = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .map(str::trim)
+        .collect();
+    let mut at = reached_from;
+    for hop in hops.iter().rev() {
+        if !proxies.contains(at) {
+            break;
+        }
+        let Some(ip) = hop_address(hop) else { break };
+        at = ip;
+    }
+    // Two hops or more: something in front of nginx added one (or a client wrote its own).
+    if hops.len() > 1 && !proxies.contains(reached_from) {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            tracing::warn!(
+                address = %reached_from,
+                "a sign-in came through a proxy; if this address is your reverse proxy, name it \
+                 in CENSUS_TRUSTED_PROXIES, or everyone behind it shares one sign-in limit"
+            );
+        });
+    }
+    at.to_string()
+}
+
+/// One entry of `X-Forwarded-For`; some proxies write the port too.
+fn hop_address(s: &str) -> Option<IpAddr> {
+    s.parse::<IpAddr>()
+        .or_else(|_| s.parse::<SocketAddr>().map(|a| a.ip()))
+        .ok()
+        .map(|ip| ip.to_canonical())
+}
+
+/// The address the deployment's own nginx was reached from. The WebUI's nginx sets `X-Real-IP` to the
 /// address it was reached from (overwriting any the client sent). The header is believed only
 /// from a peer on this host or a private network (nginx beside census-core); a peer anywhere else
 /// is taken as the client itself. Without the header (`cargo run`), or with one that is not an
 /// address, the TCP peer is used. census-core's port is never published beyond the host and the
 /// Compose network, so a private peer is nginx or a process on the box, not a LAN client.
-fn client_address(headers: &HeaderMap, peer: Option<ConnectInfo<SocketAddr>>) -> String {
+fn reached_from(headers: &HeaderMap, peer: Option<ConnectInfo<SocketAddr>>) -> Option<IpAddr> {
     let peer = peer.map(|ConnectInfo(a)| a.ip());
     let trusted = peer.is_none_or(|ip| match ip {
         IpAddr::V4(v4) => v4.is_loopback() || v4.is_private(),
@@ -167,8 +220,7 @@ fn client_address(headers: &HeaderMap, peer: Option<ConnectInfo<SocketAddr>>) ->
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.trim().parse::<IpAddr>().ok())
         .or(peer)
-        .map(|ip| ip.to_string())
-        .unwrap_or_else(|| "unknown".to_owned())
+        .map(|ip| ip.to_canonical())
 }
 
 #[utoipa::path(
@@ -190,7 +242,17 @@ async fn sign_in(
     use axum::response::IntoResponse;
     let b: SignIn = typed(body_object(body)?, &["username", "password"])?;
     let name = b.username.trim().to_owned();
-    let client = client_address(&headers, peer);
+    // No account has a longer name, so there is nothing to check, and nothing to remember.
+    if name.chars().count() > auth::USERNAME_MAX_CHARS {
+        return Ok(refused());
+    }
+    let client = client_address(&headers, peer, &st.trusted_proxies);
+    if let Some(secs) = st.throttle.waiting(&name, &client, Instant::now()) {
+        return Err(ApiError::TooMany(secs));
+    }
+    // Before the account is read: a password changed or an account disabled while this waited
+    // must count.
+    let turn = auth::check_turn(&client).await.ok_or(BUSY)?;
     if let Err(secs) = st.throttle.attempt(&name, &client, Instant::now()) {
         return Err(ApiError::TooMany(secs));
     }
@@ -206,8 +268,8 @@ async fn sign_in(
     let phc = user
         .as_ref()
         .filter(|u| u.auth_source == "local")
-        .and_then(|u| u.password_hash.as_deref());
-    let matched = auth::verify_password(&b.password, phc);
+        .and_then(|u| u.password_hash.clone());
+    let matched = turn.verify(b.password, phc).await;
     let Some(u) = user.filter(|_| matched) else {
         return Ok(refused());
     };
@@ -373,7 +435,11 @@ async fn change_password(
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
     let b: PasswordChange = typed(body_object(body)?, &["current", "new"])?;
-    let client = client_address(&headers, peer);
+    let client = client_address(&headers, peer, &st.trusted_proxies);
+    if let Some(secs) = st.throttle.waiting(&c.username, &client, Instant::now()) {
+        return Err(ApiError::TooMany(secs));
+    }
+    let turn = auth::check_turn(&client).await.ok_or(BUSY)?;
     if let Err(secs) = st.throttle.attempt(&c.username, &client, Instant::now()) {
         return Err(ApiError::TooMany(secs));
     }
@@ -384,7 +450,7 @@ async fn change_password(
     .fetch_optional(&st.pool)
     .await?
     .flatten();
-    if !auth::verify_password(&b.current, phc.as_deref()) {
+    if !turn.verify(b.current, phc).await {
         return Err(ApiError::invalid_field("wrong_password", "current"));
     }
     st.throttle.succeeded(&c.username, &client);
@@ -433,7 +499,11 @@ async fn change_password(
     ),
     security(()),
 )]
-async fn oidc_begin(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
+async fn oidc_begin(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    peer: Option<ConnectInfo<SocketAddr>>,
+) -> Result<Json<Value>, ApiError> {
     let a: AuthSettings = settings::load(&st.pool).await?;
     if !a.oidc.usable() {
         return Err(ApiError::invalid("sso_not_configured"));
@@ -441,6 +511,7 @@ async fn oidc_begin(State(st): State<AppState>) -> Result<Json<Value>, ApiError>
     let url = auth::oidc::begin(
         &a.oidc.provider(settings::load(&st.pool).await?),
         &st.flights,
+        &client_address(&headers, peer, &st.trusted_proxies),
     )
     .await
     .map_err(|e| {
@@ -627,6 +698,36 @@ async fn roles() -> Json<RoleTable> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_client_behind_a_named_proxy_is_told_apart_and_cannot_choose_its_address() {
+        let from = |real: &str, forwarded: &[&str], proxies: &str| {
+            let mut h = HeaderMap::new();
+            h.insert("x-real-ip", real.parse().unwrap());
+            for f in forwarded {
+                h.append("x-forwarded-for", f.parse().unwrap());
+            }
+            let peer = ConnectInfo("172.18.0.4:5000".parse().unwrap());
+            client_address(&h, Some(peer), &TrustedProxies::parse(proxies).unwrap())
+        };
+        let (proxy, client) = ("10.0.0.5", "192.0.2.7");
+        // No proxy named: the header is not believed, whoever wrote it.
+        assert_eq!(from(proxy, &["192.0.2.7, 10.0.0.5"], ""), proxy);
+        assert_eq!(from(client, &["203.0.113.9, 192.0.2.7"], proxy), client);
+        // Named: the address it added, not the one the client made up further left.
+        let forged = "203.0.113.9, 192.0.2.7, 10.0.0.5";
+        assert_eq!(from(proxy, &[forged], proxy), client);
+        assert_eq!(
+            from(proxy, &["203.0.113.9", "192.0.2.7, 10.0.0.5"], proxy),
+            client
+        );
+        // Two proxies in a row, a port, and an IPv4 address written as IPv6.
+        let two = "192.0.2.7:4711, 10.0.0.6, ::ffff:10.0.0.5";
+        assert_eq!(from("::ffff:10.0.0.5", &[two], "10.0.0.0/24"), client);
+        // Nothing usable from the proxy: its own address.
+        assert_eq!(from(proxy, &["unknown, 10.0.0.5"], proxy), proxy);
+        assert_eq!(from(proxy, &[], proxy), proxy);
+    }
 
     #[test]
     fn a_new_password_needs_twelve_characters() {

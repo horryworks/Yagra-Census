@@ -15,7 +15,8 @@ docker compose -f docker-compose.deploy.yml up -d
 ```
 
 画面は http://localhost:8280 です。Census にはまだ HTTPS がありません。ネットワークから使うときは、ポートを
-開く（`CENSUS_WEB_BIND`）のではなく、証明書を持つリバースプロキシを前に置いてください。手元の変更は `.env` と
+開く（`CENSUS_WEB_BIND`）のではなく、証明書を持つリバースプロキシを前に置いてください。その
+アドレスを `CENSUS_TRUSTED_PROXIES` に書くと、誰かのサインインの失敗でほかの人が待たされなくなります。手元の変更は `.env` と
 `docker-compose.local.yml` に書きます。`docker-compose.deploy.yml` はリリースの一部です。
 
 ## AI アプリ（MCP）と API

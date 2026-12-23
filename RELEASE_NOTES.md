@@ -14,6 +14,12 @@
 
 - **The images are public.** Installing and upgrading need no sign-in to the registry, and `CENSUS_REGISTRY_TOKEN` can stay empty.
 
+### Security
+
+- **Failed sign-ins can no longer fill the memory or slow the rest down.** What is remembered of them is limited, and passwords are checked a few at a time; when too many wait, a sign-in gets a 429.
+- **Starting a single sign-on no longer asks the identity provider each time.** Its description is kept for 5 minutes.
+- **Behind a reverse proxy, one person's failed sign-ins no longer make the others wait,** once `.env` names the proxy in `CENSUS_TRUSTED_PROXIES`. If it does not, census-core's log says which address it sees.
+
 ## v0.1.1 — MCP server for AI clients, token surfaces, OpenAPI
 
 ### New Features

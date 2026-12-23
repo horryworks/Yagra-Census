@@ -63,6 +63,35 @@ pub(crate) fn parse_address(raw: &str) -> Option<(IpAddr, u8)> {
     (len <= bits(addr)).then_some((addr, len))
 }
 
+/// What counts as one client when the server's room is shared out. One IPv6 customer has a whole
+/// /64 to take addresses from, so that is one client.
+pub(crate) fn client_key(address: &str) -> String {
+    match address.parse::<IpAddr>() {
+        Ok(ip @ IpAddr::V6(_)) => format!("{}/64", network(ip, 64)),
+        _ => address.to_owned(),
+    }
+}
+
+/// The reverse proxies in front of Census, as addresses and ranges (`CENSUS_TRUSTED_PROXIES`).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct TrustedProxies(Vec<(IpAddr, u8)>);
+
+impl TrustedProxies {
+    /// A comma-separated list; the entry at fault if one is neither an address nor a range.
+    pub(crate) fn parse(raw: &str) -> Result<Self, String> {
+        raw.split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| parse_address(s).ok_or_else(|| s.to_owned()))
+            .collect::<Result<_, _>>()
+            .map(Self)
+    }
+
+    pub(crate) fn contains(&self, ip: IpAddr) -> bool {
+        self.0.iter().any(|(net, len)| same_network(*net, ip, *len))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

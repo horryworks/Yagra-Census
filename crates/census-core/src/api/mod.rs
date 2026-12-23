@@ -56,6 +56,8 @@ pub(crate) struct AppState {
     pub(crate) started_at: OffsetDateTime,
     /// What the host allows of upgrading from the WebUI (ADR-025).
     pub(crate) upgrade: Arc<crate::upgrade::Host>,
+    /// The reverse proxies in front of this deployment (ADR-030).
+    pub(crate) trusted_proxies: Arc<crate::net::TrustedProxies>,
 }
 
 impl AppState {
@@ -66,6 +68,7 @@ impl AppState {
             flights: Arc::default(),
             started_at: OffsetDateTime::now_utc(),
             upgrade: Arc::default(),
+            trusted_proxies: Arc::default(),
         }
     }
 
@@ -73,6 +76,11 @@ impl AppState {
     /// no updater.
     pub(crate) fn with_upgrade(mut self, host: Arc<crate::upgrade::Host>) -> Self {
         self.upgrade = host;
+        self
+    }
+
+    pub(crate) fn with_trusted_proxies(mut self, proxies: crate::net::TrustedProxies) -> Self {
+        self.trusted_proxies = Arc::new(proxies);
         self
     }
 }

@@ -8,6 +8,8 @@ use std::net::SocketAddr;
 
 use anyhow::Context;
 
+use crate::net::TrustedProxies;
+
 /// The API listens here unless `CENSUS_API_ADDR` says otherwise. 8180 keeps clear of Yagra's
 /// 8080/8090 so both cores can run on one development machine.
 pub(crate) const DEFAULT_API_ADDR: &str = "0.0.0.0:8180";
@@ -19,6 +21,8 @@ pub(crate) struct Config {
     pub(crate) pg_max_connections: u32,
     /// Whether `/mcp` is served (`CENSUS_ENABLE_MCP`, on unless it says otherwise; ADR-029).
     pub(crate) enable_mcp: bool,
+    /// The reverse proxies whose word on the client's address is taken (`CENSUS_TRUSTED_PROXIES`).
+    pub(crate) trusted_proxies: TrustedProxies,
     /// The `Host` values `/mcp` answers to (`CENSUS_MCP_ALLOWED_HOSTS`); empty is any.
     pub(crate) mcp_allowed_hosts: Vec<String>,
 }
@@ -69,12 +73,17 @@ impl Config {
             .filter(|h| !h.is_empty())
             .map(str::to_owned)
             .collect();
+        let trusted_proxies = get("CENSUS_TRUSTED_PROXIES").unwrap_or_default();
+        let trusted_proxies = TrustedProxies::parse(&trusted_proxies).map_err(|bad| {
+            anyhow::anyhow!("CENSUS_TRUSTED_PROXIES: {bad:?} is not an address or a range")
+        })?;
         Ok(Self {
             database_url,
             api_addr,
             pg_max_connections,
             enable_mcp,
             mcp_allowed_hosts,
+            trusted_proxies,
         })
     }
 }
@@ -136,6 +145,23 @@ mod tests {
         .unwrap()
         .mcp_allowed_hosts;
         assert_eq!(hosts, ["census.example.com", "192.0.2.10:8280"]);
+    }
+
+    #[test]
+    fn trusted_proxies_are_none_by_default_and_a_typo_is_refused() {
+        let given = |v: &str| Config::from_lookup(lookup(&[DB, ("CENSUS_TRUSTED_PROXIES", v)]));
+        let none = TrustedProxies::default();
+        assert_eq!(
+            Config::from_lookup(lookup(&[DB])).unwrap().trusted_proxies,
+            none
+        );
+        assert_eq!(given("").unwrap().trusted_proxies, none);
+        let some = given("192.0.2.10, 2001:db8::/32,").unwrap().trusted_proxies;
+        assert!(some.contains("192.0.2.10".parse().unwrap()));
+        assert!(!some.contains("192.0.2.11".parse().unwrap()));
+        assert!(some.contains("2001:db8::7".parse().unwrap()));
+        let err = given("192.0.2.10, proxy.example.com").err().unwrap();
+        assert!(err.to_string().contains("proxy.example.com"), "{err}");
     }
 
     #[test]
