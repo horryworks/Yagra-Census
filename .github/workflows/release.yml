@@ -72,7 +72,26 @@ jobs:
       - run: npm run lint
       - run: npm run test
 
-  images:
+  # Everything but the push. It may write packages only to find out that it may.
+  rehearse:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [test-core, test-web]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: sh scripts/publish-images.sh --dry-run
+
+  publish:
+    if: github.event_name == 'push'
     needs: [test-core, test-web]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -90,24 +109,21 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: The tag is on main
-        if: github.event_name == 'push'
         run: git merge-base --is-ancestor HEAD origin/main
       - name: Sign in to the registry
         run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-      - name: Rehearse
-        if: github.event_name != 'push'
-        run: sh scripts/publish-images.sh --dry-run
       - name: Build, check and push
         id: publish
-        if: github.event_name == 'push'
         run: sh scripts/publish-images.sh "${GITHUB_REF_NAME#v}"
+      # Signed only when this run built it, and even if the other image then failed: a second run
+      # finds this one published, and may not sign for it.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        if: github.event_name == 'push'
+        if: ${{ !cancelled() && steps.publish.outputs.census-core != '' }}
         with:
           subject-name: ghcr.io/horryworks/census-core
           subject-digest: ${{ steps.publish.outputs.census-core }}
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        if: github.event_name == 'push'
+        if: ${{ !cancelled() && steps.publish.outputs.census-web != '' }}
         with:
           subject-name: ghcr.io/horryworks/census-web
           subject-digest: ${{ steps.publish.outputs.census-web }}

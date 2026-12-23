@@ -124,17 +124,21 @@ if [ -n "$dry_run" ]; then
 fi
 
 # Both images are good before either is pushed.
-if [ "$core_status" = 404 ]; then dkr push "$core"; fi
-if [ "$web_status" = 404 ]; then dkr push "$registry/census-web:$tag"; fi
+#
+# The digest goes to the workflow, which signs it as built by this run. So it is written only for an
+# image this run built, right after its push, and as that push left it: never for one found in the
+# registry, whoever put it there.
+push_built() {
+  dkr push "$registry/$1:$tag"
+  [ -n "${GITHUB_OUTPUT:-}" ] || return 0
+  digest="$(dkr image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$registry/$1:$tag" \
+    | sed -n "s|^$registry/$1@||p" | head -1)"
+  echo "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$' || die "no digest for $1: $digest"
+  echo "$1=$digest" >>"$GITHUB_OUTPUT"
+}
+if [ "$core_status" = 404 ]; then push_built census-core; fi
+if [ "$web_status" = 404 ]; then push_built census-web; fi
 
 [ "$(tag_status census-core) $(tag_status census-web)" = "200 200" ] \
   || die "pushed, but the registry does not list $tag for both images"
-# The digests, for the workflow to sign. The registry's, which is what a pull is checked against.
-if [ -n "${GITHUB_OUTPUT:-}" ]; then
-  for name in census-core census-web; do
-    digest="$(dkr buildx imagetools inspect --format '{{.Manifest.Digest}}' "$registry/$name:$tag")"
-    echo "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$' || die "no digest for $name: $digest"
-    echo "$name=$digest" >>"$GITHUB_OUTPUT"
-  done
-fi
 echo "publish-images: $tag is published ($ref) in $registry"
