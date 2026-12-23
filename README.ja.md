@@ -2,7 +2,7 @@
 
 Yagra Suite の CMDB です。拠点・機器・IPAM・回線・サービス・ライセンスを、観測した事実を土台に管理します。*Census reflects reality. You add meaning.*
 
-> ステータス: v0.1.0 — 最初のリリース
+> ステータス: v0.1.1 — AI アプリ用の MCP サーバー、トークンの使い道、OpenAPI
 
 ## インストール
 

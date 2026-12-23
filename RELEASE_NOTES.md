@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.1.1 — MCP server for AI clients, token surfaces, OpenAPI
+
 ### New Features
 
 - **An MCP server for AI clients, at `/mcp`.** 22 read-only tools look up items, places, services, addresses, contracts, renewals, the review queue and the sources. It is on after the upgrade and always asks for a token; `CENSUS_ENABLE_MCP=false` switches it off. What a tool returns goes to the provider of the AI you connect.
