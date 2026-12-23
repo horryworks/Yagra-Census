@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The WebUI's only seam to census-core. Components never call fetch() themselves.
-// Response types are hand-written for now; they become generated from the OpenAPI document
-// (as in Yagra, ADR-035) once there is one.
+// Response types are written by hand, narrower than the server's text columns; `contract.ts` checks
+// them against the ones generated from the OpenAPI document (ADR-029).
 
 import { localStore } from '../lib/browserStorage';
 
@@ -1045,11 +1045,15 @@ export function updateUser(id: string, c: UserChange): Promise<User> {
 }
 
 export type TokenAccess = 'read' | 'write';
+/** Where a token may be used: the REST API, or the MCP server for AI clients (ADR-029). */
+export type TokenSurface = 'rest' | 'mcp';
+export const TOKEN_SURFACES: readonly TokenSurface[] = ['rest', 'mcp'];
 
 export interface ApiToken {
   id: string;
   name: string;
   access: TokenAccess;
+  surfaces: TokenSurface[];
   owner_user_id: string;
   owner_name: string;
   expires_at: string | null;
@@ -1066,6 +1070,7 @@ export async function listApiTokens(): Promise<ApiToken[]> {
 export function addApiToken(t: {
   name: string;
   access: TokenAccess;
+  surfaces: TokenSurface[];
   expires_at?: string | null;
 }): Promise<ApiToken & { token: string }> {
   return call<ApiToken & { token: string }>('/api/v1/api-tokens', sendJson('POST', t));

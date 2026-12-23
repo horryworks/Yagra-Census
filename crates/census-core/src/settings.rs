@@ -197,7 +197,7 @@ impl OutboundSettings {
 // --- Upgrade ---
 
 /// ADR-025: a person can switch upgrading off and on, within what the host set up.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(default)]
 pub(crate) struct UpgradeSettings {
     pub(crate) enabled: bool,

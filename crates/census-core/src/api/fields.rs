@@ -18,9 +18,15 @@ use serde_json::{json, Map, Value};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use super::ledger::{audit, body_object, clean_name, typed};
+use super::error::ErrorBody;
+use super::ledger::{audit, body_object, clean_name, typed, Items};
 use super::{ApiError, AppState};
 use crate::domain::Kind;
+
+/// This domain's part of the OpenAPI document (`super::openapi`).
+#[derive(utoipa::OpenApi)]
+#[openapi(paths(list, create, update, remove))]
+pub(crate) struct Doc;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -32,7 +38,8 @@ pub(crate) const FORMATS: [&str; 4] = ["text", "number", "date", "list"];
 const TEXT_MAX_CHARS: usize = 500;
 const CHOICES_MAX: usize = 100;
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = CustomFieldRecord)]
 pub(crate) struct Field {
     id: Uuid,
     key: String,
@@ -42,7 +49,8 @@ pub(crate) struct Field {
     kinds: Vec<String>,
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = CustomField)]
 struct Listed {
     #[serde(flatten)]
     #[sqlx(flatten)]
@@ -52,14 +60,22 @@ struct Listed {
 
 const COLUMNS: &str = "id, key, label, format, choices, kinds";
 
-async fn list(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
+#[utoipa::path(
+    get, path = "/api/v1/custom-fields", tag = "fields",
+    summary = "Custom fields",
+    responses(
+        (status = 200, description = "OK", body = Items<Listed>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
+async fn list(State(st): State<AppState>) -> Result<Json<Items<Listed>>, ApiError> {
     let rows: Vec<Listed> = sqlx::query_as(&format!(
         "SELECT {COLUMNS}, (SELECT count(*) FROM config_items c WHERE c.custom ? f.key) AS in_use \
          FROM custom_fields f ORDER BY lower(label)"
     ))
     .fetch_all(&st.pool)
     .await?;
-    Ok(Json(json!({ "items": rows })))
+    Ok(Json(Items { items: rows }))
 }
 
 fn clean_kinds(kinds: Vec<String>) -> Result<Vec<String>, ApiError> {
@@ -97,7 +113,8 @@ fn clean_choices(format: &str, choices: Vec<String>) -> Result<Vec<String>, ApiE
     Ok(out)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = NewCustomField)]
 #[serde(deny_unknown_fields)]
 struct NewField {
     key: String,
@@ -109,6 +126,15 @@ struct NewField {
     kinds: Vec<String>,
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/custom-fields", tag = "fields",
+    summary = "Add a custom field",
+    request_body = NewField,
+    responses(
+        (status = 201, description = "OK", body = Field),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn create(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
@@ -151,7 +177,8 @@ async fn create(
     Ok((StatusCode::CREATED, Json(f)))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = CustomFieldPatch)]
 #[serde(deny_unknown_fields)]
 struct FieldPatch {
     label: Option<String>,
@@ -169,6 +196,16 @@ async fn one(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<Field, ApiE
     .ok_or(ApiError::NotFound)
 }
 
+#[utoipa::path(
+    patch, path = "/api/v1/custom-fields/{id}", tag = "fields",
+    summary = "Change a custom field",
+    params(("id" = Uuid, Path)),
+    request_body = FieldPatch,
+    responses(
+        (status = 200, description = "OK", body = Field),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn update(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -213,6 +250,15 @@ async fn update(
     Ok(Json(after))
 }
 
+#[utoipa::path(
+    delete, path = "/api/v1/custom-fields/{id}", tag = "fields",
+    summary = "Remove a custom field and its values",
+    params(("id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Done"),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn remove(State(st): State<AppState>, Path(id): Path<Uuid>) -> Result<StatusCode, ApiError> {
     let mut tx = st.pool.begin().await?;
     let before = one(&mut tx, id).await?;

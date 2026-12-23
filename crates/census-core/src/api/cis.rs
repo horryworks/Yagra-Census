@@ -27,6 +27,7 @@ use serde_json::{Map, Value};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::error::ErrorBody;
 use super::ledger::{audit, body_object, clean_name, no_nul, present};
 use super::{ApiError, AppState};
 use crate::domain::authority::{self, Authority};
@@ -39,6 +40,11 @@ const MAX_LIMIT: i64 = 500;
 /// CI's kind before it is written; `kind` is fixed at creation.
 const WRITABLE_FIELDS: [&str; 4] = ["name", "lifecycle", "place_id", "owner_team_id"];
 
+/// This domain's part of the OpenAPI document (`super::openapi`).
+#[derive(utoipa::OpenApi)]
+#[openapi(paths(list, create, get_one, update, services_of, history, vocabulary))]
+pub(crate) struct Doc;
+
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/cis", get(list).post(create))
@@ -48,7 +54,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/ci-vocabulary", get(vocabulary))
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 struct KindInfo {
     kind: Kind,
     /// Whether a person may create one (its existence is not device-authoritative).
@@ -57,12 +63,21 @@ struct KindInfo {
     writable: Vec<&'static str>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = CiVocabulary)]
 struct Vocabulary {
     kinds: Vec<KindInfo>,
     lifecycles: Vec<Lifecycle>,
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/ci-vocabulary", tag = "cis",
+    summary = "Kinds, lifecycles, and what a person may write for each kind",
+    responses(
+        (status = 200, description = "OK", body = Vocabulary),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn vocabulary() -> Json<Vocabulary> {
     let kinds = Kind::ALL
         .into_iter()
@@ -81,7 +96,8 @@ async fn vocabulary() -> Json<Vocabulary> {
     })
 }
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = CiRecord)]
 struct Ci {
     id: Uuid,
     kind: String,
@@ -104,7 +120,8 @@ const CI_COLUMNS: &str = "id, kind, name, lifecycle, review, place_id, owner_tea
                           created_at, updated_at, retired_at, custom";
 
 /// A CI as the API shows it: the stored row plus the names its references point at.
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = Ci)]
 struct CiView {
     #[serde(flatten)]
     #[sqlx(flatten)]
@@ -150,7 +167,8 @@ where
         .await?)
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = CiPage)]
 struct Page {
     items: Vec<CiView>,
     /// Pass as `after` to read the next page; absent on the last one.
@@ -158,7 +176,8 @@ struct Page {
     next_after: Option<Uuid>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 struct ListQuery {
     kind: Option<String>,
     /// Part of the name, any case.
@@ -169,6 +188,15 @@ struct ListQuery {
     limit: Option<i64>,
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/cis", tag = "cis",
+    summary = "Items, in the order they were created",
+    params(ListQuery),
+    responses(
+        (status = 200, description = "OK", body = Page),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn list(
     State(st): State<AppState>,
     q: Result<Query<ListQuery>, QueryRejection>,
@@ -223,6 +251,15 @@ async fn list(
     Ok(Json(Page { items, next_after }))
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/cis/{id}", tag = "cis",
+    summary = "One item",
+    params(("id" = Uuid, Path)),
+    responses(
+        (status = 200, description = "OK", body = CiView),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn get_one(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -233,7 +270,8 @@ async fn get_one(
         .ok_or(ApiError::NotFound)
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = CiService)]
 struct MemberOf {
     id: Uuid,
     name: String,
@@ -244,6 +282,15 @@ struct MemberOf {
     relation: String,
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/cis/{id}/services", tag = "cis",
+    summary = "The services an item is in, and those they support",
+    params(("id" = Uuid, Path)),
+    responses(
+        (status = 200, description = "OK", body = Vec<MemberOf>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn services_of(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -269,7 +316,7 @@ async fn services_of(
     Ok(Json(rows))
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 struct HistoryEntry {
     #[serde(with = "time::serde::rfc3339")]
     at: OffsetDateTime,
@@ -279,6 +326,15 @@ struct HistoryEntry {
     after: Value,
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/cis/{id}/history", tag = "cis",
+    summary = "An item's audit entries, newest first",
+    params(("id" = Uuid, Path)),
+    responses(
+        (status = 200, description = "OK", body = Vec<HistoryEntry>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn history(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -297,7 +353,7 @@ async fn history(
 }
 
 /// The writable fields of a request body, typed. `None` = not in the body; `Some(None)` = null.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct Fields {
     #[serde(default)]
@@ -308,6 +364,32 @@ struct Fields {
     place_id: Option<Option<Uuid>>,
     #[serde(default, deserialize_with = "present")]
     owner_team_id: Option<Option<Uuid>>,
+}
+
+/// `POST /cis`, as the document describes it. The handler reads the body key by key, so that a
+/// field nobody may write is refused by name.
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code)]
+struct NewCi {
+    kind: Kind,
+    name: String,
+    lifecycle: Option<Lifecycle>,
+    place_id: Option<Uuid>,
+    owner_team_id: Option<Uuid>,
+    /// Values of the custom fields, by key.
+    custom: Option<Value>,
+}
+
+/// `PATCH /cis/{id}`, as the document describes it: only what is sent changes.
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code)]
+struct CiPatch {
+    name: Option<String>,
+    lifecycle: Option<Lifecycle>,
+    place_id: Option<Uuid>,
+    owner_team_id: Option<Uuid>,
+    /// Custom values to set, by key; null removes one.
+    custom: Option<Value>,
 }
 
 /// Splits a JSON body into its keys and checks each one before any is written:
@@ -350,6 +432,15 @@ fn parse_lifecycle(s: &str) -> Result<Lifecycle, ApiError> {
     Lifecycle::parse(s).ok_or_else(|| ApiError::invalid_field("invalid_value", "lifecycle"))
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/cis", tag = "cis",
+    summary = "Add an item",
+    request_body = NewCi,
+    responses(
+        (status = 201, description = "OK", body = CiView),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn create(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
@@ -419,6 +510,16 @@ async fn create(
     Ok((StatusCode::CREATED, Json(shown)))
 }
 
+#[utoipa::path(
+    patch, path = "/api/v1/cis/{id}", tag = "cis",
+    summary = "Change the fields a person may write",
+    params(("id" = Uuid, Path)),
+    request_body = CiPatch,
+    responses(
+        (status = 200, description = "OK", body = CiView),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn update(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,

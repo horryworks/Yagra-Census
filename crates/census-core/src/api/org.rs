@@ -19,8 +19,26 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::error::ErrorBody;
 use super::ledger::{audit, body_object, clean_name, present, typed, NAME_MAX_CHARS};
 use super::{ApiError, AppState};
+
+/// This domain's part of the OpenAPI document (`super::openapi`).
+#[derive(utoipa::OpenApi)]
+#[openapi(paths(
+    teams,
+    add_team,
+    rename_team,
+    add_team_member,
+    remove_team_member,
+    people,
+    add_person,
+    update_person,
+    parties,
+    add_party,
+    update_party
+))]
+pub(crate) struct Doc;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -36,13 +54,15 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/parties/:id", patch(update_party))
 }
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = TeamRecord)]
 struct Team {
     id: Uuid,
     name: String,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = Team)]
 struct TeamRow {
     #[serde(flatten)]
     #[sqlx(flatten)]
@@ -53,6 +73,14 @@ struct TeamRow {
     member_count: i64,
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/teams", tag = "org",
+    summary = "Teams",
+    responses(
+        (status = 200, description = "OK", body = Vec<TeamRow>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn teams(State(st): State<AppState>) -> Result<Json<Vec<TeamRow>>, ApiError> {
     let rows: Vec<TeamRow> = sqlx::query_as(
         "SELECT t.id, t.name, \
@@ -66,11 +94,20 @@ async fn teams(State(st): State<AppState>) -> Result<Json<Vec<TeamRow>>, ApiErro
     Ok(Json(rows))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct TeamBody {
     name: String,
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/teams", tag = "org",
+    summary = "Add a team",
+    request_body = TeamBody,
+    responses(
+        (status = 201, description = "OK", body = Team),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn add_team(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
@@ -90,6 +127,16 @@ async fn add_team(
     Ok((StatusCode::CREATED, Json(team)))
 }
 
+#[utoipa::path(
+    patch, path = "/api/v1/teams/{id}", tag = "org",
+    summary = "Rename a team",
+    params(("id" = Uuid, Path)),
+    request_body = TeamBody,
+    responses(
+        (status = 200, description = "OK", body = Team),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn rename_team(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -119,7 +166,7 @@ async fn rename_team(
     Ok(Json(after))
 }
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 struct Party {
     id: Uuid,
     name: String,
@@ -129,6 +176,14 @@ struct Party {
 
 const PARTY_SELECT: &str = "SELECT id, name, contact->>'support' AS support FROM parties";
 
+#[utoipa::path(
+    get, path = "/api/v1/parties", tag = "org",
+    summary = "Vendors, carriers and makers",
+    responses(
+        (status = 200, description = "OK", body = Vec<Party>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn parties(State(st): State<AppState>) -> Result<Json<Vec<Party>>, ApiError> {
     let rows: Vec<Party> = sqlx::query_as(&format!("{PARTY_SELECT} ORDER BY name"))
         .fetch_all(&st.pool)
@@ -136,7 +191,7 @@ async fn parties(State(st): State<AppState>) -> Result<Json<Vec<Party>>, ApiErro
     Ok(Json(rows))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct PartyBody {
     #[serde(default)]
     name: Option<String>,
@@ -154,6 +209,15 @@ fn clean_support(s: Option<String>) -> Result<Option<String>, ApiError> {
     }
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/parties", tag = "org",
+    summary = "Add a vendor",
+    request_body = PartyBody,
+    responses(
+        (status = 201, description = "OK", body = Party),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn add_party(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
@@ -184,6 +248,16 @@ async fn add_party(
     Ok((StatusCode::CREATED, Json(party)))
 }
 
+#[utoipa::path(
+    patch, path = "/api/v1/parties/{id}", tag = "org",
+    summary = "Change a vendor",
+    params(("id" = Uuid, Path)),
+    request_body = PartyBody,
+    responses(
+        (status = 200, description = "OK", body = Party),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn update_party(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -225,6 +299,15 @@ async fn update_party(
     Ok(Json(after))
 }
 
+#[utoipa::path(
+    put, path = "/api/v1/teams/{id}/members/{person_id}", tag = "org",
+    summary = "Put a person in a team",
+    params(("id" = Uuid, Path), ("person_id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Done"),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn add_team_member(
     State(st): State<AppState>,
     Path((id, person_id)): Path<(Uuid, Uuid)>,
@@ -248,6 +331,15 @@ async fn add_team_member(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    delete, path = "/api/v1/teams/{id}/members/{person_id}", tag = "org",
+    summary = "Take a person out of a team",
+    params(("id" = Uuid, Path), ("person_id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Done"),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn remove_team_member(
     State(st): State<AppState>,
     Path((id, person_id)): Path<(Uuid, Uuid)>,
@@ -275,7 +367,8 @@ async fn remove_team_member(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = PersonRecord)]
 struct Person {
     id: Uuid,
     /// In English; `name_local` is the same name in the local language (ADR-015's switch).
@@ -284,7 +377,8 @@ struct Person {
     email: Option<String>,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = Person)]
 struct PersonRow {
     #[serde(flatten)]
     #[sqlx(flatten)]
@@ -298,6 +392,14 @@ struct PersonRow {
 
 const PERSON_SELECT: &str = "SELECT id, name, name_local, email FROM people";
 
+#[utoipa::path(
+    get, path = "/api/v1/people", tag = "org",
+    summary = "People",
+    responses(
+        (status = 200, description = "OK", body = Vec<PersonRow>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn people(State(st): State<AppState>) -> Result<Json<Vec<PersonRow>>, ApiError> {
     let mut rows: Vec<PersonRow> = sqlx::query_as(
         "SELECT p.id, p.name, p.name_local, p.email, \
@@ -315,7 +417,7 @@ async fn people(State(st): State<AppState>) -> Result<Json<Vec<PersonRow>>, ApiE
     Ok(Json(rows))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct PersonBody {
     #[serde(default)]
     name: Option<String>,
@@ -354,6 +456,15 @@ fn clean_email(raw: Option<String>) -> Result<Option<String>, ApiError> {
     Ok(Some(t.to_owned()))
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/people", tag = "org",
+    summary = "Add a person",
+    request_body = PersonBody,
+    responses(
+        (status = 201, description = "OK", body = Person),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn add_person(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
@@ -385,6 +496,16 @@ async fn add_person(
     Ok((StatusCode::CREATED, Json(person)))
 }
 
+#[utoipa::path(
+    patch, path = "/api/v1/people/{id}", tag = "org",
+    summary = "Change a person",
+    params(("id" = Uuid, Path)),
+    request_body = PersonBody,
+    responses(
+        (status = 200, description = "OK", body = Person),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn update_person(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,

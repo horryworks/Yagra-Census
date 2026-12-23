@@ -11,6 +11,16 @@ use axum::{
 };
 use serde_json::json;
 
+/// The body of a refusal, as the OpenAPI document describes it.
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code)]
+pub(crate) struct ErrorBody {
+    /// A code, never prose.
+    error: String,
+    /// The field at fault, when there is one.
+    field: Option<String>,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ApiError {
     #[error("database unavailable")]

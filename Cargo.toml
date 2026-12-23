@@ -56,3 +56,11 @@ openidconnect = { version = "4", default-features = false, features = ["reqwest"
 # Signing for the cloud sources (ADR-024): RS256 for a Google service-account assertion, HMAC-SHA256
 # for AWS SigV4 and Huawei's SDK signature. The `ring` rustls already brings in; no new crate.
 ring = "0.17"
+# The API's OpenAPI document (ADR-029, Yagra ADR-035). Derives only: `utoipa-axum` needs axum 0.8,
+# so the route ledger's tests are what tie a route to its description.
+utoipa = { version = "5", features = ["axum_extras", "time", "uuid"] }
+# The MCP server at `/mcp` (ADR-029, Yagra ADR-028): the official SDK, mounted into axum as a tower
+# service. schemars describes the
+# tools' parameters; it must be the major version rmcp uses.
+rmcp = { version = "3.13", features = ["server", "macros", "transport-streamable-http-server"] }
+schemars = { version = "1", features = ["uuid1"] }

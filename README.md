@@ -20,6 +20,29 @@ The WebUI is on http://localhost:8280. Census has no HTTPS yet: to reach it from
 reverse proxy with a certificate in front rather than opening the port (`CENSUS_WEB_BIND`). Keep your own
 changes in `.env` and `docker-compose.local.yml`; `docker-compose.deploy.yml` belongs to the release.
 
+## AI clients (MCP) and the API
+
+Census has an [MCP](https://modelcontextprotocol.io/) server at `/mcp`, on the WebUI's own address. An AI
+client can look things up in the ledger; it cannot change anything.
+
+1. In **Settings › API tokens**, make a token with **MCP (AI clients)** ticked and **Read only** access.
+2. Give the client the address and the token. For Claude Code:
+
+   ```sh
+   claude mcp add --transport http yagra-census http://localhost:8280/mcp \
+     --header "Authorization: Bearer <token>"
+   ```
+
+- What a tool returns goes to the provider of the AI you connect. That includes names, addresses and
+  people's email addresses.
+- Census has no HTTPS yet, so away from this machine the token crosses the network in the clear unless a
+  reverse proxy with a certificate is in front.
+- The audit log, users, tokens and sign-in settings are not available through MCP.
+- `CENSUS_ENABLE_MCP=false` in `.env` switches it off. `CENSUS_MCP_ALLOWED_HOSTS` limits the host names it
+  answers to.
+
+The REST API is under `/api/v1`, and describes itself (OpenAPI 3.1) at `/api/v1/openapi.json`.
+
 ## Development
 
 Requirements: Rust (1.90+), Node.js 24, Docker (Docker Desktop or Docker in WSL).

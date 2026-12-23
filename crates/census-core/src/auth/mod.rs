@@ -23,7 +23,19 @@ use uuid::Uuid;
 
 /// A role. The order is "how much it can do" for picking the strongest of several IdP groups:
 /// Finance sits below Editor because it edits only contracts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    utoipa::ToSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Role {
     Viewer,
@@ -60,7 +72,7 @@ impl Role {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Privilege {
     Read,
@@ -113,7 +125,7 @@ impl TokenAccess {
     }
 
     /// Settings, sign-in and sources are never a token's to change, whoever owns it.
-    fn allows(self, p: Privilege) -> bool {
+    pub(crate) fn allows(self, p: Privilege) -> bool {
         use Privilege as P;
         match self {
             TokenAccess::Read => matches!(p, P::Read),
@@ -124,6 +136,30 @@ impl TokenAccess {
                 )
             }
         }
+    }
+}
+
+/// Where an API token may be presented (ADR-029). A token names its surfaces, so one made for a
+/// script never opens the MCP server, nor one made for an assistant the REST API.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum TokenSurface {
+    Rest,
+    Mcp,
+}
+
+impl TokenSurface {
+    pub(crate) const ALL: [TokenSurface; 2] = [TokenSurface::Rest, TokenSurface::Mcp];
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            TokenSurface::Rest => "rest",
+            TokenSurface::Mcp => "mcp",
+        }
+    }
+
+    pub(crate) fn parse(s: &str) -> Option<TokenSurface> {
+        TokenSurface::ALL.into_iter().find(|x| x.as_str() == s)
     }
 }
 

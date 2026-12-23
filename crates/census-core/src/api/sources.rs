@@ -25,10 +25,16 @@ use serde_json::Value;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::error::ErrorBody;
 use super::ledger::{audit, body_object, clean_name, present, typed};
 use super::{ApiError, AppState};
 use crate::intake::adapters::{self, Spec};
 use crate::intake::{self, StartError};
+
+/// This domain's part of the OpenAPI document (`super::openapi`).
+#[derive(utoipa::OpenApi)]
+#[openapi(paths(list, create, update, run_now, runs, observations))]
+pub(crate) struct Doc;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -38,7 +44,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/cis/:id/observations", get(observations))
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = SourceRun)]
 struct Run {
     id: Uuid,
     trigger: String,
@@ -67,7 +74,7 @@ const RUN_COLUMNS: &str = "id, trigger, status, error, error_status, started_at,
     seen, new_objects, gone, linked, created_cis, candidates, sites, prefixes, addresses, skipped, \
     contracts, people";
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 struct Source {
     id: Uuid,
     delivery: String,
@@ -114,6 +121,14 @@ async fn with_last_run(pool: &sqlx::PgPool, mut s: Source) -> Result<Source, Api
     Ok(s)
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/sources", tag = "sources",
+    summary = "Sources and their last run",
+    responses(
+        (status = 200, description = "OK", body = Vec<Source>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn list(State(st): State<AppState>) -> Result<Json<Vec<Source>>, ApiError> {
     let rows: Vec<Source> = sqlx::query_as(&format!(
         "{SOURCE_SELECT} ORDER BY s.precedence DESC, s.name"
@@ -136,7 +151,7 @@ async fn one(pool: &sqlx::PgPool, id: Uuid) -> Result<Source, ApiError> {
     with_last_run(pool, s).await
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct SourceBody {
     #[serde(default)]
     adapter: Option<String>,
@@ -255,6 +270,15 @@ const KEYS: &[&str] = &[
     "ca_cert",
 ];
 
+#[utoipa::path(
+    post, path = "/api/v1/sources", tag = "sources",
+    summary = "Add a pull source",
+    request_body = SourceBody,
+    responses(
+        (status = 201, description = "OK", body = Source),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn create(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
@@ -332,6 +356,16 @@ struct Stored {
     options: Value,
 }
 
+#[utoipa::path(
+    patch, path = "/api/v1/sources/{id}", tag = "sources",
+    summary = "Change a source",
+    params(("id" = Uuid, Path)),
+    request_body = SourceBody,
+    responses(
+        (status = 200, description = "OK", body = Source),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn update(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -446,6 +480,15 @@ async fn update(
     Ok(Json(one(&st.pool, id).await?))
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/sources/{id}/runs", tag = "sources",
+    summary = "Read a source now",
+    params(("id" = Uuid, Path)),
+    responses(
+        (status = 201, description = "OK", body = Run),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn run_now(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -468,6 +511,15 @@ async fn run_now(
     Ok((StatusCode::ACCEPTED, Json(run)))
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/sources/{id}/runs", tag = "sources",
+    summary = "A source's latest runs",
+    params(("id" = Uuid, Path)),
+    responses(
+        (status = 200, description = "OK", body = Vec<Run>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn runs(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -489,7 +541,8 @@ async fn runs(
     Ok(Json(rows))
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = Observation)]
 struct Seen {
     source_id: Uuid,
     source_name: String,
@@ -518,6 +571,15 @@ struct Seen {
     policies: Option<Vec<String>>,
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/cis/{id}/observations", tag = "sources",
+    summary = "What each source sees of an item",
+    params(("id" = Uuid, Path)),
+    responses(
+        (status = 200, description = "OK", body = Vec<Seen>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn observations(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,

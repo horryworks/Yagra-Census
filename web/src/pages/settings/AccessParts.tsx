@@ -9,6 +9,7 @@ import { Chip } from '../../components/ui/Chip';
 import { DataTable } from '../../components/ui/DataTable';
 import { FilteredTable } from '../../components/ui/FilteredTable';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { Facts } from '../../components/ui/Facts';
 import { Field, Fields, FormError, FormFooter } from '../../components/ui/Form';
 import { Modal } from '../../components/ui/Modal';
 import { MIN_PASSWORD, NewPasswordField } from '../../components/ui/NewPasswordField';
@@ -42,6 +43,8 @@ import {
   type RoleMapping,
   type RoleTable,
   type TokenAccess,
+  type TokenSurface,
+  TOKEN_SURFACES,
   type User,
 } from '../../services/api';
 
@@ -654,7 +657,7 @@ export function ApiTokensPart() {
   const { t, i18n } = useTranslation();
   const [tokens, reload, problem] = useLoad(listApiTokens);
   const [adding, setAdding] = useState(false);
-  const [shown, setShown] = useState<{ name: string; token: string } | null>(null);
+  const [shown, setShown] = useState<{ name: string; token: string; mcp: boolean } | null>(null);
   const tokenText = useRef<HTMLParagraphElement>(null);
   const [revoking, setRevoking] = useState<ApiToken | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -687,6 +690,13 @@ export function ApiTokensPart() {
             width: '160px',
             cell: (k) => <Chip>{t(`settings.tokens.access.${k.access}`)}</Chip>,
             text: (k) => t(`settings.tokens.access.${k.access}`),
+          },
+          {
+            key: 'surfaces',
+            header: t('settings.tokens.usedFor'),
+            width: '150px',
+            cell: (k) => k.surfaces.map((s) => <Chip key={s}>{t(`settings.tokens.surfaces.${s}`)}</Chip>),
+            text: (k) => k.surfaces.map((s) => t(`settings.tokens.surfaces.${s}`)).join(' '),
           },
           {
             key: 'owner',
@@ -745,9 +755,9 @@ export function ApiTokensPart() {
       {adding && (
         <TokenModal
           onClose={() => setAdding(false)}
-          onMade={(name, token) => {
+          onMade={(name, token, mcp) => {
             setAdding(false);
-            setShown({ name, token });
+            setShown({ name, token, mcp });
             reload();
           }}
         />
@@ -774,6 +784,17 @@ export function ApiTokensPart() {
             {shown.token}
           </p>
           <p className="muted">{t('settings.tokens.onlyOnce')}</p>
+          {shown.mcp && (
+            <Facts
+              items={[
+                {
+                  key: 'mcp',
+                  label: t('settings.tokens.mcpUrl'),
+                  value: `${window.location.origin}/mcp`,
+                },
+              ]}
+            />
+          )}
         </Modal>
       )}
       {revoking && (
@@ -838,11 +859,12 @@ function TokenModal({
   onMade,
 }: {
   onClose: () => void;
-  onMade: (name: string, token: string) => void;
+  onMade: (name: string, token: string, mcp: boolean) => void;
 }) {
   const { t } = useTranslation();
   const [name, setName] = useState('');
   const [access, setAccess] = useState<TokenAccess>('read');
+  const [surfaces, setSurfaces] = useState<TokenSurface[]>(['rest']);
   const [expires, setExpires] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -853,9 +875,10 @@ function TokenModal({
       const made = await addApiToken({
         name: name.trim(),
         access,
+        surfaces,
         expires_at: expires ? new Date(`${expires}T23:59:59`).toISOString() : null,
       });
-      onMade(made.name, made.token);
+      onMade(made.name, made.token, made.surfaces.includes('mcp'));
     } catch (e) {
       setError(saveError(e, t).message);
       setBusy(false);
@@ -868,7 +891,7 @@ function TokenModal({
       footer={
         <FormFooter
           busy={busy}
-          canSubmit={name.trim() !== ''}
+          canSubmit={name.trim() !== '' && surfaces.length > 0}
           onClose={onClose}
           onSubmit={() => void submit()}
           submitLabel={t('settings.tokens.create')}
@@ -894,6 +917,21 @@ function TokenModal({
             <option value="write">{t('settings.tokens.access.write')}</option>
           </select>
         </Field>
+        <fieldset className="ui-field">
+          <legend className="ui-field-label">{t('settings.tokens.usedFor')}</legend>
+          {TOKEN_SURFACES.map((s) => (
+            <label key={s} className="settings-check">
+              <input
+                type="checkbox"
+                checked={surfaces.includes(s)}
+                onChange={(e) =>
+                  setSurfaces((c) => (e.target.checked ? [...c, s] : c.filter((x) => x !== s)))
+                }
+              />
+              {t(`settings.tokens.surfaces.${s}`)}
+            </label>
+          ))}
+        </fieldset>
         <Field label={t('settings.tokens.expires')}>
           <input
             className="field"

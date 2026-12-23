@@ -120,7 +120,7 @@ impl Host {
 
 /// Whether this deployment can upgrade itself from the WebUI. "Never had it", "it died" and
 /// "someone switched it off" call for different next steps, so each is its own state.
-#[derive(Serialize, Debug, PartialEq, Eq, Clone, Copy)]
+#[derive(Serialize, Debug, PartialEq, Eq, Clone, Copy, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Mechanism {
     /// No updater is wired into this deployment.
@@ -235,7 +235,7 @@ impl PartialOrd for Version {
 }
 
 /// What moving to a release would be.
-#[derive(Serialize, Debug, PartialEq, Eq, Clone, Copy)]
+#[derive(Serialize, Debug, PartialEq, Eq, Clone, Copy, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Direction {
     Upgrade,
@@ -246,7 +246,7 @@ pub(crate) enum Direction {
     Rollback,
 }
 
-#[derive(Serialize, Debug, PartialEq, Eq)]
+#[derive(Serialize, Debug, PartialEq, Eq, utoipa::ToSchema)]
 pub(crate) struct Release {
     pub(crate) tag: String,
     pub(crate) direction: Direction,

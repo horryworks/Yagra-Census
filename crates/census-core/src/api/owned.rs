@@ -20,7 +20,8 @@ pub(crate) const CONTRACT: &str = "contract";
 pub(crate) const PERSON: &str = "person";
 
 /// The source behind a record, as the screen shows it ("◉ NetBox · 2 h ago").
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = RecordSource)]
 pub(crate) struct SourceRef {
     #[sqlx(rename = "source_id")]
     pub(crate) id: Uuid,

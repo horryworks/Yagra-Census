@@ -13,6 +13,12 @@ use super::ApiError;
 pub(crate) const NAME_MAX_CHARS: usize = 200;
 
 /// The body as a JSON object, or `invalid_body`.
+/// A whole list in an object, for the answers that are `{"items": [...]}`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub(crate) struct Items<T> {
+    pub(crate) items: Vec<T>,
+}
+
 pub(crate) fn body_object(
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<Map<String, Value>, ApiError> {

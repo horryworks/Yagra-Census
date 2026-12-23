@@ -17,8 +17,14 @@ use serde_json::Value;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::error::ErrorBody;
 use super::{ApiError, AppState};
 use crate::domain::CloudProvider;
+
+/// This domain's part of the OpenAPI document (`super::openapi`).
+#[derive(utoipa::OpenApi)]
+#[openapi(paths(resources, accounts))]
+pub(crate) struct Doc;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -30,13 +36,14 @@ fn provider(p: &str) -> Result<CloudProvider, ApiError> {
     CloudProvider::parse(p).ok_or(ApiError::NotFound)
 }
 
-#[derive(Debug, Serialize, serde::Deserialize)]
+#[derive(Debug, Serialize, serde::Deserialize, utoipa::ToSchema)]
 struct ServiceRef {
     id: Uuid,
     name: String,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = CloudResource)]
 struct Resource {
     /// The observed object's id; a resource is listed before anyone has linked it.
     id: Uuid,
@@ -55,6 +62,15 @@ struct Resource {
     services: Vec<ServiceRef>,
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/cloud/{provider}/resources", tag = "cloud",
+    summary = "A provider's resources as its sources see them",
+    params(("provider" = String, Path)),
+    responses(
+        (status = 200, description = "OK", body = Vec<Resource>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn resources(
     State(st): State<AppState>,
     Path(p): Path<String>,
@@ -79,7 +95,8 @@ async fn resources(
     Ok(Json(rows))
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = CloudAccount)]
 struct Account {
     account: String,
     name: Option<String>,
@@ -88,6 +105,15 @@ struct Account {
     last_seen: OffsetDateTime,
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/cloud/{provider}/accounts", tag = "cloud",
+    summary = "A provider's accounts, projects or subscriptions",
+    params(("provider" = String, Path)),
+    responses(
+        (status = 200, description = "OK", body = Vec<Account>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn accounts(
     State(st): State<AppState>,
     Path(p): Path<String>,

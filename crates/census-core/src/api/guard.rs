@@ -9,14 +9,14 @@
 
 use axum::{
     extract::{Request, State},
-    http::{header, Method},
+    http::{header, HeaderMap, Method},
     middleware::Next,
     response::{IntoResponse, Response},
 };
 use uuid::Uuid;
 
 use super::{ApiError, AppState};
-use crate::auth::{self, Caller, Privilege, Role, TokenAccess, TokenUse, CALLER};
+use crate::auth::{self, Caller, Privilege, Role, TokenAccess, TokenSurface, TokenUse, CALLER};
 
 const PREFIX: &str = "/api/v1";
 
@@ -42,6 +42,7 @@ pub(crate) fn required(method: &Method, path: &str) -> Need {
     };
     // Signing in and out, and what the sign-in screen needs to draw.
     if path == "/about"
+        || path == "/openapi.json"
         || (path == "/session" && *method == Method::POST)
         || (path == "/session" && *method == Method::DELETE)
         || path == "/session/options"
@@ -82,9 +83,9 @@ pub(crate) fn required(method: &Method, path: &str) -> Need {
     Need::Privilege(p)
 }
 
-/// The bearer of the request, if it has one worth looking up.
-fn bearer(req: &Request) -> Option<String> {
-    let v = req.headers().get(header::AUTHORIZATION)?.to_str().ok()?;
+/// The bearer of a request, if it has one worth looking up.
+pub(crate) fn bearer(headers: &HeaderMap) -> Option<String> {
+    let v = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
     let t = v.strip_prefix("Bearer ")?.trim();
     auth::is_well_formed(t).then(|| t.to_owned())
 }
@@ -99,18 +100,25 @@ struct Row {
     token_access: Option<String>,
 }
 
-/// The caller a bearer stands for, or `None` if it signs no one in.
-pub(crate) async fn resolve(pool: &sqlx::PgPool, bearer: &str) -> Result<Option<Caller>, ApiError> {
+/// The caller a bearer stands for, or `None` if it signs no one in. An API token counts only on
+/// the surfaces it names; a session is good on both.
+pub(crate) async fn resolve(
+    pool: &sqlx::PgPool,
+    bearer: &str,
+    surface: TokenSurface,
+) -> Result<Option<Caller>, ApiError> {
     let hash = auth::token_hash(bearer);
     let row: Option<Row> = if bearer.starts_with(auth::API_TOKEN_PREFIX) {
         let row: Option<Row> = sqlx::query_as(
             "SELECT u.id AS user_id, u.username, u.role, t.id AS token_id, t.name AS token_name, \
                     t.access AS token_access \
              FROM api_tokens t JOIN users u ON u.id = t.owner_user_id \
-             WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND u.enabled \
+             WHERE t.token_hash = $1 AND $2 = ANY(t.surfaces) \
+               AND t.revoked_at IS NULL AND u.enabled \
                AND (t.expires_at IS NULL OR t.expires_at > now())",
         )
         .bind(&hash)
+        .bind(surface.as_str())
         .fetch_optional(pool)
         .await?;
         if let Some(r) = &row {
@@ -156,32 +164,37 @@ pub(crate) async fn resolve(pool: &sqlx::PgPool, bearer: &str) -> Result<Option<
     }))
 }
 
+/// Whether `caller` may do what `need` asks: the one decision, for the REST API and the MCP server.
+pub(crate) fn permits(need: &Need, caller: Option<&Caller>) -> Result<(), ApiError> {
+    let ok = match (need, caller) {
+        (Need::Public, _) => true,
+        (_, None) => return Err(ApiError::Unauthenticated),
+        (Need::Session, Some(c)) => c.token.is_none(),
+        (Need::Privilege(p), Some(c)) => c.can(*p),
+        (Need::Both(a, b), Some(c)) => c.can(*a) && c.can(*b),
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(ApiError::Forbidden)
+    }
+}
+
 pub(crate) async fn guard(State(st): State<AppState>, mut req: Request, next: Next) -> Response {
     let Some(path) = req.uri().path().strip_prefix(PREFIX).map(str::to_owned) else {
         // The probes (`/healthz`, `/readyz`) are not the API.
         return next.run(req).await;
     };
     let need = required(req.method(), &path);
-    let caller = match bearer(&req) {
-        Some(b) => match resolve(&st.pool, &b).await {
+    let caller = match bearer(req.headers()) {
+        Some(b) => match resolve(&st.pool, &b, TokenSurface::Rest).await {
             Ok(c) => c,
             Err(e) => return e.into_response(),
         },
         None => None,
     };
-    match (&need, &caller) {
-        (Need::Public, _) => {}
-        (_, None) => return ApiError::Unauthenticated.into_response(),
-        (Need::Session, Some(c)) if c.token.is_some() => {
-            return ApiError::Forbidden.into_response()
-        }
-        (Need::Session, Some(_)) => {}
-        (Need::Privilege(p), Some(c)) if !c.can(*p) => return ApiError::Forbidden.into_response(),
-        (Need::Privilege(_), Some(_)) => {}
-        (Need::Both(a, b), Some(c)) if !(c.can(*a) && c.can(*b)) => {
-            return ApiError::Forbidden.into_response()
-        }
-        (Need::Both(..), Some(_)) => {}
+    if let Err(e) = permits(&need, caller.as_ref()) {
+        return e.into_response();
     }
     match caller {
         Some(c) => {
@@ -202,6 +215,7 @@ mod tests {
         let w = Method::POST;
         let p = Need::Privilege;
         assert_eq!(required(&g, "/about"), Need::Public);
+        assert_eq!(required(&g, "/openapi.json"), Need::Public);
         assert_eq!(required(&w, "/session"), Need::Public);
         assert_eq!(required(&g, "/session/options"), Need::Public);
         assert_eq!(required(&w, "/session/oidc/callback"), Need::Public);

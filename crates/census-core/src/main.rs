@@ -11,6 +11,7 @@ mod domain;
 mod geo;
 mod healthcheck;
 mod intake;
+mod mcp;
 mod migrate;
 mod net;
 mod settings;
@@ -52,11 +53,15 @@ async fn main() -> anyhow::Result<()> {
     let upgrade = std::sync::Arc::new(upgrade::Host::from_env());
     tokio::spawn(upgrade::schedule(pool.clone(), upgrade.clone()));
     tokio::spawn(upgrade_run::record_results(pool.clone(), upgrade.clone()));
-    let app = api::router(api::AppState::new(pool).with_upgrade(upgrade));
+    let state = api::AppState::new(pool).with_upgrade(upgrade);
+    let mut app = api::router(state.clone());
+    if cfg.enable_mcp {
+        app = app.merge(mcp::router(state, cfg.mcp_allowed_hosts));
+    }
     let listener = tokio::net::TcpListener::bind(cfg.api_addr)
         .await
         .with_context(|| format!("binding {}", cfg.api_addr))?;
-    tracing::info!(addr = %cfg.api_addr, version = env!("CARGO_PKG_VERSION"), "census-core listening");
+    tracing::info!(addr = %cfg.api_addr, mcp = cfg.enable_mcp, version = env!("CARGO_PKG_VERSION"), "census-core listening");
     // The peer address feeds the sign-in throttle when no proxy names the client.
     let app = app.into_make_service_with_connect_info::<std::net::SocketAddr>();
     axum::serve(listener, app)

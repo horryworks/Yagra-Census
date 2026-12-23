@@ -10,6 +10,12 @@
 
 ## Unreleased
 
+### New Features
+
+- **An MCP server for AI clients, at `/mcp`.** 22 read-only tools look up items, places, services, addresses, contracts, renewals, the review queue and the sources. It is on after the upgrade and always asks for a token; `CENSUS_ENABLE_MCP=false` switches it off. What a tool returns goes to the provider of the AI you connect.
+- **An API token says where it may be used:** the REST API, MCP, or both. Tokens made before keep the REST API only, and `POST /api/v1/api-tokens` without `surfaces` makes such a token. A token used elsewhere gets a 401.
+- **The REST API describes itself** (OpenAPI 3.1) at `/api/v1/openapi.json`, without signing in.
+
 ## v0.1.0 — First release
 
 ### New Features

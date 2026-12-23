@@ -9,7 +9,8 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+#[schema(as = GeoEntry)]
 pub(crate) struct Entry {
     pub(crate) code: String,
     pub(crate) en: String,
@@ -26,7 +27,7 @@ struct Data {
 }
 
 /// A time zone a site may be in, and the country it belongs to (`None` for `UTC`).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub(crate) struct TimeZone {
     pub(crate) zone: String,
     #[serde(skip_serializing_if = "Option::is_none")]

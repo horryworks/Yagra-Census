@@ -51,6 +51,10 @@ services:
       # The first account's password, used only when the database has no users yet (ADR-022).
       # Unset: census-core makes a random one and writes it once to its log.
       CENSUS_ADMIN_PASSWORD: ${CENSUS_ADMIN_PASSWORD:-}
+      # The MCP server at /mcp (ADR-029): on unless this is `false`. Host values it answers to,
+      # comma-separated; empty is any.
+      CENSUS_ENABLE_MCP: ${CENSUS_ENABLE_MCP:-true}
+      CENSUS_MCP_ALLOWED_HOSTS: ${CENSUS_MCP_ALLOWED_HOSTS:-}
       # Settings › Upgrade (ADR-025). The registry and its token are the host's to set: nothing in
       # the WebUI or the API can change them.
       CENSUS_UPGRADE_DIR: /data/upgrade

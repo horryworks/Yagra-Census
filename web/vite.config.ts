@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 import { version } from './package.json';
 
-// The dev server proxies `/api` to census-core so the typed client uses relative URLs.
+// The dev server proxies `/api` and `/mcp` to census-core so the typed client uses relative URLs.
 // Ports 5180 / 8180 keep clear of Yagra's 5173 / 8080 on the same machine.
 export default defineConfig({
   plugins: [react()],
@@ -15,6 +15,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': { target: 'http://localhost:8180', changeOrigin: true },
+      '/mcp': { target: 'http://localhost:8180', changeOrigin: true },
       '/readyz': { target: 'http://localhost:8180', changeOrigin: true },
     },
   },

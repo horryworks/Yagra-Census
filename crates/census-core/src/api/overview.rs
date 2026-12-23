@@ -15,8 +15,14 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::error::ErrorBody;
 use super::{ApiError, AppState};
 use crate::domain::Kind;
+
+/// This domain's part of the OpenAPI document (`super::openapi`).
+#[derive(utoipa::OpenApi)]
+#[openapi(paths(overview, review_items))]
+pub(crate) struct Doc;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -32,19 +38,19 @@ const DEVICE_KINDS: [Kind; 4] = [
     Kind::Vm,
 ];
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 struct KindCount {
     kind: String,
     count: i64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 struct Coverage {
     devices: i64,
     with_owner_and_service: i64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 struct Overview {
     kinds: Vec<KindCount>,
     review_open: i64,
@@ -52,6 +58,14 @@ struct Overview {
     coverage: Coverage,
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/overview", tag = "overview",
+    summary = "The counts of the Overview screen",
+    responses(
+        (status = 200, description = "OK", body = Overview),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn overview(State(st): State<AppState>) -> Result<Json<Overview>, ApiError> {
     let kinds: Vec<KindCount> = sqlx::query_as(
         "SELECT kind, count(*) AS count FROM config_items WHERE lifecycle <> 'retired' \
@@ -86,12 +100,13 @@ async fn overview(State(st): State<AppState>) -> Result<Json<Overview>, ApiError
     }))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 struct ReviewQuery {
     status: Option<String>,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 struct ReviewItem {
     id: Uuid,
     kind: String,
@@ -103,6 +118,15 @@ struct ReviewItem {
     created_at: OffsetDateTime,
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/review-items", tag = "overview",
+    summary = "What waits for a person to decide",
+    params(ReviewQuery),
+    responses(
+        (status = 200, description = "OK", body = Vec<ReviewItem>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn review_items(
     State(st): State<AppState>,
     q: Result<Query<ReviewQuery>, QueryRejection>,

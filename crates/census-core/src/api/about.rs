@@ -4,18 +4,33 @@
 use axum::{routing::get, Json, Router};
 use serde::Serialize;
 
+use super::error::ErrorBody;
 use super::AppState;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub(crate) struct About {
     product: &'static str,
     version: &'static str,
 }
 
+/// This domain's part of the OpenAPI document (`super::openapi`).
+#[derive(utoipa::OpenApi)]
+#[openapi(paths(about))]
+pub(crate) struct Doc;
+
 pub(crate) fn routes() -> Router<AppState> {
     Router::new().route("/about", get(about))
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/about", tag = "about",
+    summary = "What this server is",
+    responses(
+        (status = 200, description = "OK", body = About),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+    security(()),
+)]
 async fn about() -> Json<About> {
     Json(About {
         product: "Yagra Census",

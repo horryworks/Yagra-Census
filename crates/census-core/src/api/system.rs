@@ -24,6 +24,7 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 use time::OffsetDateTime;
 
+use super::error::ErrorBody;
 use super::ledger::{audit, body_object};
 use super::{ApiError, AppState};
 use crate::auth::oidc::RoleMapping;
@@ -31,6 +32,22 @@ use crate::domain::Kind;
 use crate::settings::{
     self, AuthSettings, Group, IntakeSettings, OutboundSettings, OBSERVED_KINDS,
 };
+
+/// This domain's part of the OpenAPI document (`super::openapi`).
+#[derive(utoipa::OpenApi)]
+#[openapi(paths(
+    health,
+    get_intake,
+    put_intake,
+    get_outbound,
+    put_outbound,
+    outbound,
+    get_auth,
+    put_auth,
+    export_ledger,
+    build
+))]
+pub(crate) struct Doc;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -70,6 +87,14 @@ const STORAGE: [(&str, &str); 8] = [
     ("source_runs", "source_runs"),
 ];
 
+#[utoipa::path(
+    get, path = "/api/v1/health", tag = "system",
+    summary = "The database, the jobs and the storage",
+    responses(
+        (status = 200, description = "OK", body = Object),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn health(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
     let pool = &st.pool;
     let version: String = sqlx::query_scalar("SHOW server_version")
@@ -162,6 +187,14 @@ pub(super) async fn save_group<G: Group>(
 
 // --- Intake defaults ---
 
+#[utoipa::path(
+    get, path = "/api/v1/settings/intake", tag = "system",
+    summary = "Intake defaults",
+    responses(
+        (status = 200, description = "OK", body = Object),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn get_intake(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
     let s: IntakeSettings = settings::load(&st.pool).await?;
     // The candidates now, per kind, beside each setting.
@@ -185,6 +218,15 @@ async fn get_intake(State(st): State<AppState>) -> Result<Json<Value>, ApiError>
     Ok(Json(json!({ "retire": kinds, "stale_days": s.stale_days })))
 }
 
+#[utoipa::path(
+    put, path = "/api/v1/settings/intake", tag = "system",
+    summary = "Change the intake defaults",
+    request_body = Object,
+    responses(
+        (status = 200, description = "OK", body = Object),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn put_intake(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
@@ -238,6 +280,14 @@ fn outbound_view(o: &OutboundSettings) -> Value {
     })
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/settings/outbound", tag = "system",
+    summary = "Outbound settings, without the proxy password",
+    responses(
+        (status = 200, description = "OK", body = Object),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn get_outbound(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
     let o: OutboundSettings = settings::load(&st.pool).await?;
     Ok(Json(outbound_view(&o)))
@@ -257,6 +307,15 @@ fn check_proxy(p: &str) -> Result<(), ApiError> {
     }
 }
 
+#[utoipa::path(
+    put, path = "/api/v1/settings/outbound", tag = "system",
+    summary = "Change the outbound settings",
+    request_body = Object,
+    responses(
+        (status = 200, description = "OK", body = Object),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn put_outbound(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
@@ -331,6 +390,14 @@ fn bypasses(no_proxy: &str, host: &str) -> bool {
         })
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/outbound", tag = "system",
+    summary = "Every destination Census connects to",
+    responses(
+        (status = 200, description = "OK", body = Object),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn outbound(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
     let out: OutboundSettings = settings::load(&st.pool).await?;
     let env_proxy = std::env::var("HTTPS_PROXY")
@@ -457,6 +524,14 @@ fn auth_view(a: &AuthSettings) -> Value {
     v
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/settings/authentication", tag = "system",
+    summary = "Sign-in settings, without the client secret",
+    responses(
+        (status = 200, description = "OK", body = Object),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn get_auth(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
     let a: AuthSettings = settings::load(&st.pool).await?;
     Ok(Json(auth_view(&a)))
@@ -477,6 +552,15 @@ fn check_https_url(u: &str, field: &'static str) -> Result<(), ApiError> {
     }
 }
 
+#[utoipa::path(
+    put, path = "/api/v1/settings/authentication", tag = "system",
+    summary = "Change the sign-in settings",
+    request_body = Object,
+    responses(
+        (status = 200, description = "OK", body = Object),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn put_auth(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
@@ -607,6 +691,14 @@ const EXPORT_TABLES: &[(&str, &str)] = &[
     ("entitlements", "SELECT * FROM entitlements ORDER BY id"),
 ];
 
+#[utoipa::path(
+    get, path = "/api/v1/export/ledger", tag = "system",
+    summary = "The whole ledger as one JSON file, without secrets",
+    responses(
+        (status = 200, description = "OK", body = Object),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn export_ledger(State(st): State<AppState>) -> Result<impl IntoResponse, ApiError> {
     let mut tables = Map::new();
     for &(name, query) in EXPORT_TABLES {
@@ -655,13 +747,21 @@ async fn export_ledger(State(st): State<AppState>) -> Result<impl IntoResponse, 
 
 // --- About ---
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 struct Build {
     version: &'static str,
     commit: String,
     schema: Option<i64>,
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/about/build", tag = "system",
+    summary = "Version, commit and schema",
+    responses(
+        (status = 200, description = "OK", body = Build),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn build(State(st): State<AppState>) -> Result<Json<Build>, ApiError> {
     let schema: Option<i64> =
         sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations WHERE success")

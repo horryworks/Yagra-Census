@@ -19,6 +19,28 @@ docker compose -f docker-compose.deploy.yml up -d
 開く（`CENSUS_WEB_BIND`）のではなく、証明書を持つリバースプロキシを前に置いてください。手元の変更は `.env` と
 `docker-compose.local.yml` に書きます。`docker-compose.deploy.yml` はリリースの一部です。
 
+## AI アプリ（MCP）と API
+
+Census は [MCP](https://modelcontextprotocol.io/)（AI アプリが外の道具を呼ぶための共通の約束）のサーバーを持っています。
+場所は、画面と同じアドレスの `/mcp` です。AI アプリは台帳を調べられます。変更はできません。
+
+1. **設定 › API トークン** で、**MCP（AI アプリ）** にチェックを入れ、**読むだけ** のトークンを作ります。
+2. アドレスとトークンを AI アプリに登録します。Claude Code の場合：
+
+   ```sh
+   claude mcp add --transport http yagra-census http://localhost:8280/mcp \
+     --header "Authorization: Bearer <token>"
+   ```
+
+- ツールの答えは、つないだ AI の提供元へ送られます。名前・アドレス・人のメールアドレスも含みます。
+- Census にはまだ HTTPS がありません。ほかの機械から使うときは、証明書を持つリバースプロキシを前に置かないと、
+  トークンが暗号化されずに流れます。
+- 監査ログ・利用者・トークン・サインインの設定は、MCP からは読めません。
+- `.env` に `CENSUS_ENABLE_MCP=false` と書くと止まります。`CENSUS_MCP_ALLOWED_HOSTS` で、受け付けるホスト名を
+  絞れます。
+
+REST API は `/api/v1` にあります。仕様（OpenAPI 3.1）は `/api/v1/openapi.json` で読めます。
+
 ## 開発
 
 必要なもの：Rust（1.90 以上）、Node.js 24、Docker（Docker Desktop か WSL の Docker）。

@@ -20,10 +20,24 @@ use sqlx::{Postgres, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::ledger::{audit, body_object, clean_name, present, typed};
+use super::error::ErrorBody;
+use super::ledger::{audit, body_object, clean_name, present, typed, Items};
 use super::session::check_new_password;
 use super::{ApiError, AppState};
-use crate::auth::{self, Caller, Role, TokenAccess};
+use crate::auth::{self, Caller, Role, TokenAccess, TokenSurface};
+
+/// This domain's part of the OpenAPI document (`super::openapi`).
+#[derive(utoipa::OpenApi)]
+#[openapi(paths(
+    users,
+    add_user,
+    update_user,
+    tokens,
+    add_token,
+    revoke_token,
+    delete_token
+))]
+pub(crate) struct Doc;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -34,7 +48,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api-tokens/:id", axum::routing::delete(delete_token))
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = User)]
 struct UserRow {
     id: Uuid,
     username: String,
@@ -53,12 +68,20 @@ const USER_SELECT: &str = "SELECT u.id, u.username, u.display_name, u.email, u.r
     u.auth_source, u.enabled, u.person_id, p.name AS person_name, u.last_sign_in_at \
     FROM users u LEFT JOIN people p ON p.id = u.person_id";
 
-async fn users(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
+#[utoipa::path(
+    get, path = "/api/v1/users", tag = "access",
+    summary = "Users",
+    responses(
+        (status = 200, description = "OK", body = Items<UserRow>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
+async fn users(State(st): State<AppState>) -> Result<Json<Items<UserRow>>, ApiError> {
     let rows: Vec<UserRow> =
         sqlx::query_as(&format!("{USER_SELECT} ORDER BY lower(u.display_name)"))
             .fetch_all(&st.pool)
             .await?;
-    Ok(Json(json!({ "items": rows })))
+    Ok(Json(Items { items: rows }))
 }
 
 async fn user_by_id(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<UserRow, ApiError> {
@@ -98,7 +121,7 @@ fn hash(p: &str) -> Result<String, ApiError> {
     })
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct NewUser {
     username: String,
@@ -109,6 +132,15 @@ struct NewUser {
     person_id: Option<Uuid>,
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/users", tag = "access",
+    summary = "Add a user",
+    request_body = NewUser,
+    responses(
+        (status = 201, description = "OK", body = UserRow),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn add_user(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
@@ -150,7 +182,7 @@ async fn add_user(
     Ok((StatusCode::CREATED, Json(row)))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct UserPatch {
     display_name: Option<String>,
@@ -163,6 +195,16 @@ struct UserPatch {
     password: Option<String>,
 }
 
+#[utoipa::path(
+    patch, path = "/api/v1/users/{id}", tag = "access",
+    summary = "Change a user",
+    params(("id" = Uuid, Path)),
+    request_body = UserPatch,
+    responses(
+        (status = 200, description = "OK", body = UserRow),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn update_user(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -256,11 +298,14 @@ async fn update_user(
 
 // --- API tokens ---
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = ApiToken)]
 struct TokenRow {
     id: Uuid,
     name: String,
     access: String,
+    /// Where it may be used: `rest`, `mcp` or both (ADR-029).
+    surfaces: Vec<String>,
     owner_user_id: Uuid,
     owner_name: String,
     #[serde(with = "time::serde::rfc3339::option")]
@@ -273,15 +318,32 @@ struct TokenRow {
     created_at: OffsetDateTime,
 }
 
-const TOKEN_SELECT: &str = "SELECT t.id, t.name, t.access, t.owner_user_id, \
+/// The one answer that carries a usable token: only its hash is kept.
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = CreatedApiToken)]
+struct CreatedToken {
+    #[serde(flatten)]
+    row: TokenRow,
+    token: String,
+}
+
+const TOKEN_SELECT: &str = "SELECT t.id, t.name, t.access, t.surfaces, t.owner_user_id, \
     u.display_name AS owner_name, t.expires_at, t.last_used_at, t.revoked_at, t.created_at \
     FROM api_tokens t JOIN users u ON u.id = t.owner_user_id";
 
-async fn tokens(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
+#[utoipa::path(
+    get, path = "/api/v1/api-tokens", tag = "access",
+    summary = "API tokens, without their secrets",
+    responses(
+        (status = 200, description = "OK", body = Items<TokenRow>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
+async fn tokens(State(st): State<AppState>) -> Result<Json<Items<TokenRow>>, ApiError> {
     let rows: Vec<TokenRow> = sqlx::query_as(&format!("{TOKEN_SELECT} ORDER BY t.created_at DESC"))
         .fetch_all(&st.pool)
         .await?;
-    Ok(Json(json!({ "items": rows })))
+    Ok(Json(Items { items: rows }))
 }
 
 async fn token_by_id(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<TokenRow, ApiError> {
@@ -292,24 +354,57 @@ async fn token_by_id(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<Tok
         .ok_or(ApiError::NotFound)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = NewApiToken)]
 #[serde(deny_unknown_fields)]
 struct NewToken {
     name: String,
     access: String,
+    /// Where it may be used; the REST API alone when absent.
+    #[serde(default)]
+    surfaces: Option<Vec<String>>,
     #[serde(default, with = "time::serde::rfc3339::option")]
     expires_at: Option<OffsetDateTime>,
 }
 
+/// The surfaces of a new token, each once and in one order. A caller that names none (every client
+/// from before the MCP server) gets the REST API.
+fn clean_surfaces(raw: Option<Vec<String>>) -> Result<Vec<&'static str>, ApiError> {
+    let Some(raw) = raw else {
+        return Ok(vec![TokenSurface::Rest.as_str()]);
+    };
+    if raw.is_empty() || raw.iter().any(|s| TokenSurface::parse(s).is_none()) {
+        return Err(ApiError::invalid_field("invalid_value", "surfaces"));
+    }
+    Ok(TokenSurface::ALL
+        .into_iter()
+        .map(TokenSurface::as_str)
+        .filter(|s| raw.iter().any(|r| r == s))
+        .collect())
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/api-tokens", tag = "access",
+    summary = "Make an API token; its secret is in this answer only",
+    request_body = NewToken,
+    responses(
+        (status = 201, description = "OK", body = CreatedToken),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn add_token(
     State(st): State<AppState>,
     Extension(c): Extension<Caller>,
     body: Result<Json<Value>, JsonRejection>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let b: NewToken = typed(body_object(body)?, &["name", "access", "expires_at"])?;
+) -> Result<(StatusCode, Json<CreatedToken>), ApiError> {
+    let b: NewToken = typed(
+        body_object(body)?,
+        &["name", "access", "surfaces", "expires_at"],
+    )?;
     let name = clean_name(&b.name, "name")?;
     let access = TokenAccess::parse(&b.access)
         .ok_or_else(|| ApiError::invalid_field("invalid_value", "access"))?;
+    let surfaces = clean_surfaces(b.surfaces)?;
     if b.expires_at.is_some_and(|e| e <= OffsetDateTime::now_utc()) {
         return Err(ApiError::invalid_field("invalid_value", "expires_at"));
     }
@@ -317,8 +412,8 @@ async fn add_token(
     let id = Uuid::now_v7();
     let mut tx = st.pool.begin().await?;
     sqlx::query(
-        "INSERT INTO api_tokens (id, name, token_hash, access, owner_user_id, expires_at) \
-         VALUES ($1, $2, $3, $4, $5, $6)",
+        "INSERT INTO api_tokens (id, name, token_hash, access, owner_user_id, expires_at, surfaces) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(id)
     .bind(&name)
@@ -326,16 +421,24 @@ async fn add_token(
     .bind(access.as_str())
     .bind(c.user_id)
     .bind(b.expires_at)
+    .bind(&surfaces)
     .execute(&mut *tx)
     .await?;
     let row = token_by_id(&mut tx, id).await?;
     audit(&mut tx, "api_token", id, "create", None::<&()>, &row).await?;
     tx.commit().await?;
-    let mut v = serde_json::to_value(&row).unwrap_or(Value::Null);
-    v["token"] = json!(raw);
-    Ok((StatusCode::CREATED, Json(v)))
+    Ok((StatusCode::CREATED, Json(CreatedToken { row, token: raw })))
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/api-tokens/{id}/revoke", tag = "access",
+    summary = "Revoke an API token",
+    params(("id" = Uuid, Path)),
+    responses(
+        (status = 200, description = "OK", body = TokenRow),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn revoke_token(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -354,6 +457,15 @@ async fn revoke_token(
     Ok(Json(after))
 }
 
+#[utoipa::path(
+    delete, path = "/api/v1/api-tokens/{id}", tag = "access",
+    summary = "Delete a revoked or expired API token",
+    params(("id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Done"),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn delete_token(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,

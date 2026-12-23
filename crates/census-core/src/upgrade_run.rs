@@ -61,7 +61,8 @@ pub(crate) const ERRORS: [&str; 19] = [
     "unexpected",
 ];
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, utoipa::ToSchema)]
+#[schema(as = UpgradeMode)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Mode {
     /// Fetch the release and look at it. Nothing that runs is touched.
@@ -79,7 +80,8 @@ impl Mode {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, utoipa::ToSchema)]
+#[schema(as = UpgradeState)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum State {
     Running,
@@ -88,7 +90,8 @@ pub(crate) enum State {
 }
 
 /// `status.json`: the latest run, as the updater or its worker last said.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, utoipa::ToSchema)]
+#[schema(as = UpgradeRun)]
 pub(crate) struct Run {
     pub(crate) id: Uuid,
     pub(crate) mode: Mode,
@@ -203,20 +206,20 @@ pub(crate) struct PlanFile {
     listing: Listing,
 }
 
-#[derive(Serialize, Debug, PartialEq, Eq)]
+#[derive(Serialize, Debug, PartialEq, Eq, utoipa::ToSchema)]
 pub(crate) struct NewMigration {
     version: i64,
     description: String,
 }
 
-#[derive(Serialize, Debug, PartialEq, Eq)]
+#[derive(Serialize, Debug, PartialEq, Eq, utoipa::ToSchema)]
 pub(crate) struct PostgresChange {
     from: String,
     to: String,
 }
 
 /// Why a release that was fetched cannot run here.
-#[derive(Serialize, Debug, PartialEq, Eq, Clone, Copy)]
+#[derive(Serialize, Debug, PartialEq, Eq, Clone, Copy, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Blocker {
     /// The image is not the version its tag says.
@@ -238,7 +241,8 @@ impl Blocker {
 }
 
 /// What moving would do, for a person to read before they say yes.
-#[derive(Serialize, Debug, PartialEq, Eq)]
+#[derive(Serialize, Debug, PartialEq, Eq, utoipa::ToSchema)]
+#[schema(as = UpgradePlan)]
 pub(crate) struct Plan {
     pub(crate) id: Uuid,
     pub(crate) tag: String,

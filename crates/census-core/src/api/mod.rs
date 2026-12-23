@@ -12,17 +12,21 @@ mod cloud;
 mod contracts;
 mod error;
 mod fields;
-mod guard;
+pub(crate) mod guard;
 #[cfg(test)]
 mod intake_flows_test;
 mod ipam;
 mod ledger;
 #[cfg(test)]
 mod ledger_flows_test;
+#[cfg(test)]
+mod mcp_flows_test;
+mod openapi;
 mod org;
 mod overview;
 mod owned;
 mod places;
+mod route_table;
 mod services;
 mod session;
 mod sources;
@@ -80,7 +84,8 @@ pub(crate) fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-fn routes(_: &AppState) -> Router<AppState> {
+/// The routes without the sign-in check, for `router` and for the MCP tools (which check first).
+pub(crate) fn routes(_: &AppState) -> Router<AppState> {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
@@ -101,16 +106,29 @@ fn routes(_: &AppState) -> Router<AppState> {
                 .merge(system::routes())
                 .merge(upgrade::routes())
                 .merge(fields::routes())
-                .merge(audit::routes()),
+                .merge(audit::routes())
+                .merge(openapi::routes()),
         )
 }
 
 /// Liveness: the process answers.
+#[utoipa::path(
+    get, path = "/healthz", tag = "meta",
+    summary = "Liveness",
+    responses((status = 200, description = "The process answers")),
+    security(()),
+)]
 async fn healthz() -> StatusCode {
     StatusCode::OK
 }
 
 /// Readiness: the database answers too.
+#[utoipa::path(
+    get, path = "/readyz", tag = "meta",
+    summary = "Readiness",
+    responses((status = 200, description = "The database answers")),
+    security(()),
+)]
 async fn readyz(
     axum::extract::State(st): axum::extract::State<AppState>,
 ) -> Result<StatusCode, ApiError> {
@@ -119,7 +137,7 @@ async fn readyz(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use axum::body::Body;
     use axum::http::Request;

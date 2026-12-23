@@ -19,10 +19,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+use super::error::ErrorBody;
 use super::ledger::{audit, body_object, present, typed};
 use super::owned::{self, SourceRef};
 use super::{ApiError, AppState};
 use crate::domain::Decision;
+
+/// This domain's part of the OpenAPI document (`super::openapi`).
+#[derive(utoipa::OpenApi)]
+#[openapi(paths(list, get_one, update, renewals))]
+pub(crate) struct Doc;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -32,7 +38,8 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 /// What a person may write on a contract (ADR-021).
-#[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = ContractMeaning)]
 struct Meaning {
     decision: String,
     owner_team_id: Option<Uuid>,
@@ -40,7 +47,8 @@ struct Meaning {
     notes: Option<String>,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = Contract)]
 struct ContractRow {
     id: Uuid,
     name: String,
@@ -81,6 +89,14 @@ async fn with_sources(
     Ok(rows)
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/contracts", tag = "contracts",
+    summary = "Every contract",
+    responses(
+        (status = 200, description = "OK", body = Vec<ContractRow>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn list(State(st): State<AppState>) -> Result<Json<Vec<ContractRow>>, ApiError> {
     let rows: Vec<ContractRow> =
         sqlx::query_as(&format!("{SELECT} ORDER BY c.ends_on NULLS LAST, c.name"))
@@ -89,7 +105,7 @@ async fn list(State(st): State<AppState>) -> Result<Json<Vec<ContractRow>>, ApiE
     Ok(Json(with_sources(&st, rows).await?))
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 struct Entitlement {
     id: Uuid,
     product: String,
@@ -101,13 +117,22 @@ struct Entitlement {
     scope: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 struct ContractDetail {
     #[serde(flatten)]
     contract: ContractRow,
     entitlements: Vec<Entitlement>,
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/contracts/{id}", tag = "contracts",
+    summary = "One contract with what it entitles",
+    params(("id" = Uuid, Path)),
+    responses(
+        (status = 200, description = "OK", body = ContractDetail),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn get_one(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -132,7 +157,8 @@ async fn get_one(
     }))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[schema(as = ContractPatch)]
 struct MeaningPatch {
     #[serde(default)]
     decision: Option<String>,
@@ -156,6 +182,16 @@ const SOURCE_FIELDS: [&str; 7] = [
 ];
 const NOTES_MAX_CHARS: usize = 2000;
 
+#[utoipa::path(
+    patch, path = "/api/v1/contracts/{id}", tag = "contracts",
+    summary = "Record the decision, owner, notice period or note",
+    params(("id" = Uuid, Path)),
+    request_body = MeaningPatch,
+    responses(
+        (status = 200, description = "OK", body = ContractRow),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn update(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -225,12 +261,22 @@ async fn update(
     Ok(Json(rows.remove(0)))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 struct RenewalQuery {
     #[serde(default)]
     months: Option<i32>,
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/renewals", tag = "contracts",
+    summary = "Contracts that end soon, or ended without being cancelled",
+    params(RenewalQuery),
+    responses(
+        (status = 200, description = "OK", body = Vec<ContractRow>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn renewals(
     State(st): State<AppState>,
     Query(q): Query<RenewalQuery>,

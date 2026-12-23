@@ -1097,6 +1097,12 @@
         "read": "Read only",
         "write": "Read & write ledger"
       },
+      "usedFor": "Used for",
+      "surfaces": {
+        "rest": "REST API",
+        "mcp": "MCP (AI clients)"
+      },
+      "mcpUrl": "MCP address",
       "owner": "Owner",
       "lastUsed": "Last used",
       "expires": "Expires",

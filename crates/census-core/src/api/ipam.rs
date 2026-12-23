@@ -23,11 +23,26 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+use super::error::ErrorBody;
 use super::ledger::{audit, body_object, no_nul, present, typed};
 use super::owned::{self, SourceRef};
 use super::{ApiError, AppState};
 use crate::domain::{AddressStatus, PrefixStatus};
 use crate::net::{parse_address, parse_cidr};
+
+/// This domain's part of the OpenAPI document (`super::openapi`).
+#[derive(utoipa::OpenApi)]
+#[openapi(paths(
+    prefixes,
+    add_prefix,
+    update_prefix,
+    remove_prefix,
+    addresses,
+    add_address,
+    update_address,
+    remove_address
+))]
+pub(crate) struct Doc;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -94,7 +109,8 @@ async fn check_site(
 // Prefixes
 // ---------------------------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = PrefixRecord)]
 struct Prefix {
     id: Uuid,
     /// `192.0.2.0/24`, `2001:db8::/32`.
@@ -107,7 +123,8 @@ struct Prefix {
 
 const PREFIX_COLUMNS: &str = "id, cidr::text AS cidr, vrf, site_id, status, description";
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = Prefix)]
 struct PrefixRow {
     #[serde(flatten)]
     #[sqlx(flatten)]
@@ -119,12 +136,22 @@ struct PrefixRow {
     source: Option<SourceRef>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 struct PrefixQuery {
     #[serde(default)]
     status: Option<String>,
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/prefixes", tag = "ipam",
+    summary = "Prefixes",
+    params(PrefixQuery),
+    responses(
+        (status = 200, description = "OK", body = Vec<PrefixRow>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn prefixes(
     State(st): State<AppState>,
     Query(q): Query<PrefixQuery>,
@@ -157,7 +184,7 @@ async fn prefixes(
     Ok(Json(rows))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct NewPrefix {
     cidr: String,
     #[serde(default)]
@@ -182,6 +209,15 @@ fn clean_prefix_status(raw: &str) -> Result<String, ApiError> {
         .ok_or_else(|| ApiError::invalid_field("invalid_value", "status"))
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/prefixes", tag = "ipam",
+    summary = "Add a prefix",
+    request_body = NewPrefix,
+    responses(
+        (status = 201, description = "OK", body = Prefix),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn add_prefix(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
@@ -218,7 +254,7 @@ async fn add_prefix(
     Ok((StatusCode::CREATED, Json(row)))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct PrefixPatch {
     #[serde(default)]
     cidr: Option<String>,
@@ -232,6 +268,16 @@ struct PrefixPatch {
     description: Option<Option<String>>,
 }
 
+#[utoipa::path(
+    patch, path = "/api/v1/prefixes/{id}", tag = "ipam",
+    summary = "Change a prefix",
+    params(("id" = Uuid, Path)),
+    request_body = PrefixPatch,
+    responses(
+        (status = 200, description = "OK", body = Prefix),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn update_prefix(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -292,6 +338,15 @@ async fn update_prefix(
     Ok(Json(row))
 }
 
+#[utoipa::path(
+    delete, path = "/api/v1/prefixes/{id}", tag = "ipam",
+    summary = "Remove a prefix",
+    params(("id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Done"),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn remove_prefix(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -322,7 +377,8 @@ async fn remove_prefix(
 // IP addresses
 // ---------------------------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = IpAddressRecord)]
 struct Address {
     id: Uuid,
     /// The host address alone (`192.0.2.10`); `prefix_length` is its mask.
@@ -338,7 +394,8 @@ struct Address {
 const ADDRESS_COLUMNS: &str =
     "id, host(address) AS address, prefix_length, vrf, status, dns_name, description, ci_id";
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = IpAddress)]
 struct AddressRow {
     #[serde(flatten)]
     #[sqlx(flatten)]
@@ -348,7 +405,8 @@ struct AddressRow {
     source: Option<SourceRef>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 struct AddressQuery {
     #[serde(default)]
     within: Option<String>,
@@ -365,6 +423,15 @@ struct AddressQuery {
 const LIMIT_DEFAULT: i64 = 1000;
 const LIMIT_MAX: i64 = 5000;
 
+#[utoipa::path(
+    get, path = "/api/v1/ip-addresses", tag = "ipam",
+    summary = "IP addresses",
+    params(AddressQuery),
+    responses(
+        (status = 200, description = "OK", body = Vec<AddressRow>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn addresses(
     State(st): State<AppState>,
     Query(q): Query<AddressQuery>,
@@ -408,7 +475,7 @@ async fn addresses(
     Ok(Json(rows))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct NewAddress {
     address: String,
     #[serde(default)]
@@ -445,6 +512,15 @@ fn clean_address_status(raw: &str) -> Result<String, ApiError> {
         .ok_or_else(|| ApiError::invalid_field("invalid_value", "status"))
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/ip-addresses", tag = "ipam",
+    summary = "Add an address",
+    request_body = NewAddress,
+    responses(
+        (status = 201, description = "OK", body = Address),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn add_address(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
@@ -483,7 +559,7 @@ async fn add_address(
     Ok((StatusCode::CREATED, Json(row)))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct AddressPatch {
     #[serde(default)]
     address: Option<String>,
@@ -499,6 +575,16 @@ struct AddressPatch {
     ci_id: Option<Option<Uuid>>,
 }
 
+#[utoipa::path(
+    patch, path = "/api/v1/ip-addresses/{id}", tag = "ipam",
+    summary = "Change an address",
+    params(("id" = Uuid, Path)),
+    request_body = AddressPatch,
+    responses(
+        (status = 200, description = "OK", body = Address),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn update_address(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -566,6 +652,15 @@ async fn update_address(
     Ok(Json(row))
 }
 
+#[utoipa::path(
+    delete, path = "/api/v1/ip-addresses/{id}", tag = "ipam",
+    summary = "Remove an address",
+    params(("id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Done"),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn remove_address(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,

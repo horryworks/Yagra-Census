@@ -25,11 +25,31 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+use super::error::ErrorBody;
 use super::ledger::{audit, body_object, clean_name, lock_tree, present, typed};
 use super::owned::{self, SourceRef};
 use super::{ApiError, AppState};
 use crate::domain::PlaceStatus;
 use crate::geo::{country_of_state, geo, Entry};
+
+/// This domain's part of the OpenAPI document (`super::openapi`).
+#[derive(utoipa::OpenApi)]
+#[openapi(paths(
+    list,
+    create,
+    update,
+    remove_place,
+    aliases,
+    add_alias,
+    remove_alias,
+    racks,
+    add_rack,
+    remove_rack,
+    countries,
+    states,
+    time_zones
+))]
+pub(crate) struct Doc;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -47,14 +67,39 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/geo/time-zones", get(time_zones))
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/geo/countries", tag = "places",
+    summary = "Countries to choose from (ISO 3166-1)",
+    responses(
+        (status = 200, description = "OK", body = Vec<Entry>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn countries() -> Json<&'static [Entry]> {
     Json(&geo().countries)
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/geo/time-zones", tag = "places",
+    summary = "Time zones to choose from (IANA)",
+    responses(
+        (status = 200, description = "OK", body = Vec<crate::geo::TimeZone>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn time_zones() -> Json<&'static [crate::geo::TimeZone]> {
     Json(&geo().time_zones)
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/geo/countries/{code}/states", tag = "places",
+    summary = "The states of a country (ISO 3166-2)",
+    params(("code" = String, Path)),
+    responses(
+        (status = 200, description = "OK", body = Vec<Entry>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn states(Path(code): Path<String>) -> Result<Json<&'static [Entry]>, ApiError> {
     if geo().country(&code).is_none() {
         return Err(ApiError::NotFound);
@@ -91,7 +136,8 @@ fn parent_allowed(level: &str, parent_level: Option<&str>) -> Option<bool> {
         .map(|(_, parents)| parents.contains(&parent_level))
 }
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = PlaceRecord)]
 struct Place {
     id: Uuid,
     parent_id: Option<Uuid>,
@@ -111,7 +157,8 @@ struct Place {
 
 /// What a person adds to a place beyond its name (ADR-015): a name in the local language (sites,
 /// buildings, rooms), and where a site is. Every field is optional.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = PlaceDetails)]
 struct Details {
     name_local: Option<String>,
     /// An IANA zone from the bundled list (`Asia/Tokyo`).
@@ -140,7 +187,8 @@ const DETAIL_KEYS: [&str; 7] = [
 ];
 
 /// A change to the details: each key absent (keep), `null` or empty (clear), or a value.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
+#[schema(as = PlaceDetailsPatch)]
 struct DetailsPatch {
     #[serde(default, deserialize_with = "present")]
     name_local: Option<Option<String>>,
@@ -297,7 +345,8 @@ pub(crate) fn clean_site_code(raw: &str) -> Result<Option<String>, ApiError> {
     Ok(Some(code.to_owned()))
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = Place)]
 struct PlaceRow {
     #[serde(flatten)]
     #[sqlx(flatten)]
@@ -312,6 +361,14 @@ struct PlaceRow {
     names: Option<std::collections::BTreeMap<&'static str, String>>,
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/places", tag = "places",
+    summary = "The whole tree of places, flat",
+    responses(
+        (status = 200, description = "OK", body = Vec<PlaceRow>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn list(State(st): State<AppState>) -> Result<Json<Vec<PlaceRow>>, ApiError> {
     let rows: Vec<PlaceRow> = sqlx::query_as(&format!(
         "SELECT {PLACE_COLUMNS}, \
@@ -343,7 +400,7 @@ async fn list(State(st): State<AppState>) -> Result<Json<Vec<PlaceRow>>, ApiErro
     Ok(Json(rows))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct NewPlace {
     level: String,
     #[serde(default)]
@@ -393,6 +450,15 @@ fn state_fits(state_code: &str, parent: &ParentInfo) -> bool {
     matches!(parent, Some((_, Some(cc))) if country_of_state(state_code) == Some(cc.as_str()))
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/places", tag = "places",
+    summary = "Add a place",
+    request_body = NewPlace,
+    responses(
+        (status = 201, description = "OK", body = Place),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn create(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
@@ -476,7 +542,7 @@ async fn create(
     Ok((StatusCode::CREATED, Json(place)))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct PlacePatch {
     #[serde(default)]
     name: Option<String>,
@@ -491,6 +557,16 @@ struct PlacePatch {
     details: DetailsPatch,
 }
 
+#[utoipa::path(
+    patch, path = "/api/v1/places/{id}", tag = "places",
+    summary = "Change a place",
+    params(("id" = Uuid, Path)),
+    request_body = PlacePatch,
+    responses(
+        (status = 200, description = "OK", body = Place),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn update(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -616,6 +692,15 @@ async fn update(
 
 /// Removes an empty place. What still sits in it is named in `field` (`children`, `racks`,
 /// `cis`, `prefixes`), so the screen can say what to move first; nothing is moved or removed for the person.
+#[utoipa::path(
+    delete, path = "/api/v1/places/{id}", tag = "places",
+    summary = "Remove an empty place",
+    params(("id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Done"),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn remove_place(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -686,13 +771,23 @@ pub(crate) fn match_key(alias: &str) -> String {
         .to_lowercase()
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = PlaceAlias)]
 struct Alias {
     id: Uuid,
     place_id: Uuid,
     alias: String,
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/places/{id}/aliases", tag = "places",
+    summary = "The other names of a place",
+    params(("id" = Uuid, Path)),
+    responses(
+        (status = 200, description = "OK", body = Vec<Alias>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn aliases(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -706,11 +801,22 @@ async fn aliases(
     Ok(Json(rows))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[schema(as = NewPlaceAlias)]
 struct NewAlias {
     alias: String,
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/places/{id}/aliases", tag = "places",
+    summary = "Add another name",
+    params(("id" = Uuid, Path)),
+    request_body = NewAlias,
+    responses(
+        (status = 201, description = "OK", body = Alias),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn add_alias(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -735,6 +841,15 @@ async fn add_alias(
     Ok((StatusCode::CREATED, Json(row)))
 }
 
+#[utoipa::path(
+    delete, path = "/api/v1/place-aliases/{id}", tag = "places",
+    summary = "Remove another name",
+    params(("id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Done"),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn remove_alias(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -759,13 +874,21 @@ async fn remove_alias(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 struct Rack {
     id: Uuid,
     place_id: Uuid,
     name: String,
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/racks", tag = "places",
+    summary = "Racks",
+    responses(
+        (status = 200, description = "OK", body = Vec<Rack>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn racks(State(st): State<AppState>) -> Result<Json<Vec<Rack>>, ApiError> {
     let rows: Vec<Rack> = sqlx::query_as("SELECT id, place_id, name FROM racks ORDER BY name")
         .fetch_all(&st.pool)
@@ -773,12 +896,21 @@ async fn racks(State(st): State<AppState>) -> Result<Json<Vec<Rack>>, ApiError> 
     Ok(Json(rows))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct NewRack {
     place_id: Uuid,
     name: String,
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/racks", tag = "places",
+    summary = "Add a rack",
+    request_body = NewRack,
+    responses(
+        (status = 201, description = "OK", body = Rack),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn add_rack(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
@@ -812,6 +944,15 @@ async fn add_rack(
     Ok((StatusCode::CREATED, Json(row)))
 }
 
+#[utoipa::path(
+    delete, path = "/api/v1/racks/{id}", tag = "places",
+    summary = "Remove an empty rack",
+    params(("id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Done"),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn remove_rack(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,

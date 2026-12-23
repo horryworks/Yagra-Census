@@ -11,12 +11,18 @@ use axum::{
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::error::ErrorBody;
 use super::ledger::no_nul;
 use super::{ApiError, AppState};
+
+/// This domain's part of the OpenAPI document (`super::openapi`).
+#[derive(utoipa::OpenApi)]
+#[openapi(paths(list, csv))]
+pub(crate) struct Doc;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -29,7 +35,8 @@ const PAGE: i64 = 100;
 const CSV_PAGE: i64 = 5_000;
 const ACTIONS: [&str; 5] = ["create", "update", "delete", "sign_in", "revoke"];
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 struct Filter {
     /// Words in who, what, or the row's name.
     q: Option<String>,
@@ -40,7 +47,8 @@ struct Filter {
     before: Option<Uuid>,
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = AuditEntry)]
 struct Entry {
     id: Uuid,
     #[serde(with = "time::serde::rfc3339")]
@@ -54,6 +62,13 @@ struct Entry {
     label: Option<String>,
     before: Option<Value>,
     after: Value,
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
+struct AuditPage {
+    items: Vec<Entry>,
+    /// Pass as `before` for the next page; null on the last one.
+    next: Option<Uuid>,
 }
 
 fn parse_since(s: Option<&str>) -> Result<Option<OffsetDateTime>, ApiError> {
@@ -112,15 +127,24 @@ async fn rows(st: &AppState, f: &Filter, limit: i64) -> Result<Vec<Entry>, ApiEr
     Ok(rows)
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/audit", tag = "audit",
+    summary = "The audit log, newest first",
+    params(Filter),
+    responses(
+        (status = 200, description = "OK", body = AuditPage),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn list(
     State(st): State<AppState>,
     Query(f): Query<Filter>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<AuditPage>, ApiError> {
     let items = rows(&st, &f, PAGE + 1).await?;
     let more = items.len() as i64 > PAGE;
     let items: Vec<Entry> = items.into_iter().take(PAGE as usize).collect();
     let next = more.then(|| items.last().map(|e| e.id)).flatten();
-    Ok(Json(json!({ "items": items, "next": next })))
+    Ok(Json(AuditPage { items, next }))
 }
 
 /// One CSV field, quoted when it has to be, and never read as a formula by a spreadsheet.
@@ -137,6 +161,15 @@ fn cell(s: &str) -> String {
     }
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/audit.csv", tag = "audit",
+    summary = "The audit log as CSV",
+    params(Filter),
+    responses(
+        (status = 200, description = "OK", content_type = "text/csv", body = String),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn csv(
     State(st): State<AppState>,
     Query(mut f): Query<Filter>,

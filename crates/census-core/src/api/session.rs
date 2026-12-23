@@ -25,10 +25,26 @@ use serde_json::{json, Map, Value};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
+use super::error::ErrorBody;
 use super::ledger::{audit_as, body_object, typed};
 use super::{ApiError, AppState};
 use crate::auth::{self, Caller, Privilege, Role};
 use crate::settings::{self, AuthSettings};
+
+/// This domain's part of the OpenAPI document (`super::openapi`).
+#[derive(utoipa::OpenApi)]
+#[openapi(paths(
+    me,
+    sign_in,
+    sign_out,
+    options,
+    set_preferences,
+    change_password,
+    oidc_begin,
+    oidc_callback,
+    roles
+))]
+pub(crate) struct Doc;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -41,6 +57,14 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/roles", get(roles))
 }
 
+/// The answer to a good sign-in, as the document describes it.
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code)]
+struct SessionToken {
+    /// The bearer of the new session.
+    token: String,
+}
+
 /// A refused sign-in is a 401, not a 422: the WebUI shows it on the sign-in form.
 fn refused() -> axum::response::Response {
     use axum::response::IntoResponse;
@@ -51,12 +75,22 @@ fn refused() -> axum::response::Response {
         .into_response()
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = SignInOptions)]
 struct Options {
     local: bool,
     sso: bool,
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/session/options", tag = "session",
+    summary = "The ways to sign in",
+    responses(
+        (status = 200, description = "OK", body = Options),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+    security(()),
+)]
 async fn options(State(st): State<AppState>) -> Result<Json<Options>, ApiError> {
     let a: AuthSettings = settings::load(&st.pool).await?;
     Ok(Json(Options {
@@ -98,7 +132,7 @@ async fn open_session(
     Ok(token)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct SignIn {
     username: String,
@@ -137,6 +171,16 @@ fn client_address(headers: &HeaderMap, peer: Option<ConnectInfo<SocketAddr>>) ->
         .unwrap_or_else(|| "unknown".to_owned())
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/session", tag = "session",
+    summary = "Sign in with a local password",
+    request_body = SignIn,
+    responses(
+        (status = 200, description = "OK", body = SessionToken),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+    security(()),
+)]
 async fn sign_in(
     State(st): State<AppState>,
     headers: HeaderMap,
@@ -179,6 +223,15 @@ async fn sign_in(
     Ok((StatusCode::OK, Json(json!({ "token": token }))).into_response())
 }
 
+#[utoipa::path(
+    delete, path = "/api/v1/session", tag = "session",
+    summary = "Sign out",
+    responses(
+        (status = 204, description = "Done"),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+    security(()),
+)]
 async fn sign_out(State(st): State<AppState>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
     let t = headers
         .get(header::AUTHORIZATION)
@@ -194,7 +247,8 @@ async fn sign_out(State(st): State<AppState>, headers: HeaderMap) -> Result<Stat
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = SignedInUser)]
 struct MeRow {
     id: Uuid,
     username: String,
@@ -205,7 +259,7 @@ struct MeRow {
     preferences: Value,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 struct Me {
     #[serde(flatten)]
     user: MeRow,
@@ -214,6 +268,14 @@ struct Me {
     token: Option<String>,
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/session", tag = "session",
+    summary = "Who is signed in, and what they may do",
+    responses(
+        (status = 200, description = "OK", body = Me),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn me(
     State(st): State<AppState>,
     Extension(c): Extension<Caller>,
@@ -241,6 +303,15 @@ const PREFERENCES: [(&str, &[&str]); 3] = [
     ("place_names", &["english", "local"]),
 ];
 
+#[utoipa::path(
+    patch, path = "/api/v1/session/preferences", tag = "session",
+    summary = "Change your own display preferences",
+    request_body = Object,
+    responses(
+        (status = 200, description = "OK", body = Object),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn set_preferences(
     State(st): State<AppState>,
     Extension(c): Extension<Caller>,
@@ -269,7 +340,7 @@ async fn set_preferences(
     Ok(Json(prefs))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct PasswordChange {
     current: String,
@@ -285,6 +356,15 @@ pub(crate) fn check_new_password(p: &str, field: &'static str) -> Result<(), Api
     Ok(())
 }
 
+#[utoipa::path(
+    put, path = "/api/v1/session/password", tag = "session",
+    summary = "Change your own password",
+    request_body = PasswordChange,
+    responses(
+        (status = 204, description = "Done"),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn change_password(
     State(st): State<AppState>,
     Extension(c): Extension<Caller>,
@@ -344,6 +424,15 @@ async fn change_password(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/session/oidc/begin", tag = "session",
+    summary = "Start signing in with the identity provider",
+    responses(
+        (status = 200, description = "OK", body = Object),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+    security(()),
+)]
 async fn oidc_begin(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
     let a: AuthSettings = settings::load(&st.pool).await?;
     if !a.oidc.usable() {
@@ -361,13 +450,24 @@ async fn oidc_begin(State(st): State<AppState>) -> Result<Json<Value>, ApiError>
     Ok(Json(json!({ "url": url })))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = OidcCallback)]
 #[serde(deny_unknown_fields)]
 struct Callback {
     code: String,
     state: String,
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/session/oidc/callback", tag = "session",
+    summary = "Finish signing in with the identity provider",
+    request_body = Callback,
+    responses(
+        (status = 200, description = "OK", body = SessionToken),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+    security(()),
+)]
 async fn oidc_callback(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
@@ -486,14 +586,28 @@ async fn user_of(
     }))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 struct RoleRow {
     role: Role,
     privileges: Vec<Privilege>,
 }
 
+#[derive(Serialize, utoipa::ToSchema)]
+struct RoleTable {
+    privileges: Vec<Privilege>,
+    roles: Vec<RoleRow>,
+}
+
 /// The role × privilege table, so the WebUI keeps no copy of it.
-async fn roles() -> Json<Value> {
+#[utoipa::path(
+    get, path = "/api/v1/roles", tag = "session",
+    summary = "What each role may do",
+    responses(
+        (status = 200, description = "OK", body = RoleTable),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
+async fn roles() -> Json<RoleTable> {
     let rows: Vec<RoleRow> = Role::ALL
         .into_iter()
         .map(|r| RoleRow {
@@ -504,7 +618,10 @@ async fn roles() -> Json<Value> {
                 .collect(),
         })
         .collect();
-    Json(json!({ "privileges": Privilege::ALL, "roles": rows }))
+    Json(RoleTable {
+        privileges: Privilege::ALL.to_vec(),
+        roles: rows,
+    })
 }
 
 #[cfg(test)]

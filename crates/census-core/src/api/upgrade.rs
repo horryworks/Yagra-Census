@@ -23,6 +23,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::error::ErrorBody;
 use super::ledger::body_object;
 use super::system::{parse_group, rfc3339, save_group};
 use super::{ApiError, AppState};
@@ -30,6 +31,11 @@ use crate::migrate;
 use crate::settings::{self, OutboundSettings, UpgradeSettings};
 use crate::upgrade::{self as mech, CheckError, Direction, Mechanism, Release};
 use crate::upgrade_run::{self as runs, Plan, Run};
+
+/// This domain's part of the OpenAPI document (`super::openapi`).
+#[derive(utoipa::OpenApi)]
+#[openapi(paths(upgrade, apply, plan, check, put_settings))]
+pub(crate) struct Doc;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -47,7 +53,7 @@ pub(crate) fn source_ref() -> String {
 }
 
 /// How the running binary was built (`/etc/census-build-profile`).
-#[derive(Serialize, Debug, PartialEq, Eq, Clone, Copy)]
+#[derive(Serialize, Debug, PartialEq, Eq, Clone, Copy, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum BuildProfile {
     /// Built by a release from a tag.
@@ -75,7 +81,8 @@ pub(crate) fn build_profile() -> BuildProfile {
     )
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = SchemaState)]
 struct Schema {
     /// The newest migration applied to this database.
     applied: Option<i64>,
@@ -87,7 +94,7 @@ struct Schema {
     rollback_floor: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 struct Upgrade {
     mechanism: Mechanism,
     version: &'static str,
@@ -105,7 +112,8 @@ struct Upgrade {
 }
 
 /// The last time the registry was asked.
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = ReleaseCheck)]
 struct Check {
     at: Option<String>,
     /// Why it failed, as the intake's codes (`auth`, `timeout`, …). `releases` is then what the
@@ -127,6 +135,14 @@ async fn ready(st: &AppState) -> Result<OutboundSettings, ApiError> {
     }
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/system/upgrade/check", tag = "upgrade",
+    summary = "Ask the registry for releases",
+    responses(
+        (status = 200, description = "OK", body = Upgrade),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn check(State(st): State<AppState>) -> Result<Json<Upgrade>, ApiError> {
     let out = ready(&st).await?;
     mech::check(&st.pool, &st.upgrade, &out)
@@ -138,11 +154,20 @@ async fn check(State(st): State<AppState>) -> Result<Json<Upgrade>, ApiError> {
     upgrade(State(st)).await
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 struct PlanRequest {
     tag: String,
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/system/upgrade/plan", tag = "upgrade",
+    summary = "Work out what a move would change",
+    request_body = PlanRequest,
+    responses(
+        (status = 200, description = "OK", body = Upgrade),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn plan(
     State(st): State<AppState>,
     body: Result<Json<PlanRequest>, JsonRejection>,
@@ -171,7 +196,7 @@ async fn plan(
     upgrade(State(st)).await
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 struct ApplyRequest {
     plan: uuid::Uuid,
     /// Yes to another PostgreSQL image as well, when the plan has one.
@@ -179,6 +204,15 @@ struct ApplyRequest {
     postgres_ok: bool,
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/system/upgrade", tag = "upgrade",
+    summary = "Move to a planned release",
+    request_body = ApplyRequest,
+    responses(
+        (status = 200, description = "OK", body = Upgrade),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn apply(
     State(st): State<AppState>,
     body: Result<Json<ApplyRequest>, JsonRejection>,
@@ -189,6 +223,15 @@ async fn apply(
     upgrade(State(st)).await
 }
 
+#[utoipa::path(
+    put, path = "/api/v1/system/upgrade/settings", tag = "upgrade",
+    summary = "Change the upgrade settings",
+    request_body = Object,
+    responses(
+        (status = 200, description = "OK", body = Upgrade),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn put_settings(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
@@ -199,6 +242,14 @@ async fn put_settings(
     upgrade(State(st)).await
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/system/upgrade", tag = "upgrade",
+    summary = "The running version and the releases it can move to",
+    responses(
+        (status = 200, description = "OK", body = Upgrade),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn upgrade(State(st): State<AppState>) -> Result<Json<Upgrade>, ApiError> {
     let embedded = migrate::embedded_versions();
     let applied = migrate::applied_versions(&st.pool).await;

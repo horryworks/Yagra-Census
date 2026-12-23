@@ -17,6 +17,10 @@ pub(crate) struct Config {
     pub(crate) database_url: String,
     pub(crate) api_addr: SocketAddr,
     pub(crate) pg_max_connections: u32,
+    /// Whether `/mcp` is served (`CENSUS_ENABLE_MCP`, on unless it says otherwise; ADR-029).
+    pub(crate) enable_mcp: bool,
+    /// The `Host` values `/mcp` answers to (`CENSUS_MCP_ALLOWED_HOSTS`); empty is any.
+    pub(crate) mcp_allowed_hosts: Vec<String>,
 }
 
 /// Read a variable from the process environment; unset and non-UTF-8 both count as absent.
@@ -52,10 +56,25 @@ impl Config {
                 .context("CENSUS_PG_MAX_CONNECTIONS must be a whole number of at least 1")?,
             None => DEFAULT_PG_MAX_CONNECTIONS,
         };
+        // Compose passes an unset variable as an empty one.
+        let enable_mcp = match get("CENSUS_ENABLE_MCP").as_deref().map(str::trim) {
+            None | Some("" | "true" | "1") => true,
+            Some("false" | "0") => false,
+            Some(_) => anyhow::bail!("CENSUS_ENABLE_MCP must be true or false"),
+        };
+        let mcp_allowed_hosts = get("CENSUS_MCP_ALLOWED_HOSTS")
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|h| !h.is_empty())
+            .map(str::to_owned)
+            .collect();
         Ok(Self {
             database_url,
             api_addr,
             pg_max_connections,
+            enable_mcp,
+            mcp_allowed_hosts,
         })
     }
 }
@@ -98,6 +117,25 @@ mod tests {
         .unwrap();
         assert_eq!(cfg.api_addr, "[::]:9000".parse().unwrap());
         assert_eq!(cfg.pg_max_connections, 3);
+    }
+
+    #[test]
+    fn mcp_is_on_unless_switched_off_and_a_typo_is_refused() {
+        let on = |v: &str| Config::from_lookup(lookup(&[DB, ("CENSUS_ENABLE_MCP", v)]));
+        assert!(Config::from_lookup(lookup(&[DB])).unwrap().enable_mcp);
+        assert!(on("").unwrap().enable_mcp);
+        assert!(!on("false").unwrap().enable_mcp);
+        assert!(on("off").is_err());
+        let hosts = Config::from_lookup(lookup(&[
+            DB,
+            (
+                "CENSUS_MCP_ALLOWED_HOSTS",
+                "census.example.com, 192.0.2.10:8280,",
+            ),
+        ]))
+        .unwrap()
+        .mcp_allowed_hosts;
+        assert_eq!(hosts, ["census.example.com", "192.0.2.10:8280"]);
     }
 
     #[test]

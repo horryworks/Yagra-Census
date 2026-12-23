@@ -21,8 +21,23 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::error::ErrorBody;
 use super::ledger::{audit, body_object, clean_name, present, typed};
 use super::{ApiError, AppState};
+
+/// This domain's part of the OpenAPI document (`super::openapi`).
+#[derive(utoipa::OpenApi)]
+#[openapi(paths(
+    list,
+    create,
+    update,
+    add_dependency,
+    remove_dependency,
+    members,
+    add_member,
+    remove_member
+))]
+pub(crate) struct Doc;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -53,7 +68,8 @@ fn takes_members(tier: &str) -> bool {
     tier != "business"
 }
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = ServiceRecord)]
 struct Service {
     id: Uuid,
     tier: String,
@@ -62,7 +78,8 @@ struct Service {
     owner_team_id: Option<Uuid>,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = Service)]
 struct ServiceRow {
     #[serde(flatten)]
     #[sqlx(flatten)]
@@ -77,6 +94,14 @@ struct ServiceRow {
 
 const SERVICE_COLUMNS: &str = "s.id, s.tier, s.name, s.criticality, s.owner_team_id";
 
+#[utoipa::path(
+    get, path = "/api/v1/services", tag = "services",
+    summary = "Services of every tier",
+    responses(
+        (status = 200, description = "OK", body = Vec<ServiceRow>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn list(State(st): State<AppState>) -> Result<Json<Vec<ServiceRow>>, ApiError> {
     let rows: Vec<ServiceRow> = sqlx::query_as(&format!(
         "SELECT {SERVICE_COLUMNS}, t.name AS owner_team_name, \
@@ -109,7 +134,7 @@ where
     .ok_or(ApiError::NotFound)
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct NewService {
     tier: Option<String>,
     name: Option<String>,
@@ -119,7 +144,7 @@ struct NewService {
     owner_team_id: Option<Uuid>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct ServicePatch {
     #[serde(default)]
     name: Option<String>,
@@ -137,6 +162,15 @@ fn check_criticality(c: i16) -> Result<(), ApiError> {
     }
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/services", tag = "services",
+    summary = "Add a service",
+    request_body = NewService,
+    responses(
+        (status = 201, description = "OK", body = Service),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn create(
     State(st): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
@@ -177,6 +211,16 @@ async fn create(
     Ok((StatusCode::CREATED, Json(svc)))
 }
 
+#[utoipa::path(
+    patch, path = "/api/v1/services/{id}", tag = "services",
+    summary = "Change a service",
+    params(("id" = Uuid, Path)),
+    request_body = ServicePatch,
+    responses(
+        (status = 200, description = "OK", body = Service),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn update(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -218,6 +262,15 @@ async fn update(
 }
 
 /// `other` comes to support `id`. Only the tier directly below may support a service.
+#[utoipa::path(
+    put, path = "/api/v1/services/{id}/dependencies/{other}", tag = "services",
+    summary = "`other`, one tier down, comes to support `id`",
+    params(("id" = Uuid, Path), ("other" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Done"),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn add_dependency(
     State(st): State<AppState>,
     Path((id, other)): Path<(Uuid, Uuid)>,
@@ -248,6 +301,15 @@ async fn add_dependency(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    delete, path = "/api/v1/services/{id}/dependencies/{other}", tag = "services",
+    summary = "`other` no longer supports `id`",
+    params(("id" = Uuid, Path), ("other" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Done"),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn remove_dependency(
     State(st): State<AppState>,
     Path((id, other)): Path<(Uuid, Uuid)>,
@@ -270,7 +332,8 @@ async fn remove_dependency(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = ServiceMember)]
 struct Member {
     id: Uuid,
     kind: String,
@@ -280,6 +343,15 @@ struct Member {
     place_name_local: Option<String>,
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/services/{id}/members", tag = "services",
+    summary = "The items a service runs on",
+    params(("id" = Uuid, Path)),
+    responses(
+        (status = 200, description = "OK", body = Vec<Member>),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn members(
     State(st): State<AppState>,
     Path(id): Path<Uuid>,
@@ -298,6 +370,15 @@ async fn members(
     Ok(Json(rows))
 }
 
+#[utoipa::path(
+    put, path = "/api/v1/services/{id}/members/{ci_id}", tag = "services",
+    summary = "Put an item in a service",
+    params(("id" = Uuid, Path), ("ci_id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Done"),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn add_member(
     State(st): State<AppState>,
     Path((id, ci_id)): Path<(Uuid, Uuid)>,
@@ -331,6 +412,15 @@ async fn add_member(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    delete, path = "/api/v1/services/{id}/members/{ci_id}", tag = "services",
+    summary = "Take an item out of a service",
+    params(("id" = Uuid, Path), ("ci_id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Done"),
+        (status = "4XX", description = "Refused", body = ErrorBody),
+    ),
+)]
 async fn remove_member(
     State(st): State<AppState>,
     Path((id, ci_id)): Path<(Uuid, Uuid)>,
