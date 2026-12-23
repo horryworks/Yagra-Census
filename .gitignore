@@ -23,6 +23,6 @@ web/dist/
 .vscode/*
 !.vscode/extensions.json
 
-# Internal design docs (same rule as Yagra: never committed)
-.claude/docs/
-.claude/settings.local.json
+# Claude / AI assistant config and internal design docs (same rule as Yagra: never committed)
+.claude/
+CLAUDE.md
