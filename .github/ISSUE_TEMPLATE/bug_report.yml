@@ -9,8 +9,8 @@ body:
         Thanks for the report. A source that does not read your system correctly is especially worth reporting: most of them have not been tried against the real product yet.
         ご報告ありがとうございます。取り込み元（Source）が正しく読めないという報告は、特に助かります。多くはまだ本物の製品で試せていません。
 
-        **Do not put the details of a security vulnerability here.** Open a [Question](https://github.com/horryworks/Yagra-Census/issues/new?template=question.yml) that says only that you have something to report.
-        **脆弱性の詳細はここに書かないでください。** [Question](https://github.com/horryworks/Yagra-Census/issues/new?template=question.yml) で「報告したいことがある」とだけ伝えてください。
+        **Do not report a security vulnerability here** — use [private vulnerability reporting](https://github.com/horryworks/Yagra-Census/security/advisories/new) instead.
+        **脆弱性はここに書かないでください** — [非公開の報告フォーム](https://github.com/horryworks/Yagra-Census/security/advisories/new)から送ってください。
 
   - type: input
     id: version

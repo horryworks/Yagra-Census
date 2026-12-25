@@ -9,8 +9,8 @@ body:
         A setup problem is often answered by the [documentation](https://census.yagra.dev/docs/installation/). Check it first.
         構築でつまずいた場合は、まず[ドキュメント](https://census.yagra.dev/ja/docs/installation/)を確認してください。
 
-        **To report a security vulnerability, say only that you have something to report.** This issue is public, so leave the details out.
-        **脆弱性を報告したい場合は、「報告したいことがある」とだけ書いてください。** この Issue は公開されるため、詳細は書かないでください。
+        **Do not report a security vulnerability here** — use [private vulnerability reporting](https://github.com/horryworks/Yagra-Census/security/advisories/new) instead.
+        **脆弱性はここに書かないでください** — [非公開の報告フォーム](https://github.com/horryworks/Yagra-Census/security/advisories/new)から送ってください。
 
   - type: dropdown
     id: topic
@@ -19,7 +19,6 @@ body:
       options:
         - Question about how Census works / 動作についての質問
         - Installation or configuration / インストール・設定
-        - I have a security problem to report (no details here) / 脆弱性を報告したい（詳細は書かない）
         - Something else / その他
     validations:
       required: true

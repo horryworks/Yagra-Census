@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security vulnerability / 脆弱性の報告
-    url: https://github.com/horryworks/Yagra-Census/blob/main/CONTRIBUTING.md#what-is-welcome
-    about: Never put the details in a public issue. Open a Question that says only that you have something to report. / 詳細を公開 Issue に書かないでください。Question で「報告したいことがある」とだけ伝えてください
+    url: https://github.com/horryworks/Yagra-Census/security/advisories/new
+    about: Never report a security problem in a public issue — use private vulnerability reporting. / 脆弱性は公開 Issue ではなく、この非公開のフォームで報告してください
   - name: Before opening a pull request / プルリクエストを開く前に
     url: https://github.com/horryworks/Yagra-Census/blob/main/CONTRIBUTING.md
     about: Pull requests are not being accepted at this time. Open an issue instead. / 現在プルリクエストは受け付けていません。Issue を開いてください
