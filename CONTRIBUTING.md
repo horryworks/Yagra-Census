@@ -21,5 +21,6 @@ Open a [GitHub issue](https://github.com/horryworks/Yagra-Census/issues) for:
 
 Remove passwords, tokens, host names and addresses from anything you paste.
 
-**Do not put the details of a security problem in an issue.** Open one that says only that you have
-something to report.
+**Do not report a security problem in an issue.** Use
+[private vulnerability reporting](https://github.com/horryworks/Yagra-Census/security/advisories/new),
+which only the maintainer can read.
