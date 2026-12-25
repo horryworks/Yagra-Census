@@ -62,6 +62,11 @@ cd web && npm ci && npm run dev      # 画面は http://localhost:5180
 初めて起動すると、アカウント `admin` ができます。パスワードは `CENSUS_ADMIN_PASSWORD`、無ければ乱数を作って
 census-core のログに 1 回だけ出します。ポートはすべて 127.0.0.1 にだけ開いています。
 
+## コントリビューション
+
+バグ報告・機能の要望・質問は [GitHub Issues](https://github.com/horryworks/Yagra-Census/issues) で歓迎します。
+**Pull Request は、現時点では受け付けていません。** 詳しくは [CONTRIBUTING.md](CONTRIBUTING.md)（英語）にあります。
+
 ## ライセンス
 
 AGPL-3.0-only。[LICENSE](LICENSE) を参照してください。

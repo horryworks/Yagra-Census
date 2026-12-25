@@ -64,6 +64,12 @@ cd web && npm ci && npm run dev      # WebUI on http://localhost:5180
 The first start creates the account `admin`: its password is `CENSUS_ADMIN_PASSWORD`, or a random one
 written once to census-core's log. All ports are published on 127.0.0.1 only.
 
+## Contributing
+
+Bug reports, feature requests and questions are welcome as
+[GitHub Issues](https://github.com/horryworks/Yagra-Census/issues). **Pull requests are not being
+accepted at this time** — see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 AGPL-3.0-only. See [LICENSE](LICENSE).
