@@ -1,0 +1,41 @@
+name: Question / 質問
+description: Ask a question, or anything that is not a bug or a feature request / 質問、またはバグ報告・機能要望以外の連絡
+title: "[Question]: "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A setup problem is often answered by the [documentation](https://census.yagra.dev/docs/installation/). Check it first.
+        構築でつまずいた場合は、まず[ドキュメント](https://census.yagra.dev/ja/docs/installation/)を確認してください。
+
+        **To report a security vulnerability, say only that you have something to report.** This issue is public, so leave the details out.
+        **脆弱性を報告したい場合は、「報告したいことがある」とだけ書いてください。** この Issue は公開されるため、詳細は書かないでください。
+
+  - type: dropdown
+    id: topic
+    attributes:
+      label: Topic / 種別
+      options:
+        - Question about how Census works / 動作についての質問
+        - Installation or configuration / インストール・設定
+        - I have a security problem to report (no details here) / 脆弱性を報告したい（詳細は書かない）
+        - Something else / その他
+    validations:
+      required: true
+
+  - type: textarea
+    id: body
+    attributes:
+      label: Your question / 質問の内容
+      description: Remove passwords, tokens, host names and addresses from anything you paste. / 貼り付ける内容から、パスワード、トークン、ホスト名、アドレスを削除してください。
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Census version / バージョン
+      description: Shown at Settings ▸ About, if the question is about a running deployment / 稼働中の環境についての質問なら、Settings ▸ About の表示
+    validations:
+      required: false

@@ -1,0 +1,133 @@
+name: Bug report / バグ報告
+description: Report a problem with Yagra Census / 不具合を報告する
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. A source that does not read your system correctly is especially worth reporting: most of them have not been tried against the real product yet.
+        ご報告ありがとうございます。取り込み元（Source）が正しく読めないという報告は、特に助かります。多くはまだ本物の製品で試せていません。
+
+        **Do not put the details of a security vulnerability here.** Open a [Question](https://github.com/horryworks/Yagra-Census/issues/new?template=question.yml) that says only that you have something to report.
+        **脆弱性の詳細はここに書かないでください。** [Question](https://github.com/horryworks/Yagra-Census/issues/new?template=question.yml) で「報告したいことがある」とだけ伝えてください。
+
+  - type: input
+    id: version
+    attributes:
+      label: Census version / バージョン
+      description: Shown at Settings ▸ About, or CENSUS_IMAGE_TAG in your .env / Settings ▸ About の表示、または .env の CENSUS_IMAGE_TAG
+      placeholder: v0.1.2
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: How it is deployed / 実行方法
+      options:
+        - Docker Compose with the published images / 公開イメージで Docker Compose
+        - Built from source / ソースからビルド
+        - Other / その他
+    validations:
+      required: true
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Area / 該当箇所
+      description: Select every part that seems involved / 関係していそうなものをすべて選んでください
+      multiple: true
+      options:
+        - Devices, VMs or PCs / 機器・VM・PC
+        - Cloud / クラウド
+        - Sites / 拠点
+        - IPAM or VLANs / IPAM・VLAN
+        - Circuits / 回線
+        - Certificates, domains or hostnames / 証明書・ドメイン・ホスト名
+        - Services / サービス
+        - Contracts, licences or renewals / 契約・ライセンス・更新
+        - Teams, people or vendors / チーム・人・取引先
+        - Sources (reading from other tools) / 取り込み元
+        - Review queue or matching / 確認待ち・ひも付け
+        - Sign-in, users or API tokens / サインイン・ユーザー・API トークン
+        - REST API or MCP
+        - Installation or upgrade / インストール・アップグレード
+        - Not sure / わからない
+    validations:
+      required: true
+
+  - type: dropdown
+    id: source
+    attributes:
+      label: Source / 取り込み元
+      description: If the problem involves what a source reads / 取り込みに関係する場合
+      multiple: true
+      options:
+        - Yagra
+        - NetBox
+        - Cisco Meraki
+        - Microsoft Graph (Entra ID, Intune, Defender, Azure)
+        - Google Cloud
+        - AWS
+        - Huawei Cloud
+        - vCenter
+        - Proxmox VE
+        - Redfish (BMC)
+        - Akamai
+    validations:
+      required: false
+
+  - type: input
+    id: source_version
+    attributes:
+      label: Version of the source product / 取り込み元の製品のバージョン
+      description: Product version, or the server model for Redfish / 製品のバージョン。Redfish ならサーバーの機種
+      placeholder: vCenter 8.0 U3 / NetBox 4.1 / Dell PowerEdge R650
+    validations:
+      required: false
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 再現手順
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior / 期待する動作
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior / 実際の動作
+      description: Screenshots can be attached here / スクリーンショットはここに貼れます
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / ログ
+      description: |
+        `docker compose -f docker-compose.deploy.yml logs core`, or browser console output.
+        `docker compose -f docker-compose.deploy.yml logs core` の出力、またはブラウザのコンソールなど。
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: no-secrets
+    attributes:
+      label: Before submitting / 送信前の確認
+      options:
+        - label: I have removed passwords, tokens, keys, host names, addresses and people's names from the text and screenshots above. / 上の文章とスクリーンショットから、パスワード、トークン、鍵、ホスト名、アドレス、人の名前を削除しました。
+          required: true
