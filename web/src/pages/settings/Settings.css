@@ -8,11 +8,13 @@
   gap: var(--space-0-5);
 }
 
+/* Headings and items read as in the left menu (`Sidebar.css`). */
 .settings-nav-group {
-  padding: var(--space-3) var(--space-2) var(--space-1);
-  font-size: var(--font-xs);
-  font-weight: var(--weight-medium);
-  color: var(--text-tertiary);
+  padding: var(--space-4) var(--space-2) var(--space-1);
+  font-size: var(--font-md);
+  font-weight: var(--weight-semibold);
+  line-height: 20px;
+  color: var(--text-primary);
 }
 
 .settings-nav-group:first-child {
@@ -20,7 +22,12 @@
 }
 
 .settings-nav a.subnav-item {
+  padding-left: calc(var(--space-2) + var(--space-3));
   text-decoration: none;
+}
+
+.settings-nav a.subnav-item:not(:hover, [aria-current='page']) {
+  color: var(--text-secondary);
 }
 
 /* A card's Save row: the result of the last save, then the button. */

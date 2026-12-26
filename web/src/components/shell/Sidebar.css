@@ -39,11 +39,14 @@
   gap: var(--space-0-5);
 }
 
+/* A heading outranks its items by weight, colour and position, at the same size. It is not a link,
+   so it has no hover state. */
 .sidebar-group-label {
-  padding: var(--space-3) var(--space-2) var(--space-1);
-  font-size: var(--font-xs);
-  font-weight: var(--weight-medium);
-  color: var(--text-secondary);
+  padding: var(--space-4) var(--space-2) var(--space-1);
+  font-size: var(--font-md);
+  font-weight: var(--weight-semibold);
+  line-height: 20px;
+  color: var(--text-primary);
 }
 
 .sidebar-link {
@@ -52,12 +55,18 @@
   min-height: 34px;
   padding: 0 var(--space-2);
   border-radius: var(--radius);
-  color: var(--text-primary);
+  color: var(--text-secondary);
   transition: background var(--transition);
+}
+
+/* Items under a heading are indented; Overview and Settings, which have none, keep the left edge. */
+.sidebar-group-label ~ .sidebar-link {
+  padding-left: calc(var(--space-2) + var(--space-3));
 }
 
 .sidebar-link:hover {
   background: var(--bg-tertiary);
+  color: var(--text-primary);
 }
 
 .sidebar-link.active {
