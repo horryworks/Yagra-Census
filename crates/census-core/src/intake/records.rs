@@ -1065,140 +1065,6 @@ async fn entitlements(
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::domain::PlaceStatus;
-
-    fn site(name: &str) -> SiteObservation {
-        SiteObservation {
-            external_id: "site:1".into(),
-            name: name.into(),
-            slug: None,
-            facility: None,
-            status: PlaceStatus::Active,
-            time_zone: Some("Mars/Olympus".into()),
-            latitude: Some(35.0),
-            longitude: None,
-            address: Some("  1-2-3 Example\nChiyoda-ku  ".into()),
-        }
-    }
-
-    #[test]
-    fn a_site_keeps_only_values_census_can_hold() {
-        let f = site_fields(&site(" site-a\nsecond line")).unwrap();
-        assert_eq!(f.name, "site-a");
-        // An unknown zone and half a position are dropped; the address keeps its lines.
-        assert_eq!((f.time_zone, f.latitude, f.longitude), (None, None, None));
-        assert_eq!(f.address.as_deref(), Some("1-2-3 Example\nChiyoda-ku"));
-        assert!(site_fields(&site("   ")).is_none());
-    }
-
-    #[test]
-    fn a_dns_name_with_spaces_is_dropped() {
-        assert_eq!(
-            dns_name(&Some("sw-01.example.com".into())).as_deref(),
-            Some("sw-01.example.com")
-        );
-        assert_eq!(dns_name(&Some("not a name".into())), None);
-    }
-
-    async fn netbox(pool: &PgPool) -> Uuid {
-        let id = Uuid::now_v7();
-        sqlx::query(
-            "INSERT INTO sources (id, delivery, adapter, name, url, token) \
-             VALUES ($1, 'pull', 'netbox', 'NetBox', 'https://nb.example.com', 't')",
-        )
-        .bind(id)
-        .execute(pool)
-        .await
-        .unwrap();
-        id
-    }
-
-    #[sqlx::test(migrations = "../../migrations")]
-    #[ignore = "needs DATABASE_URL"]
-    async fn a_site_made_again_in_its_source_stays_the_same_place(pool: PgPool) {
-        let source = netbox(&pool).await;
-        let named = |id: &str| SiteObservation {
-            external_id: id.into(),
-            ..site("site-a")
-        };
-        let ids = || async {
-            sqlx::query_scalar::<_, Uuid>("SELECT id FROM places WHERE level = 'site' ORDER BY id")
-                .fetch_all(&pool)
-                .await
-                .unwrap()
-        };
-        let mut n = RecordCounts::default();
-        sites(&pool, source, &[named("5")], &mut n).await.unwrap();
-        let first = ids().await;
-        sites(&pool, source, &[named("9")], &mut n).await.unwrap();
-        assert_eq!(ids().await, first);
-        let link: (String, bool) =
-            sqlx::query_as("SELECT external_id, gone_at IS NULL FROM record_links")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert_eq!(link, ("9".to_owned(), true));
-        // Two sites of one name that are both in the reading are two places.
-        sites(&pool, source, &[named("9"), named("10")], &mut n)
-            .await
-            .unwrap();
-        assert_eq!(ids().await.len(), 2);
-    }
-
-    #[sqlx::test(migrations = "../../migrations")]
-    #[ignore = "needs DATABASE_URL"]
-    async fn a_removed_entitlement_is_audited_with_what_it_was(pool: PgPool) {
-        let source = netbox(&pool).await;
-        let mut c = ContractObservation {
-            external_id: "c1".into(),
-            vendor: "Example".into(),
-            name: "Office".into(),
-            kind: crate::domain::ContractKind::License,
-            reference: None,
-            starts_on: None,
-            ends_on: None,
-            status: None,
-            entitlements: vec![super::super::EntitlementObservation {
-                external_id: "e1".into(),
-                product: "Office E3".into(),
-                binds_to: crate::domain::BindsTo::Person,
-                metric: crate::domain::Metric::Users,
-                quantity: Some(500),
-                in_use: None,
-                ends_on: None,
-                scope: None,
-            }],
-        };
-        let mut n = RecordCounts::default();
-        contracts(
-            &pool,
-            source,
-            std::slice::from_ref(&c),
-            &Kept::default(),
-            &mut n,
-        )
-        .await
-        .unwrap();
-        c.entitlements.clear();
-        contracts(&pool, source, &[c], &Kept::default(), &mut n)
-            .await
-            .unwrap();
-        let before: serde_json::Value = sqlx::query_scalar(
-            "SELECT before FROM audit_log WHERE entity = 'entitlement' AND action = 'delete'",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(
-            (before["product"].as_str(), before["quantity"].as_i64()),
-            (Some("Office E3"), Some(500))
-        );
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // People (ADR-024)
 // ---------------------------------------------------------------------------------------------
@@ -1333,4 +1199,138 @@ async fn update_person(
         .execute(&mut **tx)
         .await?;
     audit_by(tx, actor, "person", id, "update", Some(&before), &want).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::PlaceStatus;
+
+    fn site(name: &str) -> SiteObservation {
+        SiteObservation {
+            external_id: "site:1".into(),
+            name: name.into(),
+            slug: None,
+            facility: None,
+            status: PlaceStatus::Active,
+            time_zone: Some("Mars/Olympus".into()),
+            latitude: Some(35.0),
+            longitude: None,
+            address: Some("  1-2-3 Example\nChiyoda-ku  ".into()),
+        }
+    }
+
+    #[test]
+    fn a_site_keeps_only_values_census_can_hold() {
+        let f = site_fields(&site(" site-a\nsecond line")).unwrap();
+        assert_eq!(f.name, "site-a");
+        // An unknown zone and half a position are dropped; the address keeps its lines.
+        assert_eq!((f.time_zone, f.latitude, f.longitude), (None, None, None));
+        assert_eq!(f.address.as_deref(), Some("1-2-3 Example\nChiyoda-ku"));
+        assert!(site_fields(&site("   ")).is_none());
+    }
+
+    #[test]
+    fn a_dns_name_with_spaces_is_dropped() {
+        assert_eq!(
+            dns_name(&Some("sw-01.example.com".into())).as_deref(),
+            Some("sw-01.example.com")
+        );
+        assert_eq!(dns_name(&Some("not a name".into())), None);
+    }
+
+    async fn netbox(pool: &PgPool) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO sources (id, delivery, adapter, name, url, token) \
+             VALUES ($1, 'pull', 'netbox', 'NetBox', 'https://nb.example.com', 't')",
+        )
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_site_made_again_in_its_source_stays_the_same_place(pool: PgPool) {
+        let source = netbox(&pool).await;
+        let named = |id: &str| SiteObservation {
+            external_id: id.into(),
+            ..site("site-a")
+        };
+        let ids = || async {
+            sqlx::query_scalar::<_, Uuid>("SELECT id FROM places WHERE level = 'site' ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap()
+        };
+        let mut n = RecordCounts::default();
+        sites(&pool, source, &[named("5")], &mut n).await.unwrap();
+        let first = ids().await;
+        sites(&pool, source, &[named("9")], &mut n).await.unwrap();
+        assert_eq!(ids().await, first);
+        let link: (String, bool) =
+            sqlx::query_as("SELECT external_id, gone_at IS NULL FROM record_links")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(link, ("9".to_owned(), true));
+        // Two sites of one name that are both in the reading are two places.
+        sites(&pool, source, &[named("9"), named("10")], &mut n)
+            .await
+            .unwrap();
+        assert_eq!(ids().await.len(), 2);
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_removed_entitlement_is_audited_with_what_it_was(pool: PgPool) {
+        let source = netbox(&pool).await;
+        let mut c = ContractObservation {
+            external_id: "c1".into(),
+            vendor: "Example".into(),
+            name: "Office".into(),
+            kind: crate::domain::ContractKind::License,
+            reference: None,
+            starts_on: None,
+            ends_on: None,
+            status: None,
+            entitlements: vec![super::super::EntitlementObservation {
+                external_id: "e1".into(),
+                product: "Office E3".into(),
+                binds_to: crate::domain::BindsTo::Person,
+                metric: crate::domain::Metric::Users,
+                quantity: Some(500),
+                in_use: None,
+                ends_on: None,
+                scope: None,
+            }],
+        };
+        let mut n = RecordCounts::default();
+        contracts(
+            &pool,
+            source,
+            std::slice::from_ref(&c),
+            &Kept::default(),
+            &mut n,
+        )
+        .await
+        .unwrap();
+        c.entitlements.clear();
+        contracts(&pool, source, &[c], &Kept::default(), &mut n)
+            .await
+            .unwrap();
+        let before: serde_json::Value = sqlx::query_scalar(
+            "SELECT before FROM audit_log WHERE entity = 'entitlement' AND action = 'delete'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            (before["product"].as_str(), before["quantity"].as_i64()),
+            (Some("Office E3"), Some(500))
+        );
+    }
 }
